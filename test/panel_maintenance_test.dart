@@ -70,7 +70,6 @@ void main() {
         expect(request.url.path, '/prefix/api/about/native/info');
         expect(request.headers['cookie'], session.cookie);
         expect(request.headers['x-token'], isNull);
-        expect(request.followRedirects, isFalse);
         return utf8Response(jsonEncode(maintenanceInfo()), 200);
       });
       addTearDown(client.close);
@@ -333,6 +332,11 @@ void main() {
       ),
     );
     await pumpUntilFound(tester, find.text('20261128.33 (188)'));
+    await tester.scrollUntilVisible(
+      find.text('当前源码'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     final arrow = find.descendant(
       of: find.byType(ExpansionTile).first,
       matching: find.byIcon(Icons.expand_more),

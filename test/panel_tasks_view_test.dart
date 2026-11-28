@@ -78,6 +78,12 @@ void main() {
           expect(credentials.value, session);
         } else {
           await pumpUntilFound(tester, find.text('面板会话已过期，请重新连接'));
+          await pumpUntil(
+            tester,
+            () =>
+                credentials.value == null &&
+                find.text('服务端维护').evaluate().isEmpty,
+          );
           expect(find.text('服务端维护'), findsNothing);
           expect(credentials.value, isNull);
         }
