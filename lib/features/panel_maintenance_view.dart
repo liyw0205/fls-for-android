@@ -134,10 +134,10 @@ class _PanelMaintenanceViewState extends State<PanelMaintenanceView>
     final context = _dialogContext;
     _dialogContext = null;
     if (context != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (context.mounted && ModalRoute.of(context)?.isCurrent == true) {
-          Navigator.of(context).pop();
-        }
+      final route = ModalRoute.of(context);
+      scheduleMicrotask(() {
+        if (route != null && route.isActive)
+          route.navigator?.removeRoute(route);
       });
     }
   }
@@ -413,6 +413,7 @@ class _PanelMaintenanceViewState extends State<PanelMaintenanceView>
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
+        key: const ValueKey('maintenance-list'),
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.symmetric(vertical: 16),
         children: [

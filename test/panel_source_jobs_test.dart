@@ -96,7 +96,10 @@ void main() {
       );
 
   Future<void> waitReady(WidgetTester tester) async {
-    await pumpUntilFound(tester, find.text('服务端信息'));
+    await pumpUntilFound(
+      tester,
+      find.byKey(const ValueKey('maintenance-list')),
+    );
     await tester.scrollUntilVisible(find.text('刷新远程源码'), 200);
     await pumpUntil(
       tester,
@@ -388,7 +391,16 @@ void main() {
       await tester.scrollUntilVisible(target, 200);
       await tester.tap(target);
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('切换到此提交'), 150);
+      await tester.scrollUntilVisible(
+        find.text('切换到此提交'),
+        150,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const ValueKey('maintenance-list')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       await tester.tap(find.text('切换到此提交'));
       await tester.pumpAndSettle();
       expect(find.widgetWithText(SelectableText, 'b' * 40), findsOneWidget);
@@ -551,6 +563,7 @@ void main() {
       await tester.tap(find.text('刷新远程源码'));
       await tester.pumpAndSettle();
       change(() => replacement = true);
+      await pumpUntilFound(tester, find.text('Replacement panel'));
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.text('Replacement panel'), findsWidgets);
