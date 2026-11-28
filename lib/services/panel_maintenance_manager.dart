@@ -4,6 +4,7 @@ import '../models/panel_maintenance.dart';
 import '../models/panel_source_job.dart';
 import 'panel_api_client.dart';
 import 'panel_control_manager.dart';
+import 'panel_time_manager.dart';
 
 class PanelSourceOperation {
   PanelSourceOperation._(
@@ -24,6 +25,7 @@ class PanelSourceRecovery {
   PanelSourceRecovery(this.panelId);
   final String panelId;
   late final controls = PanelControlRecovery(panelId);
+  late final time = PanelTimeRecovery(panelId);
   final Map<String, PanelSourceOperation> _operations = {};
   List<PanelSourceOperation> get operations =>
       List.unmodifiable(_operations.values.toList().reversed);
@@ -40,6 +42,7 @@ class PanelMaintenanceManager {
   final PanelApiClient _api;
   final PanelSourceRecovery recovery;
   late final control = PanelControlManager(_api, recovery: recovery.controls);
+  late final time = PanelTimeManager(_api, recovery: recovery.time);
   PanelMaintenanceInfo? _info;
   int _infoGeneration = 0;
   static const _jobs = '/api/about/native/source-jobs';

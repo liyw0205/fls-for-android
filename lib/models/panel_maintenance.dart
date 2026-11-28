@@ -99,6 +99,7 @@ class PanelMaintenanceInfo {
     this.canRefreshSource = false,
     this.canUpdateSource = false,
     this.canControlPanel = false,
+    this.canManageTime = false,
     this.instance = const PanelInstanceIdentity(status: 'unsupported'),
   });
 
@@ -114,6 +115,7 @@ class PanelMaintenanceInfo {
   final bool canRefreshSource;
   final bool canUpdateSource;
   final bool canControlPanel;
+  final bool canManageTime;
   final PanelInstanceIdentity instance;
 
   factory PanelMaintenanceInfo.fromJson(Object? value) {
@@ -184,6 +186,7 @@ class PanelMaintenanceInfo {
       canRefreshSource: capabilities['source_refresh'] as bool,
       canUpdateSource: capabilities['source_update'] as bool,
       canControlPanel: capabilities['panel_control'] as bool,
+      canManageTime: capabilities['virtual_time'] as bool,
       instance: PanelInstanceIdentity.fromJson(value['instance']),
     );
   }

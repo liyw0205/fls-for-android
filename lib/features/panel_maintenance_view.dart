@@ -7,6 +7,7 @@ import '../models/panel_source_job.dart';
 import '../services/panel_api_client.dart';
 import '../services/panel_maintenance_manager.dart';
 import 'panel_control_view.dart';
+import 'panel_time_view.dart';
 
 class PanelMaintenanceView extends StatefulWidget {
   const PanelMaintenanceView({
@@ -473,6 +474,29 @@ class _PanelMaintenanceViewState extends State<PanelMaintenanceView>
                         MaterialPageRoute(
                           builder: (_) => PanelControlView(
                             manager: manager.control,
+                            onUnauthorized: widget.onUnauthorized,
+                          ),
+                        ),
+                      );
+                      if (mounted && identical(manager, widget.manager)) {
+                        await _load();
+                      }
+                    },
+            ),
+          if (info.canManageTime)
+            ListTile(
+              leading: const Icon(Icons.schedule),
+              title: const Text('面板时间'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _busy
+                  ? null
+                  : () async {
+                      _poll?.cancel();
+                      final manager = widget.manager;
+                      await Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => PanelTimeView(
+                            manager: manager.time,
                             onUnauthorized: widget.onUnauthorized,
                           ),
                         ),

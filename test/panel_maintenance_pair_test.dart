@@ -7,7 +7,7 @@ import 'package:fls_for_android/services/panel_maintenance_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
-const _revision = '371837f3dd0c0d192a8776c96d8ba1470d8ba558';
+const _revision = 'b3bcd7fb7adcd96709b17fb41f5b125ee79860a6';
 
 void main() {
   final backend = Platform.environment['FLS_PAIR_ROOT'];
