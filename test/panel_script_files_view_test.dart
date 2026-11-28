@@ -63,7 +63,7 @@ void main() {
           await tester.tap(find.text('demo.py'));
         }
         await _pumpUntil(tester, () => expired);
-      await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 400));
         expect(find.text('文件工作区'), findsOneWidget);
         expect(find.text('打开'), findsNothing);
         expect(tester.takeException(), isNull);
