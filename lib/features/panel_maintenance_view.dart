@@ -136,8 +136,9 @@ class _PanelMaintenanceViewState extends State<PanelMaintenanceView>
     if (context != null) {
       final route = ModalRoute.of(context);
       scheduleMicrotask(() {
-        if (route != null && route.isActive)
+        if (route != null && route.isActive) {
           route.navigator?.removeRoute(route);
+        }
       });
     }
   }
