@@ -73,7 +73,14 @@ void main() {
         await pumpUntilFound(tester, find.text('2026-11-25 12:00:00'));
         await tester.tap(find.text('管理'));
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('服务端维护'));
+        await tester.scrollUntilVisible(
+          find.text('服务端维护').hitTestable(),
+          120,
+          scrollable: find.descendant(
+            of: find.byKey(const ValueKey('panel-management-list')),
+            matching: find.byType(Scrollable),
+          ),
+        );
         await tester.tap(find.text('服务端维护'));
         if (status == 404) {
           await pumpUntilFound(tester, find.text('当前面板尚不支持服务端维护，请升级 FLS 后重试'));
@@ -233,6 +240,10 @@ void main() {
     final taskReads = reads.where((path) => path == '/api/tasks').length;
     await tester.tap(find.text('脚本'));
     await pumpUntilFound(tester, find.text('目录为空'));
+    await pumpUntil(
+      tester,
+      () => find.byType(LinearProgressIndicator).evaluate().isEmpty,
+    );
     expect(find.byTooltip('上传与导入'), findsOneWidget);
     expect(find.byTooltip('从 URL 拉取'), findsOneWidget);
     expect(find.byTooltip('调试记录'), findsOneWidget);

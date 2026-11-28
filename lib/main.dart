@@ -109,17 +109,35 @@ ThemeData buildFlsTheme(Brightness brightness) {
     borderRadius: BorderRadius.circular(8),
     borderSide: BorderSide(color: scheme.outlineVariant),
   );
+  const zeroSpacing = TextStyle(letterSpacing: 0);
+  final textTheme = ThemeData(brightness: brightness).textTheme
+      .apply(bodyColor: scheme.onSurface, displayColor: scheme.onSurface)
+      .merge(
+        const TextTheme(
+          displayLarge: zeroSpacing,
+          displayMedium: zeroSpacing,
+          displaySmall: zeroSpacing,
+          headlineLarge: zeroSpacing,
+          headlineMedium: zeroSpacing,
+          headlineSmall: zeroSpacing,
+          titleLarge: zeroSpacing,
+          titleMedium: zeroSpacing,
+          titleSmall: zeroSpacing,
+          bodyLarge: zeroSpacing,
+          bodyMedium: zeroSpacing,
+          bodySmall: zeroSpacing,
+          labelLarge: zeroSpacing,
+          labelMedium: zeroSpacing,
+          labelSmall: zeroSpacing,
+        ),
+      );
 
   return ThemeData(
     useMaterial3: true,
     brightness: brightness,
     colorScheme: scheme,
     scaffoldBackgroundColor: scheme.surfaceContainerLow,
-    textTheme: ThemeData(brightness: brightness).textTheme.apply(
-      bodyColor: scheme.onSurface,
-      displayColor: scheme.onSurface,
-      letterSpacingFactor: 0,
-    ),
+    textTheme: textTheme,
     tabBarTheme: TabBarThemeData(
       labelColor: scheme.primary,
       unselectedLabelColor: scheme.onSurfaceVariant,

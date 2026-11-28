@@ -1295,6 +1295,7 @@ class _PanelTasksViewState extends State<PanelTasksView>
 
   void _selectDestination(PanelDestination destination) {
     if (destination == _destination) return;
+    FocusScope.of(context).unfocus();
     final firstVisit = !_visitedDestinations.contains(destination);
     setState(() {
       _destination = destination;
@@ -1415,7 +1416,13 @@ class _PanelTasksViewState extends State<PanelTasksView>
           tabs: [for (final label in labels) Tab(text: label)],
         ),
         Expanded(
-          child: IndexedStack(index: selected, children: children),
+          child: IndexedStack(
+            index: selected,
+            children: [
+              for (var index = 0; index < children.length; index++)
+                TickerMode(enabled: index == selected, child: children[index]),
+            ],
+          ),
         ),
       ],
     ),
@@ -1478,52 +1485,62 @@ class _PanelTasksViewState extends State<PanelTasksView>
     }
     return IndexedStack(
       index: _destination.index,
-      children: [
-        _buildDashboardBody(context),
-        if (_visitedDestinations.contains(PanelDestination.tasks))
-          _sectionTabs(
-            key: const ValueKey('task-sections'),
-            labels: const ['任务列表', '合集'],
-            selected: _taskSection,
-            onSelected: (index) => setState(() {
-              _taskSection = index;
-              _visitedTaskSections.add(index);
-            }),
-            children: [
-              _buildTaskBody(context),
-              if (_visitedTaskSections.contains(1))
-                _retainedPage('collections')
-              else
-                const SizedBox.shrink(),
-            ],
-          )
-        else
-          const SizedBox.shrink(),
-        if (_visitedDestinations.contains(PanelDestination.scripts))
-          _sectionTabs(
-            key: const ValueKey('script-sections'),
-            labels: const ['面板文件', '在线脚本'],
-            selected: _scriptSection,
-            onSelected: (index) => setState(() {
-              _scriptSection = index;
-              _visitedScriptSections.add(index);
-            }),
-            children: [
-              _retainedPage('files'),
-              if (_visitedScriptSections.contains(1))
-                _retainedPage('online')
-              else
-                const SizedBox.shrink(),
-            ],
-          )
-        else
-          const SizedBox.shrink(),
-        if (_visitedDestinations.contains(PanelDestination.records))
-          _retainedPage('records')
-        else
-          const SizedBox.shrink(),
-        PanelManagementView(onSelected: _openManagement),
-      ],
+      children:
+          <Widget>[
+                _buildDashboardBody(context),
+                if (_visitedDestinations.contains(PanelDestination.tasks))
+                  _sectionTabs(
+                    key: const ValueKey('task-sections'),
+                    labels: const ['任务列表', '合集'],
+                    selected: _taskSection,
+                    onSelected: (index) => setState(() {
+                      _taskSection = index;
+                      _visitedTaskSections.add(index);
+                    }),
+                    children: [
+                      _buildTaskBody(context),
+                      if (_visitedTaskSections.contains(1))
+                        _retainedPage('collections')
+                      else
+                        const SizedBox.shrink(),
+                    ],
+                  )
+                else
+                  const SizedBox.shrink(),
+                if (_visitedDestinations.contains(PanelDestination.scripts))
+                  _sectionTabs(
+                    key: const ValueKey('script-sections'),
+                    labels: const ['面板文件', '在线脚本'],
+                    selected: _scriptSection,
+                    onSelected: (index) => setState(() {
+                      _scriptSection = index;
+                      _visitedScriptSections.add(index);
+                    }),
+                    children: [
+                      _retainedPage('files'),
+                      if (_visitedScriptSections.contains(1))
+                        _retainedPage('online')
+                      else
+                        const SizedBox.shrink(),
+                    ],
+                  )
+                else
+                  const SizedBox.shrink(),
+                if (_visitedDestinations.contains(PanelDestination.records))
+                  _retainedPage('records')
+                else
+                  const SizedBox.shrink(),
+                PanelManagementView(onSelected: _openManagement),
+              ]
+              .asMap()
+              .entries
+              .map(
+                (entry) => TickerMode(
+                  enabled: entry.key == _destination.index,
+                  child: entry.value,
+                ),
+              )
+              .toList(),
     );
   }
 

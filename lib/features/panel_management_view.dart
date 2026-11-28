@@ -21,6 +21,7 @@ class PanelManagementView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListView(
+    key: const ValueKey('panel-management-list'),
     padding: const EdgeInsets.symmetric(vertical: 12),
     children: [
       _heading(context, '配置与运行'),

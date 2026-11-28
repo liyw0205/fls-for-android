@@ -59,6 +59,7 @@ jobs:
         with:
           name: native-workspace-${{ github.sha }}
           path: .ui-review/*.png
+          include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 14
       - run: flutter build apk --release --target-platform android-arm64
