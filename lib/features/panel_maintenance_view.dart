@@ -6,6 +6,7 @@ import '../models/panel_maintenance.dart';
 import '../models/panel_source_job.dart';
 import '../services/panel_api_client.dart';
 import '../services/panel_maintenance_manager.dart';
+import 'panel_control_view.dart';
 
 class PanelMaintenanceView extends StatefulWidget {
   const PanelMaintenanceView({
@@ -458,6 +459,29 @@ class _PanelMaintenanceViewState extends State<PanelMaintenanceView>
             title: const Text('Python'),
             subtitle: Text(info.pythonVersion),
           ),
+          if (info.canControlPanel && info.instance.managed)
+            ListTile(
+              leading: const Icon(Icons.power_settings_new),
+              title: const Text('面板控制'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _busy
+                  ? null
+                  : () async {
+                      _poll?.cancel();
+                      final manager = widget.manager;
+                      await Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => PanelControlView(
+                            manager: manager.control,
+                            onUnauthorized: widget.onUnauthorized,
+                          ),
+                        ),
+                      );
+                      if (mounted && identical(manager, widget.manager)) {
+                        await _load();
+                      }
+                    },
+            ),
           const Divider(),
           _heading(context, '当前源码'),
           if (info.current case final commit?)

@@ -98,6 +98,7 @@ class PanelMaintenanceInfo {
     required this.commits,
     this.canRefreshSource = false,
     this.canUpdateSource = false,
+    this.canControlPanel = false,
     this.instance = const PanelInstanceIdentity(status: 'unsupported'),
   });
 
@@ -112,6 +113,7 @@ class PanelMaintenanceInfo {
   final List<PanelSourceCommit> commits;
   final bool canRefreshSource;
   final bool canUpdateSource;
+  final bool canControlPanel;
   final PanelInstanceIdentity instance;
 
   factory PanelMaintenanceInfo.fromJson(Object? value) {
@@ -181,6 +183,7 @@ class PanelMaintenanceInfo {
       commits: List.unmodifiable(commits),
       canRefreshSource: capabilities['source_refresh'] as bool,
       canUpdateSource: capabilities['source_update'] as bool,
+      canControlPanel: capabilities['panel_control'] as bool,
       instance: PanelInstanceIdentity.fromJson(value['instance']),
     );
   }
