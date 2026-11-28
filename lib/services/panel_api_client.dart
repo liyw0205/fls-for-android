@@ -35,6 +35,8 @@ class PanelAuthenticationResult {
   final String? verificationType;
 }
 
+enum PanelSetupStatus { available, configured, unsupported }
+
 class PanelApiClient {
   PanelApiClient({
     required String baseUrl,
@@ -64,6 +66,9 @@ class PanelApiClient {
   final int maxResponseBytes;
   String? _sessionCookie;
   String? _csrfToken;
+  String? _setupCookie;
+  String? _setupCsrfToken;
+  bool _setupDispatched = false;
 
   bool get hasSession => _sessionCookie != null && _csrfToken != null;
 
@@ -76,6 +81,73 @@ class PanelApiClient {
       throw StateError('面板会话尚未完成认证');
     }
     return PanelSessionCredentials(cookie: cookie, csrfToken: csrf);
+  }
+
+  Future<PanelSetupStatus> fetchSetupStatus() async {
+    _setupCsrfToken = null;
+    try {
+      final payload = await _sendJson('GET', '/api/auth/setup', setup: true);
+      if (payload is! Map<String, dynamic> || payload['ok'] != true) {
+        throw const PanelApiException('面板初始化状态格式无效');
+      }
+      if (payload['configured'] == true &&
+          payload['setup_available'] == false) {
+        _setupCookie = null;
+        _setupCsrfToken = null;
+        return PanelSetupStatus.configured;
+      }
+      if (payload['configured'] == false &&
+          payload['setup_available'] == true &&
+          _setupCookie != null &&
+          _setupCsrfToken != null) {
+        return PanelSetupStatus.available;
+      }
+      throw const PanelApiException('面板未提供有效的初始化会话');
+    } on PanelApiException catch (error) {
+      if (error.statusCode == 404) {
+        _setupCookie = null;
+        return PanelSetupStatus.unsupported;
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> initializePanel(String token, String confirmation) async {
+    final value = token.trim();
+    final confirm = confirmation.trim();
+    if (value.length < 6 || value.length > 4096 || value != confirm) {
+      throw const PanelApiException('Token 长度应为 6 到 4096 位且两次输入一致');
+    }
+    if (_setupCookie == null || _setupCsrfToken == null) {
+      throw const PanelApiException('请先读取面板初始化状态');
+    }
+    if (_setupDispatched) {
+      throw const PanelApiException('初始化已提交，请先使用原 Token 登录核对');
+    }
+    _setupDispatched = true;
+    Object? payload;
+    try {
+      payload = await _sendJson(
+        'POST',
+        '/api/auth/setup',
+        setup: true,
+        body: {'token': value, 'confirm_token': confirm},
+        redactValues: [value, confirm],
+      );
+    } on PanelApiException catch (error) {
+      if (error.statusCode == 400 || error.statusCode == 413) {
+        _setupDispatched = false;
+      }
+      rethrow;
+    }
+    if (payload is! Map<String, dynamic> ||
+        payload['ok'] != true ||
+        payload['configured'] != true ||
+        payload['setup_available'] != false) {
+      throw const PanelApiException('初始化结果未确认，请使用原 Token 登录核对');
+    }
+    _setupCookie = null;
+    _setupCsrfToken = null;
   }
 
   Future<PanelAuthenticationResult> authenticate(
@@ -420,6 +492,7 @@ class PanelApiClient {
     Object? body,
     bool sendCsrf = true,
     List<String> redactValues = const [],
+    bool setup = false,
   }) async {
     final uri = _apiUri(path);
     final request = http.Request(method, uri)
@@ -427,8 +500,9 @@ class PanelApiClient {
         'Accept': 'application/json',
         'X-Requested-With': 'FLS-APP',
       });
-    final cookie = _sessionCookie;
-    final csrf = _csrfToken;
+    if (setup) request.followRedirects = false;
+    final cookie = setup ? _setupCookie : _sessionCookie;
+    final csrf = setup ? _setupCsrfToken : _csrfToken;
     if (cookie != null) request.headers['Cookie'] = cookie;
     if (method != 'GET' && sendCsrf && csrf != null) {
       request.headers['X-CSRF-Token'] = csrf;
@@ -443,7 +517,13 @@ class PanelApiClient {
       final newCookie = _sessionCookieFromHeader(
         response.headers['set-cookie'],
       );
-      if (newCookie != null) _sessionCookie = newCookie;
+      if (newCookie != null) {
+        if (setup) {
+          _setupCookie = newCookie;
+        } else {
+          _sessionCookie = newCookie;
+        }
+      }
 
       final bytes = <int>[];
       await for (final chunk in response.stream.timeout(requestTimeout)) {
@@ -523,7 +603,11 @@ class PanelApiClient {
       if (decoded is Map<String, dynamic> &&
           decoded['csrf_token'] is String &&
           (decoded['csrf_token'] as String).isNotEmpty) {
-        _csrfToken = decoded['csrf_token'] as String;
+        if (setup) {
+          _setupCsrfToken = decoded['csrf_token'] as String;
+        } else {
+          _csrfToken = decoded['csrf_token'] as String;
+        }
       }
       return decoded;
     } on TimeoutException {

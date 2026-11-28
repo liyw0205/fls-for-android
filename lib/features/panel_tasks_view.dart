@@ -41,6 +41,7 @@ import 'panel_notify_view.dart';
 import 'panel_script_files_view.dart';
 import 'panel_task_detail_view.dart';
 import 'panel_task_editor_view.dart';
+import 'panel_setup_view.dart';
 import 'remote_web_view.dart';
 
 enum _TaskFilter { all, running, enabled, disabled }
@@ -381,6 +382,31 @@ class _PanelTasksViewState extends State<PanelTasksView> {
       remember: remember,
       allowInsecureHttp: widget.allowInsecureHttp || trustInsecureHttp,
     );
+  }
+
+  Future<void> _setupPanel() async {
+    final server = widget.server;
+    final result = await Navigator.push<PanelSetupLogin>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PanelSetupView(
+          server: server,
+          client: widget.client,
+          allowInsecureHttp: widget.allowInsecureHttp,
+        ),
+      ),
+    );
+    if (result == null || !mounted || widget.server.url != server.url) return;
+    final token = result.token;
+    if (token == null) {
+      await _signIn();
+    } else {
+      await _authenticate(
+        token,
+        remember: true,
+        allowInsecureHttp: result.allowInsecureHttp,
+      );
+    }
   }
 
   Future<bool> _showVerificationDialog(
@@ -1888,6 +1914,12 @@ class _PanelTasksViewState extends State<PanelTasksView> {
               onPressed: _signIn,
               icon: const Icon(Icons.lock_open),
               label: const Text('连接面板'),
+            ),
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: _setupPanel,
+              icon: const Icon(Icons.settings_outlined),
+              label: const Text('首次设置'),
             ),
             if (_error != null) ...[
               const SizedBox(height: 12),

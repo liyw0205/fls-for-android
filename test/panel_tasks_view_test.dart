@@ -187,6 +187,68 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('native first setup recovers a dropped response through login', (
+    tester,
+  ) async {
+    final credentials = _MemoryCredentials();
+    var setupWrites = 0;
+    var logins = 0;
+    final client = panelMockClient((request) async {
+      if (request.url.path == '/api/auth/setup') {
+        if (request.method == 'GET') {
+          return utf8Response(
+            '{"ok":true,"configured":false,"setup_available":true,"csrf_token":"setup-csrf"}',
+            200,
+            headers: {'set-cookie': 'session=bootstrap; HttpOnly'},
+          );
+        }
+        setupWrites++;
+        expect(credentials.value, isNull);
+        expect(request.headers['cookie'], 'session=bootstrap');
+        expect(request.headers['x-csrf-token'], 'setup-csrf');
+        throw http.ClientException('Dropped accepted setup response');
+      }
+      if (request.url.path == '/api/auth/session') {
+        logins++;
+        expect(request.headers['cookie'], isNull);
+        expect(jsonDecode(request.body)['token'], 'original-token');
+        return utf8Response(
+          '{"ok":true,"authenticated":true,"requires_verification":false,"csrf_token":"csrf-new"}',
+          200,
+          headers: {'set-cookie': 'fls_native_session=new-session; HttpOnly'},
+        );
+      }
+      expect(request.headers['cookie'], 'fls_native_session=new-session');
+      return _dashboardResponse(request) ??
+          _taskPageResponse(request, tasks) ??
+          utf8Response(jsonEncode(tasks), 200);
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PanelTasksView(
+          server: server,
+          credentialStore: credentials,
+          client: client,
+        ),
+      ),
+    );
+    await pumpUntilFound(tester, find.text('首次设置'));
+    await tester.tap(find.text('首次设置'));
+    await pumpUntilFound(tester, find.text('保存并登录'));
+    await tester.enterText(find.byType(TextFormField).at(0), 'original-token');
+    await tester.enterText(find.byType(TextFormField).at(1), 'original-token');
+    await tester.tap(find.text('保存并登录'));
+    await pumpUntilFound(tester, find.text('使用原 Token 登录核对'));
+    expect(credentials.value, isNull);
+    await tester.tap(find.text('使用原 Token 登录核对'));
+    await pumpUntilFound(tester, find.text('已完成'));
+    expect(setupWrites, 1);
+    expect(logins, 1);
+    expect(credentials.value?.cookie, 'fls_native_session=new-session');
+    expect(credentials.value?.csrfToken, 'csrf-new');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('requires second factor before saving credentials', (
     tester,
   ) async {
