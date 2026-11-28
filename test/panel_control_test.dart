@@ -528,7 +528,19 @@ void main() {
           ),
         ),
       );
-      await pumpUntilFound(tester, find.text('当前部署不支持原生面板控制'));
+      await pumpUntilFound(tester, find.text('本次启动'));
+      await tester.scrollUntilVisible(
+        find.text('当前部署不支持原生面板控制'),
+        150,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pump();
+      expect(find.text('当前部署不支持原生面板控制'), findsOneWidget);
       expect(find.text('重启面板'), findsNothing);
       expect(find.text('停止面板'), findsNothing);
       expect(tester.takeException(), isNull);
