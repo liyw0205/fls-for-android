@@ -126,6 +126,7 @@ class _PanelTasksViewState extends State<PanelTasksView> {
   PanelRecordsManager? _recordsManager;
   PanelLogCleanupManager? _logCleanupManager;
   final _logCleanupRecoveries = <String, PanelLogCleanupRecovery>{};
+  final _sourceRecoveries = <String, PanelSourceRecovery>{};
   final _backupRecoveries = <String, PanelBackupRecovery>{};
   final _configRecovery = PanelConfigRecovery();
   final _proxyRecovery = PanelProxyRecovery();
@@ -1164,7 +1165,13 @@ class _PanelTasksViewState extends State<PanelTasksView> {
     await navigator.push<void>(
       MaterialPageRoute<void>(
         builder: (_) => PanelMaintenanceView(
-          manager: PanelMaintenanceManager(api),
+          manager: PanelMaintenanceManager(
+            api,
+            recovery: _sourceRecoveries.putIfAbsent(
+              api.panelId,
+              () => PanelSourceRecovery(api.panelId),
+            ),
+          ),
           onUnauthorized: (error) async {
             if (await _expireSession(
                   error,

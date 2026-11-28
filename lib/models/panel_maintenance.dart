@@ -38,6 +38,8 @@ class PanelMaintenanceInfo {
     required this.sourceMessage,
     required this.current,
     required this.commits,
+    this.canRefreshSource = false,
+    this.canUpdateSource = false,
   });
 
   final String workerId;
@@ -49,6 +51,8 @@ class PanelMaintenanceInfo {
   final String sourceMessage;
   final PanelSourceCommit? current;
   final List<PanelSourceCommit> commits;
+  final bool canRefreshSource;
+  final bool canUpdateSource;
 
   factory PanelMaintenanceInfo.fromJson(Object? value) {
     if (value is! Map<String, dynamic> ||
@@ -115,6 +119,8 @@ class PanelMaintenanceInfo {
       sourceMessage: _text(source['message'], 256),
       current: current,
       commits: List.unmodifiable(commits),
+      canRefreshSource: capabilities['source_refresh'] as bool,
+      canUpdateSource: capabilities['source_update'] as bool,
     );
   }
 }

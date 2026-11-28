@@ -7,7 +7,7 @@ import 'package:fls_for_android/services/panel_maintenance_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
-const _revision = '54f355602fd63410e4cfbd884301a44048f7462c';
+const _revision = '9386183fc18b920da9e5c78ea64bbfc650fdcfa0';
 
 void main() {
   final backend = Platform.environment['FLS_PAIR_ROOT'];
@@ -132,6 +132,147 @@ void main() {
     skip: backend == null
         ? 'FLS_PAIR_ROOT is required for the exact backend fixture'
         : false,
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test(
+    'exact FLS source jobs switch a disposable repository once and only observe the original ID',
+    () async {
+      final process = await Process.start('python3', [
+        'tool/panel_maintenance_fixture.py',
+        '--backend',
+        backend!,
+        '--revision',
+        _revision,
+        '--source-jobs',
+      ]);
+      final ready = Completer<Map<String, dynamic>>();
+      final diagnostics = <String>[];
+      final output = process.stdout
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .listen((line) {
+            if (line.startsWith('{"maintenance_ready":')) {
+              if (!ready.isCompleted) {
+                ready.complete(jsonDecode(line) as Map<String, dynamic>);
+              }
+            } else {
+              diagnostics.add(line);
+            }
+          });
+      final errors = process.stderr
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .listen(diagnostics.add);
+      unawaited(
+        process.exitCode.then((code) {
+          if (!ready.isCompleted) {
+            ready.completeError(
+              StateError('Fixture exited $code: ${diagnostics.join('\n')}'),
+            );
+          }
+        }),
+      );
+      PanelApiClient? api;
+      try {
+        final fixture = await ready.future.timeout(const Duration(seconds: 30));
+        api = PanelApiClient(
+          baseUrl: fixture['base_url'] as String,
+          allowInsecureHttp: true,
+        );
+        await api.authenticate('maintenance-fixture-token');
+        final manager = PanelMaintenanceManager(api);
+        final info = await manager.fetchInfo();
+        expect(info.canRefreshSource, isTrue);
+        expect(info.canUpdateSource, isTrue);
+        final operation = manager.prepare(target: fixture['target'] as String);
+        var job = await manager.submit(operation);
+        final deadline = DateTime.now().add(const Duration(seconds: 30));
+        while (job.active && DateTime.now().isBefore(deadline)) {
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+          job = await manager.query(operation.requestId);
+        }
+        expect(job.active, isFalse);
+        expect(job.status, 'succeeded');
+        expect(job.expectedHead, fixture['head']);
+        expect(job.after, fixture['target']);
+        expect((await manager.fetchInfo()).current!.sha, fixture['target']);
+        expect(
+          (await manager.history()).items.single.requestId,
+          operation.requestId,
+        );
+        expect(
+          (await manager.log(operation.requestId)).map((event) => event.stage),
+          [
+            'accepted',
+            'checking',
+            'fetching',
+            'checking',
+            'switching',
+            'verified',
+            'succeeded',
+          ],
+        );
+        Future<Map<String, dynamic>> evidence() async =>
+            jsonDecode(
+                  (await http.get(
+                    Uri.parse(fixture['evidence_url'] as String),
+                  )).body,
+                )
+                as Map<String, dynamic>;
+        final before = await evidence();
+        await expectLater(manager.submit(operation), throwsStateError);
+        for (var index = 0; index < 3; index++) {
+          expect(
+            (await manager.query(operation.requestId)).status,
+            'succeeded',
+          );
+        }
+        final after = await evidence();
+        expect(after['source_commands'], before['source_commands']);
+        expect(
+          (after['source_commands'] as List).where(
+            (value) => value == 'checkout',
+          ),
+          hasLength(1),
+        );
+        expect(after['source_value'], '10');
+        final requests = (after['requests'] as List)
+            .cast<Map<String, dynamic>>();
+        expect(
+          requests.where(
+            (row) =>
+                row['method'] == 'POST' &&
+                row['path'] == '/api/about/native/source-jobs',
+          ),
+          hasLength(1),
+        );
+        expect(
+          requests.any((row) => (row['path'] as String).startsWith('/about/')),
+          isFalse,
+        );
+      } finally {
+        api?.close();
+        process.stdin.writeln();
+        await process.stdin.flush();
+        await process.stdin.close();
+        try {
+          expect(
+            await process.exitCode.timeout(const Duration(seconds: 15)),
+            0,
+            reason: diagnostics.join('\n'),
+          );
+        } on TimeoutException {
+          process.kill();
+          await process.exitCode;
+          rethrow;
+        } finally {
+          await output.cancel();
+          await errors.cancel();
+        }
+      }
+    },
+    skip: backend == null ? 'FLS_PAIR_ROOT is required' : false,
     timeout: const Timeout(Duration(minutes: 2)),
   );
 }
