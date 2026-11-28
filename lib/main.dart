@@ -143,8 +143,11 @@ ThemeData buildFlsTheme(Brightness brightness) {
       unselectedLabelColor: scheme.onSurfaceVariant,
       indicatorColor: scheme.primary,
       dividerColor: scheme.outlineVariant,
-      labelStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-      unselectedLabelStyle: const TextStyle(
+      labelStyle: textTheme.labelLarge?.copyWith(
+        fontSize: 14,
+        fontWeight: FontWeight.w600,
+      ),
+      unselectedLabelStyle: textTheme.labelLarge?.copyWith(
         fontSize: 14,
         fontWeight: FontWeight.w500,
       ),
@@ -152,8 +155,11 @@ ThemeData buildFlsTheme(Brightness brightness) {
     listTileTheme: ListTileThemeData(
       iconColor: scheme.onSurfaceVariant,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      titleTextStyle: TextStyle(fontSize: 16, color: scheme.onSurface),
-      subtitleTextStyle: TextStyle(
+      titleTextStyle: textTheme.bodyLarge?.copyWith(
+        fontSize: 16,
+        color: scheme.onSurface,
+      ),
+      subtitleTextStyle: textTheme.bodyMedium?.copyWith(
         fontSize: 14,
         color: scheme.onSurfaceVariant,
       ),
@@ -176,7 +182,7 @@ ThemeData buildFlsTheme(Brightness brightness) {
       elevation: 0,
       scrolledUnderElevation: 0,
       surfaceTintColor: Colors.transparent,
-      titleTextStyle: TextStyle(
+      titleTextStyle: textTheme.titleLarge?.copyWith(
         color: scheme.onSurface,
         fontSize: 20,
         fontWeight: FontWeight.w600,
@@ -229,7 +235,7 @@ ThemeData buildFlsTheme(Brightness brightness) {
       height: 68,
       labelTextStyle: WidgetStateProperty.resolveWith((states) {
         final selected = states.contains(WidgetState.selected);
-        return TextStyle(
+        return textTheme.labelMedium?.copyWith(
           color: selected ? scheme.primary : scheme.onSurfaceVariant,
           fontSize: 12,
           fontWeight: selected ? FontWeight.w600 : FontWeight.w500,

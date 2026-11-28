@@ -17,9 +17,10 @@ void main() {
     final fontPath = Platform.environment['FLS_UI_FONT'];
     if (fontPath == null) return;
     final bytes = ByteData.sublistView(await File(fontPath).readAsBytes());
-    for (final family in ['Roboto', 'Ahem']) {
-      await (FontLoader(family)..addFont(Future.value(bytes))).load();
-    }
+    await (FontLoader('Roboto')..addFont(Future.value(bytes))).load();
+    await (FontLoader(
+      'MaterialIcons',
+    )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
   });
   for (final brightness in Brightness.values) {
     for (final size in [
@@ -46,6 +47,7 @@ void main() {
               child: AppAppearanceScope(
                 appearance: appearance,
                 child: MaterialApp(
+                  debugShowCheckedModeBanner: false,
                   theme: buildFlsTheme(brightness),
                   home: StatefulBuilder(
                     builder: (context, setState) => MediaQuery(
