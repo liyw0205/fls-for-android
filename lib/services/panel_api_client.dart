@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 import 'panel_credential_store.dart';
+import 'panel_action_store.dart';
 
 class PanelApiException implements Exception {
   const PanelApiException(
@@ -45,6 +46,7 @@ class PanelApiClient {
     http.Client? client,
     this.requestTimeout = const Duration(seconds: 20),
     this.maxResponseBytes = 8 * 1024 * 1024,
+    this.actionStore,
   }) : _client = client ?? http.Client(),
        _ownsClient = client == null,
        _baseUri = _parseBaseUrl(baseUrl),
@@ -64,6 +66,11 @@ class PanelApiClient {
   final bool _ownsClient;
   final Duration requestTimeout;
   final int maxResponseBytes;
+  final PanelActionStore? actionStore;
+  Future<String?>? _installationRequest;
+  bool _closed = false;
+  bool _mutationDispatchEnabled = true;
+  int _mutationGeneration = 0;
   String? _sessionCookie;
   String? _csrfToken;
   String? _setupCookie;
@@ -212,7 +219,80 @@ class PanelApiClient {
     }
   }
 
-  Future<Object?> getJson(String path) => _sendJson('GET', path);
+  Future<Object?> getJson(String path, {String? expectedInstallation}) =>
+      _sendJson('GET', path, expectedInstallation: expectedInstallation);
+
+  Future<String?> fetchInstallationIdentity() {
+    return _installationRequest ??= _fetchInstallationIdentity();
+  }
+
+  Future<String?> _fetchInstallationIdentity() async {
+    try {
+      final payload = await getJson('/api/about/native/installation');
+      if (payload is Map<String, dynamic> && payload['ok'] == true) {
+        final installation = payload['installation'];
+        if (installation is Map<String, dynamic> &&
+            installation['status'] == 'ready' &&
+            installation['installation_id'] is String &&
+            PanelActionRecord.validId(
+              installation['installation_id'] as String,
+            )) {
+          return installation['installation_id'] as String;
+        }
+      }
+      throw const PanelApiException('无法核对面板安装身份，未提交操作');
+    } on PanelApiException catch (error) {
+      if (error.statusCode == 404) return null;
+      _installationRequest = null;
+      rethrow;
+    }
+  }
+
+  void setMutationDispatchEnabled(bool enabled) {
+    _mutationGeneration++;
+    _mutationDispatchEnabled = enabled;
+  }
+
+  String? _actionKind(String method, String path) {
+    if (method != 'POST') return null;
+    final route = Uri.parse(path).path;
+    if (route == '/api/task/bulk-action' ||
+        route.startsWith('/api/task/action/') ||
+        route.startsWith('/api/collection/add-task/')) {
+      return 'task';
+    }
+    if (route == '/api/collection/save') return 'collection_save';
+    if (route.startsWith('/api/collection/delete/')) return 'collection_delete';
+    return null;
+  }
+
+  Future<String?> _recordAction(String kind, Object? body) async {
+    if (body is! Map ||
+        body['request_id'] is! String ||
+        !PanelActionRecord.validId(body['request_id'] as String)) {
+      throw const PanelApiException('操作标识无效，未提交操作');
+    }
+    final installation = await fetchInstallationIdentity();
+    if (installation == null) return null;
+    bool added;
+    try {
+      added = await actionStore!.add(
+        PanelActionRecord(
+          panelId: panelId,
+          installationId: installation,
+          kind: kind,
+          requestId: body['request_id'] as String,
+          createdAt: DateTime.now().toUtc(),
+        ),
+      );
+    } catch (_) {
+      throw const PanelApiException('手机操作记录保存失败，未提交操作');
+    }
+    if (!added) {
+      throw const PanelApiException('该操作已记录，请查询原请求结果');
+    }
+    return installation;
+  }
 
   Future<List<int>> getBytes(String path, {int? maxBytes}) async {
     final uri = _apiUri(path);
@@ -493,14 +573,35 @@ class PanelApiClient {
     bool sendCsrf = true,
     List<String> redactValues = const [],
     bool setup = false,
+    String? expectedInstallation,
   }) async {
     final uri = _apiUri(path);
+    final generation = _mutationGeneration;
+    final kind = actionStore == null ? null : _actionKind(method, path);
+    if (kind != null) {
+      if (_closed || !_mutationDispatchEnabled) {
+        throw const PanelApiException('页面已离开前台，未提交操作');
+      }
+      expectedInstallation = await _recordAction(kind, body);
+      if (_closed ||
+          !_mutationDispatchEnabled ||
+          generation != _mutationGeneration) {
+        throw const PanelApiException('页面状态已变化，操作记录已保留，未提交操作');
+      }
+    }
     final request = http.Request(method, uri)
       ..headers.addAll({
         'Accept': 'application/json',
         'X-Requested-With': 'FLS-APP',
       });
     if (setup) request.followRedirects = false;
+    if (expectedInstallation != null) {
+      if (!PanelActionRecord.validId(expectedInstallation)) {
+        throw const PanelApiException('操作记录安装身份无效');
+      }
+      request.headers['X-FLS-Installation'] = expectedInstallation;
+      request.followRedirects = false;
+    }
     final cookie = setup ? _setupCookie : _sessionCookie;
     final csrf = setup ? _setupCsrfToken : _csrfToken;
     if (cookie != null) request.headers['Cookie'] = cookie;
@@ -676,6 +777,14 @@ class PanelApiClient {
     required bool redactPanelPaths,
   }) {
     if (payload is Map<String, dynamic>) {
+      final identityError = switch (payload['error_code']) {
+        'installation_changed' => '此地址的面板安装身份已变化，请重新连接并核对原操作',
+        'installation_unavailable' => '面板安装身份无法核对，请先检查面板状态',
+        'invalid_installation' => '面板安装身份无效',
+        'action_receipt_unavailable' => '原回执无法读取，操作结果仍未知',
+        _ => null,
+      };
+      if (identityError != null) return identityError;
       final rawMessage =
           (payload['msg'] ?? payload['error'] ?? payload['message'])
               ?.toString()
@@ -1380,6 +1489,8 @@ class PanelApiClient {
   }
 
   void close() {
+    _closed = true;
+    _mutationGeneration++;
     if (_ownsClient) _client.close();
   }
 }

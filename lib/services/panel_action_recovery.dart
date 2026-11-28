@@ -1,0 +1,130 @@
+import 'panel_action_store.dart';
+import 'panel_api_client.dart';
+
+class PanelActionReceipt {
+  const PanelActionReceipt({
+    required this.record,
+    required this.state,
+    required this.saved,
+    required this.results,
+    this.action,
+    this.reloadRequired = false,
+  });
+
+  final PanelActionRecord record;
+  final String state;
+  final bool? saved;
+  final String? action;
+  final bool reloadRequired;
+  final List<({String targetId, String status})> results;
+
+  factory PanelActionReceipt.fromJson(Object? value, PanelActionRecord record) {
+    if (value is! Map<String, dynamic> || value['ok'] != true) {
+      throw const FormatException('原操作查询响应无效');
+    }
+    final row = value['receipt'];
+    if (row is! Map<String, dynamic> ||
+        row['request_id'] != record.requestId ||
+        row['kind'] != record.kind ||
+        !{'recorded', 'unknown'}.contains(row['state']) ||
+        !row.containsKey('saved') ||
+        (row['saved'] != null && row['saved'] is! bool) ||
+        row['results'] is! List ||
+        (row['results'] as List).isEmpty ||
+        (row['results'] as List).length > 10000 ||
+        (row.containsKey('reload_required') &&
+            row['reload_required'] is! bool)) {
+      throw const FormatException('原操作回执与记录不匹配');
+    }
+    if (record.kind == 'task' &&
+        !const {
+          'enable',
+          'disable',
+          'run',
+          'stop',
+          'delete',
+          'copy',
+          'pin',
+          'unpin',
+          'assign_collection',
+          'clear_collection',
+        }.contains(row['action'])) {
+      throw const FormatException('原任务操作无效');
+    }
+    final results = <({String targetId, String status})>[];
+    final ids = <String>{};
+    for (final item in row['results'] as List) {
+      if (item is! Map<String, dynamic> ||
+          item['target_id'] is! String ||
+          (item['target_id'] as String).isEmpty ||
+          (item['target_id'] as String).contains('\u0000') ||
+          !ids.add(item['target_id'] as String) ||
+          !{
+            'succeeded',
+            'skipped',
+            'failed',
+            'unknown',
+            'not_attempted',
+          }.contains(item['status']) ||
+          (row['state'] == 'recorded' && item['status'] == 'unknown')) {
+        throw const FormatException('原操作逐项结果无效');
+      }
+      results.add((
+        targetId: item['target_id'] as String,
+        status: item['status'] as String,
+      ));
+    }
+    return PanelActionReceipt(
+      record: record,
+      state: row['state'] as String,
+      saved: row['saved'] as bool?,
+      action: record.kind == 'task' ? row['action'] as String : null,
+      reloadRequired: row['reload_required'] == true,
+      results: List.unmodifiable(results),
+    );
+  }
+}
+
+class PanelActionRecoveryManager {
+  PanelActionRecoveryManager(this.api, this.store);
+
+  final PanelApiClient api;
+  final PanelActionStore store;
+
+  Future<List<PanelActionRecord>> load() => store.load(api.panelId);
+
+  Future<PanelActionReceipt> query(PanelActionRecord record) async {
+    if (record.panelId != PanelActionRecord.canonicalPanelId(api.panelId)) {
+      throw const PanelApiException('操作记录属于其他面板');
+    }
+    final installation = await api.fetchInstallationIdentity();
+    if (installation == null) {
+      throw const PanelApiException('当前面板尚不支持原操作查询，请升级 FLS');
+    }
+    if (installation != record.installationId) {
+      throw const PanelApiException('此地址的面板已更换，原操作结果仍未知');
+    }
+    final path = switch (record.kind) {
+      'task' => '/api/task/requests/${record.requestId}',
+      'collection_save' => '/api/collection/requests/save/${record.requestId}',
+      _ => '/api/collection/requests/delete/${record.requestId}',
+    };
+    Object? payload;
+    try {
+      payload = await api.getJson(
+        path,
+        expectedInstallation: record.installationId,
+      );
+    } on PanelApiException catch (error) {
+      if (error.statusCode == 404) {
+        throw const PanelApiException('未找到原回执，操作结果仍未知，请核对面板状态');
+      }
+      rethrow;
+    }
+    try {
+      return PanelActionReceipt.fromJson(payload, record);
+    } on FormatException catch (error) {
+      throw PanelApiException(error.message);
+    }
+  }
+}

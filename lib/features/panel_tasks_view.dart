@@ -30,6 +30,9 @@ import '../services/panel_script_import_manager.dart';
 import '../services/panel_script_pull_manager.dart';
 import '../services/panel_script_debug_manager.dart';
 import '../services/panel_tasks_manager.dart';
+import '../services/panel_action_store.dart';
+import '../services/panel_action_recovery.dart';
+import 'panel_action_recovery_view.dart';
 import 'panel_collections_view.dart';
 import 'panel_online_scripts_view.dart';
 import 'panel_records_view.dart';
@@ -104,18 +107,21 @@ class PanelTasksView extends StatefulWidget {
     PanelCredentialStore? credentialStore,
     this.client,
     this.allowInsecureHttp = false,
+    this.actionStore = const SharedPanelActionStore(),
   }) : credentialStore = credentialStore ?? const SecurePanelCredentialStore();
 
   final PanelServer server;
   final PanelCredentialStore credentialStore;
   final http.Client? client;
   final bool allowInsecureHttp;
+  final PanelActionStore actionStore;
 
   @override
   State<PanelTasksView> createState() => _PanelTasksViewState();
 }
 
-class _PanelTasksViewState extends State<PanelTasksView> {
+class _PanelTasksViewState extends State<PanelTasksView>
+    with WidgetsBindingObserver {
   final _searchController = TextEditingController();
   final _collectionsKey = GlobalKey<PanelCollectionsViewState>();
   final _onlineScriptsKey = GlobalKey<PanelOnlineScriptsViewState>();
@@ -151,16 +157,27 @@ class _PanelTasksViewState extends State<PanelTasksView> {
   bool _loading = true;
   bool _dashboardLoading = false;
   bool _hasCredential = false;
+  bool _foreground = true;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground = state == null || state == AppLifecycleState.resumed;
     unawaited(_loadSavedCredential());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    _api?.setMutationDispatchEnabled(_foreground);
   }
 
   @override
   void dispose() {
     _searchController.dispose();
+    WidgetsBinding.instance.removeObserver(this);
     _api?.close();
     super.dispose();
   }
@@ -199,11 +216,13 @@ class _PanelTasksViewState extends State<PanelTasksView> {
       credentials: credentials,
       allowInsecureHttp: allowInsecureHttp,
       client: widget.client,
+      actionStore: widget.actionStore,
     );
     await _loadTasksWithApi(api);
   }
 
   Future<void> _loadTasksWithApi(PanelApiClient api) async {
+    api.setMutationDispatchEnabled(_foreground);
     final manager = PanelTasksManager(api);
     final dashboardManager = PanelDashboardManager(api);
     final recordsManager = PanelRecordsManager(api);
@@ -271,6 +290,7 @@ class _PanelTasksViewState extends State<PanelTasksView> {
       baseUrl: widget.server.url,
       allowInsecureHttp: allowInsecureHttp,
       client: widget.client,
+      actionStore: widget.actionStore,
     );
     setState(() {
       _loading = true;
@@ -736,6 +756,7 @@ class _PanelTasksViewState extends State<PanelTasksView> {
         _pendingTaskAction = hasServerResult ? null : pending;
         _lastTaskAction = hasServerResult ? error.data : null;
         _busyTaskId = null;
+        _taskError = error.toString();
       });
       if (hasServerResult) {
         unawaited(_refresh());
@@ -925,7 +946,7 @@ class _PanelTasksViewState extends State<PanelTasksView> {
     final unknown = _stringList(result?['unknown_ids']);
     final retry = _stringList(result?['retry_ids']);
     final message = pending != null
-        ? '请求结果未知。使用同一提交标识恢复，不会重复已完成的操作。'
+        ? '原操作尚无可核对结果，请查询原请求。'
         : (result?['msg']?.toString() ?? '任务操作已返回');
     return MaterialBanner(
       content: Column(
@@ -964,11 +985,9 @@ class _PanelTasksViewState extends State<PanelTasksView> {
       actions: [
         if (pending != null)
           TextButton.icon(
-            onPressed: _busyTaskId != null
-                ? null
-                : () => _sendTaskAction(pending),
-            icon: const Icon(Icons.replay),
-            label: const Text('恢复同一请求'),
+            onPressed: _busyTaskId != null ? null : _openActionRecovery,
+            icon: const Icon(Icons.sync),
+            label: const Text('查询原请求'),
           ),
         if (pending == null &&
             retry.isNotEmpty &&
@@ -1189,6 +1208,32 @@ class _PanelTasksViewState extends State<PanelTasksView> {
     );
   }
 
+  Future<void> _openActionRecovery() async {
+    final api = _api;
+    if (api == null) return;
+    final panelRoute = ModalRoute.of(context);
+    final navigator = Navigator.of(context);
+    await navigator.push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => PanelActionRecoveryView(
+          manager: PanelActionRecoveryManager(api, widget.actionStore),
+          onUnauthorized: (error) async {
+            if (await _expireSession(
+                  error,
+                  candidate: api,
+                  expectedActive: api,
+                ) &&
+                mounted &&
+                navigator.mounted &&
+                panelRoute != null) {
+              navigator.popUntil((route) => route == panelRoute);
+            }
+          },
+        ),
+      ),
+    );
+  }
+
   Future<void> _openPanelFiles() async {
     final api = _api;
     if (api == null) return;
@@ -1263,6 +1308,7 @@ class _PanelTasksViewState extends State<PanelTasksView> {
               if (value == 'notifications') await _openNotifications();
               if (value == 'backup') await _openBackup();
               if (value == 'maintenance') await _openMaintenance();
+              if (value == 'action-recovery') await _openActionRecovery();
               if (value == 'logout') {
                 final api = _api;
                 if (api != null) {
@@ -1309,6 +1355,11 @@ class _PanelTasksViewState extends State<PanelTasksView> {
                 const PopupMenuItem(value: 'backup', child: Text('备份恢复')),
               if (_hasCredential && _api != null)
                 const PopupMenuItem(value: 'maintenance', child: Text('服务端维护')),
+              if (_hasCredential && _api != null)
+                const PopupMenuItem(
+                  value: 'action-recovery',
+                  child: Text('原操作记录'),
+                ),
               if (_hasCredential && _api != null)
                 const PopupMenuItem(
                   value: 'runtime-deps',

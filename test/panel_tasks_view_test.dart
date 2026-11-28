@@ -9,8 +9,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   const server = PanelServer(name: 'Home FLS', url: 'https://fls.example');
   const session = PanelSessionCredentials(
     cookie: 'fls_native_session=signed-session',
@@ -421,61 +423,90 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('replays uncertain bulk actions with the original request id', (
-    tester,
-  ) async {
-    final credentials = _MemoryCredentials()..value = session;
-    final requestBodies = <Map<String, dynamic>>[];
-    final client = panelMockClient((request) async {
-      final dashboard = _dashboardResponse(request);
-      if (dashboard != null) return dashboard;
-      final taskPage = _taskPageResponse(request, tasks);
-      if (taskPage != null) return taskPage;
-      if (request.url.path == '/api/status') {
-        return utf8Response(jsonEncode(tasks), 200);
-      }
-      if (request.method == 'POST') {
-        final body = jsonDecode(request.body) as Map<String, dynamic>;
-        requestBodies.add(body);
-        if (requestBodies.length == 1) {
-          throw http.ClientException('connection lost after submission');
+  testWidgets(
+    'queries uncertain bulk actions with the original request id without replay',
+    (tester) async {
+      final credentials = _MemoryCredentials()..value = session;
+      final requestBodies = <Map<String, dynamic>>[];
+      var queries = 0;
+      final client = panelMockClient((request) async {
+        final dashboard = _dashboardResponse(request);
+        if (dashboard != null) return dashboard;
+        final taskPage = _taskPageResponse(request, tasks);
+        if (taskPage != null) return taskPage;
+        if (request.url.path == '/api/status') {
+          return utf8Response(jsonEncode(tasks), 200);
         }
-        return utf8Response(
-          '{"ok":true,"action":"disable","msg":"已停用 2 个任务","completed_ids":["daily","watcher"],"retry_ids":[],"unknown_ids":[]}',
-          200,
-        );
-      }
-      fail('Unexpected request: ${request.method} ${request.url}');
-    });
+        if (request.url.path.startsWith('/api/task/requests/')) {
+          queries++;
+          expect(
+            request.url.path,
+            '/api/task/requests/${requestBodies.single['request_id']}',
+          );
+          expect(request.headers['x-fls-installation'], '1' * 32);
+          return utf8Response(
+            jsonEncode({
+              'ok': true,
+              'receipt': {
+                'kind': 'task',
+                'request_id': requestBodies.single['request_id'],
+                'action': 'disable',
+                'state': 'recorded',
+                'saved': true,
+                'results': [
+                  {'target_id': 'daily', 'status': 'succeeded'},
+                ],
+              },
+            }),
+            200,
+          );
+        }
+        if (request.method == 'POST') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          requestBodies.add(body);
+          if (requestBodies.length == 1) {
+            throw http.ClientException('connection lost after submission');
+          }
+          return utf8Response(
+            '{"ok":true,"action":"disable","msg":"已停用 2 个任务","completed_ids":["daily","watcher"],"retry_ids":[],"unknown_ids":[]}',
+            200,
+          );
+        }
+        fail('Unexpected request: ${request.method} ${request.url}');
+      });
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: PanelTasksView(
-          server: server,
-          credentialStore: credentials,
-          client: client,
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PanelTasksView(
+            server: server,
+            credentialStore: credentials,
+            client: client,
+          ),
         ),
-      ),
-    );
-    await pumpUntilFound(tester, find.text('2026-11-25 12:00:00'));
-    await tester.tap(find.text('任务'));
-    await pumpUntilFound(tester, find.text('每日签到'));
-    await tester.tap(find.byType(Checkbox).first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('批量操作'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('停用').last);
-    await pumpUntil(tester, () => requestBodies.length == 1);
-    await pumpUntilFound(tester, find.text('恢复同一请求'));
+      );
+      await pumpUntilFound(tester, find.text('2026-11-25 12:00:00'));
+      await tester.tap(find.text('任务'));
+      await pumpUntilFound(tester, find.text('每日签到'));
+      await tester.tap(find.byType(Checkbox).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('批量操作'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('停用').last);
+      await pumpUntil(tester, () => requestBodies.length == 1);
+      await pumpUntilFound(tester, find.text('查询原请求'));
 
-    await tester.tap(find.text('恢复同一请求'));
-    await pumpUntil(tester, () => requestBodies.length == 2);
+      await tester.tap(find.text('查询原请求'));
+      await pumpUntilFound(tester, find.text('待核对'));
+      await tester.tap(find.byTooltip('查询原请求'));
+      await pumpUntilFound(tester, find.text('已读取最终回执'));
 
-    expect(requestBodies[0]['action'], 'disable');
-    expect(requestBodies[0]['task_ids'], ['daily', 'watcher']);
-    expect(requestBodies[1]['request_id'], requestBodies[0]['request_id']);
-    expect(tester.takeException(), isNull);
-  });
+      expect(requestBodies[0]['action'], 'disable');
+      expect(requestBodies[0]['task_ids'], ['daily', 'watcher']);
+      expect(requestBodies, hasLength(1));
+      expect(queries, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('opens native task details from the task list', (tester) async {
     final credentials = _MemoryCredentials()..value = session;
@@ -627,6 +658,14 @@ http.Response? _taskPageResponse(
 
 http.Response? _dashboardResponse(http.Request request) {
   switch (request.url.path) {
+    case '/api/about/native/installation':
+      return utf8Response(
+        jsonEncode({
+          'ok': true,
+          'installation': {'status': 'ready', 'installation_id': '1' * 32},
+        }),
+        200,
+      );
     case '/api/dashboard/runtime':
       return utf8Response(
         jsonEncode({

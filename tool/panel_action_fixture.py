@@ -1,0 +1,79 @@
+"""Serve pinned action recovery routes with isolated data and lost POST replies."""
+
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+import threading
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--backend', required=True, type=Path)
+    parser.add_argument('--revision', required=True)
+    args = parser.parse_args()
+    backend = args.backend.resolve(strict=True)
+    actual = subprocess.check_output(['git', '-C', str(backend), 'rev-parse', 'HEAD'], text=True).strip()
+    if actual != args.revision:
+        raise RuntimeError('Action fixture backend revision mismatch')
+    subprocess.run(['git', '-C', str(backend), 'diff', '--exit-code', 'HEAD', '--', 'fls_manager'], check=True)
+    sys.path.insert(0, str(backend / 'tests'))
+    sys.path.insert(0, str(backend))
+    sys.dont_write_bytecode = True
+    from flask import Flask, jsonify, request
+    from werkzeug.middleware.dispatcher import DispatcherMiddleware
+    from werkzeug.serving import WSGIRequestHandler, make_server
+    from test_auth_backup import isolated_fls_env, load_app
+    from test_bulk_workflows import sample_task
+
+    class QuietHandler(WSGIRequestHandler):
+        def log(self, kind, message, *values):
+            pass
+
+    with isolated_fls_env(token='recovery-fixture-token') as base:
+        app = load_app()
+        from fls_manager import models
+        models.save_tasks([sample_task('task-a', env={'PRIVATE': 'must-not-return'})])
+        calls, originals = [], {}
+
+        @app.before_request
+        def record():
+            calls.append({'method': request.method, 'path': request.path})
+
+        @app.after_request
+        def lose_reply(response):
+            if request.method == 'POST' and request.path.startswith(('/api/task/', '/api/collection/')):
+                for directory in ('task_bulk_requests', 'collection_save_requests', 'collection_delete_requests'):
+                    for path in (base / 'data' / directory).glob('*.json'):
+                        originals[str(path)] = path.read_bytes()
+                if request.path != '/api/collection/save':
+                    response = jsonify(ok=False, msg='fixture response lost after commit')
+                    response.status_code = 503
+            return response
+
+        control = Flask('action-evidence')
+
+        @control.get('/evidence')
+        def evidence():
+            return jsonify(requests=list(calls), pinned=models.get_task('task-a').get('pinned'),
+                receipt_bytes_unchanged=all(Path(path).read_bytes() == raw for path, raw in originals.items()))
+
+        server = make_server('127.0.0.1', 0, DispatcherMiddleware(control, {'/action-pair': app}), request_handler=QuietHandler)
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        print(json.dumps({'action_ready': True, 'revision': actual,
+            'base_url': f'http://127.0.0.1:{server.server_port}/action-pair',
+            'evidence_url': f'http://127.0.0.1:{server.server_port}/evidence'}), flush=True)
+        try:
+            sys.stdin.readline()
+        finally:
+            server.shutdown()
+            server.server_close()
+            worker.join(5)
+            if worker.is_alive():
+                raise RuntimeError('Action fixture did not stop')
+
+
+if __name__ == '__main__':
+    main()

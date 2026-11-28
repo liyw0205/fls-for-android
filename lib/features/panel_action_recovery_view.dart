@@ -1,0 +1,287 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../services/panel_action_recovery.dart';
+import '../services/panel_action_store.dart';
+import '../services/panel_api_client.dart';
+
+class PanelActionRecoveryView extends StatefulWidget {
+  const PanelActionRecoveryView({
+    super.key,
+    required this.manager,
+    required this.onUnauthorized,
+  });
+
+  final PanelActionRecoveryManager manager;
+  final Future<void> Function(Object error) onUnauthorized;
+
+  @override
+  State<PanelActionRecoveryView> createState() =>
+      _PanelActionRecoveryViewState();
+}
+
+class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
+    with WidgetsBindingObserver {
+  List<PanelActionRecord>? _records;
+  final _results = <String, PanelActionReceipt>{};
+  final _errors = <String, String>{};
+  String? _error;
+  String? _busy;
+  int _generation = 0;
+  bool _active = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_load());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _active = state == AppLifecycleState.resumed;
+    _generation++;
+    if (_active) unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  String _key(PanelActionRecord record) =>
+      '${record.installationId}/${record.kind}/${record.requestId}';
+
+  Future<void> _load() async {
+    final generation = ++_generation;
+    setState(() {
+      _error = null;
+      _busy = null;
+    });
+    try {
+      final records = await widget.manager.load();
+      if (!mounted || !_active || generation != _generation) return;
+      setState(() => _records = records);
+    } catch (_) {
+      if (!mounted || !_active || generation != _generation) return;
+      setState(() => _error = '手机操作记录无法读取，原记录已保留');
+    }
+  }
+
+  Future<void> _query(PanelActionRecord record) async {
+    if (_busy != null || !_active) return;
+    final key = _key(record);
+    final generation = ++_generation;
+    setState(() {
+      _busy = key;
+      _errors.remove(key);
+      _results.remove(key);
+    });
+    try {
+      final receipt = await widget.manager.query(record);
+      if (!mounted || !_active || generation != _generation) return;
+      setState(() {
+        _results[key] = receipt;
+        _busy = null;
+      });
+    } catch (error) {
+      if (!mounted || !_active || generation != _generation) return;
+      if (error is PanelApiException && error.statusCode == 401) {
+        await widget.onUnauthorized(error);
+        return;
+      }
+      setState(() {
+        _errors[key] = error.toString();
+        _busy = null;
+      });
+    }
+  }
+
+  Future<void> _remove(PanelActionRecord record) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('移除手机记录？'),
+        content: const Text('面板上的操作及回执会保留。结果未知的操作仍需核对，移除后无法从此处找回。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('移除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted || !_active) return;
+    try {
+      await widget.manager.store.remove(record);
+      if (mounted && _active) await _load();
+    } catch (_) {
+      if (mounted && _active) setState(() => _error = '手机记录移除失败，原记录已保留');
+    }
+  }
+
+  String _label(PanelActionRecord record) => switch (record.kind) {
+    'collection_save' => '保存合集',
+    'collection_delete' => '删除合集',
+    _ => '任务操作',
+  };
+
+  String _status(String status) => switch (status) {
+    'succeeded' => '已完成',
+    'skipped' => '已跳过',
+    'failed' => '失败',
+    'not_attempted' => '未尝试',
+    _ => '结果未知',
+  };
+
+  Future<void> _showResults(PanelActionReceipt receipt) =>
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (context) => SafeArea(
+          child: FractionallySizedBox(
+            heightFactor: 0.8,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text('逐项结果 · ${receipt.results.length} 项'),
+                ),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: receipt.results.length,
+                    itemBuilder: (context, index) {
+                      final result = receipt.results[index];
+                      return ListTile(
+                        title: Text(result.targetId),
+                        subtitle: Text(_status(result.status)),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('原操作记录'),
+      actions: [
+        IconButton(
+          tooltip: '刷新手机记录',
+          onPressed: _load,
+          icon: const Icon(Icons.refresh),
+        ),
+      ],
+    ),
+    body: Column(
+      children: [
+        if (_error != null)
+          MaterialBanner(
+            content: Text(_error!),
+            actions: [TextButton(onPressed: _load, child: const Text('重试'))],
+          ),
+        if (_busy != null || _records == null && _error == null)
+          const LinearProgressIndicator(minHeight: 2),
+        Expanded(
+          child: _records?.isEmpty == true
+              ? const Center(child: Text('暂无任务或合集操作记录'))
+              : ListView.separated(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: _records?.length ?? 0,
+                  separatorBuilder: (_, _) => const Divider(height: 24),
+                  itemBuilder: (context, index) {
+                    final record = _records![index];
+                    final key = _key(record);
+                    final receipt = _results[key];
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                _label(record),
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: '查询原请求',
+                              onPressed: _busy == null
+                                  ? () => _query(record)
+                                  : null,
+                              icon: const Icon(Icons.sync),
+                            ),
+                            IconButton(
+                              tooltip: '移除手机记录',
+                              onPressed: _busy == null
+                                  ? () => _remove(record)
+                                  : null,
+                              icon: const Icon(Icons.delete_outline),
+                            ),
+                          ],
+                        ),
+                        Text(
+                          record.createdAt
+                              .toLocal()
+                              .toString()
+                              .split('.')
+                              .first,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        SelectableText(
+                          record.requestId,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          receipt == null
+                              ? '待核对'
+                              : receipt.state == 'unknown'
+                              ? '结果仍未知'
+                              : '已读取最终回执',
+                        ),
+                        if (_errors[key] != null)
+                          Text(
+                            _errors[key]!,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                        if (receipt != null) ...[
+                          if (receipt.saved != null)
+                            Text(receipt.saved! ? '原操作已保存' : '原操作未保存'),
+                          if (receipt.reloadRequired)
+                            const Text('原回执记录调度器仍需重新加载，请先核对当前状态'),
+                          ...receipt.results
+                              .take(20)
+                              .map(
+                                (result) => Text(
+                                  '${result.targetId} · ${_status(result.status)}',
+                                ),
+                              ),
+                          if (receipt.results.length > 20)
+                            TextButton(
+                              onPressed: () => _showResults(receipt),
+                              child: Text('查看全部 ${receipt.results.length} 项结果'),
+                            ),
+                        ],
+                      ],
+                    );
+                  },
+                ),
+        ),
+      ],
+    ),
+  );
+}
