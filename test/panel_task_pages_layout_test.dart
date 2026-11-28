@@ -78,6 +78,11 @@ void main() {
     if (path == null) return;
     final bytes = ByteData.sublistView(await File(path).readAsBytes());
     await (FontLoader('Roboto')..addFont(Future.value(bytes))).load();
+    final monoPath = Platform.environment['FLS_UI_MONO_FONT'];
+    if (monoPath != null) {
+      final mono = ByteData.sublistView(await File(monoPath).readAsBytes());
+      await (FontLoader('monospace')..addFont(Future.value(mono))).load();
+    }
     await (FontLoader(
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
@@ -148,8 +153,8 @@ void main() {
         await _capture(tester, key, '$prefix-editor-proxy');
         await tester.tap(find.text('$_proxyName · HTTP / HTTPS / SOCKS5').last);
         await tester.pumpAndSettle();
-        await _reveal(tester, find.byTooltip('Delete').first, scrollable);
-        await tester.tap(find.byTooltip('Delete').first);
+        await _reveal(tester, find.byTooltip('Delete'), scrollable);
+        await tester.tap(find.byTooltip('Delete'));
         await tester.pumpAndSettle();
         final attempts = _field('次数（0-5）');
         final interval = _field('间隔秒数');
@@ -277,6 +282,7 @@ void main() {
         tester,
       ) async {
         final writes = <String>[];
+        var availableReads = 0;
         final api = _api((request) async {
           if (request.method != 'GET') {
             expect(request.url.path, '/api/collection/add-task/group-1');
@@ -298,6 +304,7 @@ void main() {
           }
           expect(request.url.path, '/api/collection/group-1');
           final view = request.url.queryParameters['view'] ?? 'members';
+          if (view == 'available') availableReads++;
           return _json({
             'ok': true,
             'collection': _group,
@@ -355,7 +362,7 @@ void main() {
         final scrollable = _verticalScroll();
         await _reveal(tester, find.text('添加任务'), scrollable, delta: -120);
         await tester.tap(find.text('添加任务'));
-        await pumpUntilFound(tester, find.byType(CheckboxListTile));
+        await pumpUntil(tester, () => availableReads > 0);
         await _reveal(tester, find.byType(CheckboxListTile), scrollable);
         await tester.tap(find.byType(CheckboxListTile));
         await tester.pump();
@@ -407,10 +414,19 @@ void main() {
         );
         await pumpUntilFound(tester, find.text('任务'));
         await tester.tap(find.text('任务'));
-        await pumpUntilFound(tester, find.text(_name));
+        await pumpUntil(tester, () => queries.isNotEmpty);
         await tester.pumpAndSettle();
         await _capture(tester, key, '$prefix-list');
-        final scrollable = _verticalScroll();
+        final scrollable = find
+            .descendant(
+              of: find.byKey(const ValueKey('task-sections')),
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is Scrollable &&
+                    widget.axisDirection == AxisDirection.down,
+              ),
+            )
+            .first;
         await _reveal(tester, find.text('已启用'), scrollable, delta: -120);
         await tester.tap(find.text('已启用'));
         await pumpUntil(tester, () => queries.last['status'] == 'enabled');
@@ -447,45 +463,60 @@ void main() {
     }
   }
 
-  testWidgets('removing an environment row preserves the next focused value', (
-    tester,
-  ) async {
-    final api = _api((request) async {
-      expect(request.method, 'GET');
-      return _json(_options);
-    });
-    addTearDown(api.close);
-    await _mount(
-      tester,
-      const Size(360, 640),
-      Brightness.light,
-      PanelTaskEditorView(
-        manager: PanelTasksManager(api),
-        initial: PanelTaskDraft.fromTask({
-          ..._task,
-          'env': {'FIRST': 'first-value', 'SECOND': 'second-value'},
-        }),
-        onUnauthorized: (_) async => fail('Unexpected 401'),
-      ),
-    );
-    await pumpUntilFound(tester, find.text('任务名称'));
-    final scrollable = _pageScroll(PanelTaskEditorView);
-    await _reveal(tester, find.byTooltip('删除变量').first, scrollable);
-    await tester.tap(find.byTooltip('删除变量').first);
-    await tester.pumpAndSettle();
-    await _reveal(tester, _field('变量值'), scrollable);
-    expect(tester.widget<TextField>(_field('变量名')).controller!.text, 'SECOND');
-    expect(
-      tester.widget<TextField>(_field('变量值')).controller!.text,
-      'second-value',
-    );
-    expect(tester.widget<TextField>(_field('变量值')).obscureText, isTrue);
-    await tester.enterText(_field('变量值'), 'edited-second-value');
-    await tester.tap(find.byTooltip('显示变量值'));
-    await tester.pump();
-    expect(find.text('edited-second-value'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+  testWidgets(
+    'removing an environment row preserves the next value and masking',
+    (tester) async {
+      final api = _api((request) async {
+        expect(request.method, 'GET');
+        return _json(_options);
+      });
+      addTearDown(api.close);
+      await _mount(
+        tester,
+        const Size(360, 640),
+        Brightness.light,
+        PanelTaskEditorView(
+          manager: PanelTasksManager(api),
+          initial: PanelTaskDraft.fromTask({
+            ..._task,
+            'env': {'FIRST': 'first-value', 'SECOND': 'second-value'},
+          }),
+          onUnauthorized: (_) async => fail('Unexpected 401'),
+        ),
+      );
+      await pumpUntilFound(tester, find.text('任务名称'));
+      final scrollable = _pageScroll(PanelTaskEditorView);
+      final firstName = find.byWidgetPredicate(
+        (widget) => widget is TextField && widget.controller?.text == 'FIRST',
+      );
+      await _reveal(tester, firstName, scrollable);
+      await tester.tap(
+        find.descendant(
+          of: find.ancestor(
+            of: firstName,
+            matching: find.byType(TextFormField),
+          ),
+          matching: find.byTooltip('删除变量'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _reveal(tester, _field('变量值'), scrollable);
+      expect(
+        tester.widget<TextField>(_field('变量名')).controller!.text,
+        'SECOND',
+      );
+      expect(
+        tester.widget<TextField>(_field('变量值')).controller!.text,
+        'second-value',
+      );
+      expect(tester.widget<TextField>(_field('变量值')).obscureText, isTrue);
+      await tester.enterText(_field('变量值'), 'edited-second-value');
+      await tester.tap(find.byTooltip('显示变量值'));
+      await tester.pump();
+      expect(find.text('edited-second-value'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 PanelApiClient _api(Future<http.Response> Function(http.Request) handler) =>

@@ -260,30 +260,35 @@ class _PanelTaskEditorViewState extends State<PanelTaskEditorView> {
           : _buildForm(context, options),
       bottomNavigationBar: options == null
           ? null
-          : SafeArea(
-              minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: FilledButton.icon(
-                onPressed: _saving
-                    ? null
-                    : _schedulerReloadRequired
-                    ? _reloadScheduler
-                    : _save,
-                icon: _saving
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : Icon(
-                        _schedulerReloadRequired
-                            ? Icons.refresh
-                            : Icons.save_outlined,
-                      ),
-                label: Text(
-                  _saving
-                      ? (_schedulerReloadRequired ? '正在重载' : '保存中')
+          : Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: SafeArea(
+                minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: FilledButton.icon(
+                  onPressed: _saving
+                      ? null
                       : _schedulerReloadRequired
-                      ? '重新加载调度器'
-                      : '保存任务',
+                      ? _reloadScheduler
+                      : _save,
+                  icon: _saving
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Icon(
+                          _schedulerReloadRequired
+                              ? Icons.refresh
+                              : Icons.save_outlined,
+                        ),
+                  label: Text(
+                    _saving
+                        ? (_schedulerReloadRequired ? '正在重载' : '保存中')
+                        : _schedulerReloadRequired
+                        ? '重新加载调度器'
+                        : '保存任务',
+                  ),
                 ),
               ),
             ),
@@ -411,6 +416,11 @@ class _PanelTaskEditorViewState extends State<PanelTaskEditorView> {
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
             initialValue: collectionValue,
+            isExpanded: true,
+            selectedItemBuilder: (_) => [
+              _selectedOption('不放入合集'),
+              ...options.collections.map((item) => _selectedOption(item.name)),
+            ],
             decoration: const InputDecoration(labelText: '所属合集'),
             items: collectionItems,
             onChanged: (value) => setState(() => _collectionId = value ?? ''),
@@ -425,6 +435,13 @@ class _PanelTaskEditorViewState extends State<PanelTaskEditorView> {
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
             initialValue: proxyValue,
+            isExpanded: true,
+            selectedItemBuilder: (_) => [
+              _selectedOption('不使用代理'),
+              ...options.proxies.map(
+                (item) => _selectedOption('${item.name} · ${item.detail}'),
+              ),
+            ],
             decoration: const InputDecoration(labelText: '代理'),
             items: proxyItems,
             onChanged: (value) => setState(() => _proxyId = value ?? ''),
@@ -504,32 +521,52 @@ class _PanelTaskEditorViewState extends State<PanelTaskEditorView> {
             TextFormField(
               controller: _delaySeconds,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: '随机延迟上限（秒）'),
+              decoration: const InputDecoration(
+                labelText: '随机延迟上限（秒）',
+                errorMaxLines: 3,
+              ),
               validator: (value) => _boundedInteger(value, 1, 120),
             ),
           ],
           const Divider(height: 28),
           _heading(context, '失败重试'),
-          Row(
-            children: [
-              Expanded(
-                child: TextFormField(
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final fields = [
+                TextFormField(
                   controller: _retryAttempts,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: '次数（0-5）'),
+                  decoration: const InputDecoration(
+                    labelText: '次数（0-5）',
+                    errorMaxLines: 3,
+                  ),
                   validator: (value) => _boundedInteger(value, 0, 5),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: TextFormField(
+                TextFormField(
                   controller: _retryInterval,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: '间隔秒数'),
+                  decoration: const InputDecoration(
+                    labelText: '间隔秒数',
+                    errorMaxLines: 3,
+                  ),
                   validator: (value) => _boundedInteger(value, 5, 3600),
                 ),
-              ),
-            ],
+              ];
+              if (constraints.maxWidth <
+                  MediaQuery.textScalerOf(context).scale(320)) {
+                return Column(
+                  children: [fields[0], const SizedBox(height: 12), fields[1]],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: fields[0]),
+                  const SizedBox(width: 12),
+                  Expanded(child: fields[1]),
+                ],
+              );
+            },
           ),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
@@ -610,6 +647,11 @@ class _PanelTaskEditorViewState extends State<PanelTaskEditorView> {
   Widget _heading(BuildContext context, String title) => Padding(
     padding: const EdgeInsets.only(bottom: 8),
     child: Text(title, style: Theme.of(context).textTheme.titleSmall),
+  );
+
+  Widget _selectedOption(String text) => Align(
+    alignment: Alignment.centerLeft,
+    child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
   );
 
   String? _boundedInteger(String? raw, int minimum, int maximum) {

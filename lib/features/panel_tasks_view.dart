@@ -710,6 +710,7 @@ class _PanelTasksViewState extends State<PanelTasksView>
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text('$label ${taskIds.length} 个任务？'),
+        scrollable: true,
         content: Text(
           action == 'delete'
               ? '删除会停止正在运行的任务并从面板移除，无法从 APP 撤销。'
@@ -1603,235 +1604,280 @@ class _PanelTasksViewState extends State<PanelTasksView>
     final visibleIds = visible.map((task) => task.id).toSet();
     final allVisibleSelected =
         visibleIds.isNotEmpty && visibleIds.every(_selectedTaskIds.contains);
-    return Column(
-      children: [
-        if (_error != null)
-          MaterialBanner(
-            content: Text(_error!),
-            actions: [TextButton(onPressed: _refresh, child: const Text('重试'))],
-          ),
-        if (_loading || _taskPageLoading)
-          const LinearProgressIndicator(minHeight: 2),
-        if (_taskError != null)
-          MaterialBanner(
-            content: Text(_taskError!),
-            actions: [
-              TextButton(
-                onPressed: () => _loadTaskPage(page: taskPage?.page ?? 1),
-                child: const Text('重试'),
-              ),
-            ],
-          ),
-        _taskActionBanner(),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: Column(
-            children: [
-              TextField(
-                controller: _searchController,
-                textInputAction: TextInputAction.search,
-                decoration: InputDecoration(
-                  prefixIcon: const Icon(Icons.search),
-                  hintText: '搜索任务',
-                  suffixIcon: _query.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: '清除搜索',
-                          onPressed: () {
-                            _searchController.clear();
-                            setState(() => _query = '');
+    return RefreshIndicator(
+      onRefresh: () async => _loadTaskPage(page: taskPage?.page ?? 1),
+      child: CustomScrollView(
+        key: const PageStorageKey('panel-task-list'),
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(
+            child: Column(
+              children: [
+                if (_error != null)
+                  MaterialBanner(
+                    content: Text(_error!),
+                    actions: [
+                      TextButton(onPressed: _refresh, child: const Text('重试')),
+                    ],
+                  ),
+                if (_loading || _taskPageLoading)
+                  const LinearProgressIndicator(minHeight: 2),
+                if (_taskError != null)
+                  MaterialBanner(
+                    content: Text(_taskError!),
+                    actions: [
+                      TextButton(
+                        onPressed: () =>
+                            _loadTaskPage(page: taskPage?.page ?? 1),
+                        child: const Text('重试'),
+                      ),
+                    ],
+                  ),
+                _taskActionBanner(),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  child: Column(
+                    children: [
+                      TextField(
+                        controller: _searchController,
+                        textInputAction: TextInputAction.search,
+                        decoration: InputDecoration(
+                          prefixIcon: const Icon(Icons.search),
+                          hintText: '搜索任务',
+                          suffixIcon: _query.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: '清除搜索',
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() => _query = '');
+                                    unawaited(_loadTaskPage());
+                                  },
+                                  icon: const Icon(Icons.close),
+                                ),
+                        ),
+                        onSubmitted: (value) {
+                          setState(() => _query = value.trim());
+                          unawaited(_loadTaskPage());
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: SegmentedButton<_TaskFilter>(
+                          showSelectedIcon: false,
+                          segments: const [
+                            ButtonSegment(
+                              value: _TaskFilter.all,
+                              label: Text('全部'),
+                            ),
+                            ButtonSegment(
+                              value: _TaskFilter.running,
+                              label: Text('运行中'),
+                            ),
+                            ButtonSegment(
+                              value: _TaskFilter.enabled,
+                              label: Text('已启用'),
+                            ),
+                            ButtonSegment(
+                              value: _TaskFilter.disabled,
+                              label: Text('已停用'),
+                            ),
+                          ],
+                          selected: {_filter},
+                          onSelectionChanged: (value) {
+                            setState(() => _filter = value.first);
                             unawaited(_loadTaskPage());
                           },
-                          icon: const Icon(Icons.close),
                         ),
-                ),
-                onSubmitted: (value) {
-                  setState(() => _query = value.trim());
-                  unawaited(_loadTaskPage());
-                },
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: SegmentedButton<_TaskFilter>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: _TaskFilter.all, label: Text('全部')),
-                    ButtonSegment(
-                      value: _TaskFilter.running,
-                      label: Text('运行中'),
-                    ),
-                    ButtonSegment(
-                      value: _TaskFilter.enabled,
-                      label: Text('已启用'),
-                    ),
-                    ButtonSegment(
-                      value: _TaskFilter.disabled,
-                      label: Text('已停用'),
-                    ),
-                  ],
-                  selected: {_filter},
-                  onSelectionChanged: (value) {
-                    setState(() => _filter = value.first);
-                    unawaited(_loadTaskPage());
-                  },
-                ),
-              ),
-              Row(
-                children: [
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        taskPage == null ? '' : '${taskPage.total} 个任务',
-                        style: Theme.of(context).textTheme.bodySmall,
                       ),
-                    ),
-                  ),
-                  Text(_sortLabel(_sort)),
-                  IconButton(
-                    tooltip: _sortOrder == 'desc' ? '降序' : '升序',
-                    onPressed: () {
-                      setState(
-                        () =>
-                            _sortOrder = _sortOrder == 'desc' ? 'asc' : 'desc',
-                      );
-                      unawaited(_loadTaskPage());
-                    },
-                    icon: Icon(
-                      _sortOrder == 'desc' ? Icons.south : Icons.north,
-                    ),
-                  ),
-                  PopupMenuButton<String>(
-                    tooltip: '任务排序',
-                    onSelected: (value) {
-                      setState(() => _sort = value);
-                      unawaited(_loadTaskPage());
-                    },
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'default', child: Text('默认排序')),
-                      PopupMenuItem(value: 'name', child: Text('按名称')),
-                      PopupMenuItem(value: 'recent_run', child: Text('最近运行')),
-                      PopupMenuItem(value: 'last_run', child: Text('最后运行')),
-                      PopupMenuItem(value: 'created', child: Text('创建时间')),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                taskPage == null ? '' : '${taskPage.total} 个任务',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ),
+                          ),
+                          Text(_sortLabel(_sort)),
+                          IconButton(
+                            tooltip: _sortOrder == 'desc' ? '降序' : '升序',
+                            onPressed: () {
+                              setState(
+                                () => _sortOrder = _sortOrder == 'desc'
+                                    ? 'asc'
+                                    : 'desc',
+                              );
+                              unawaited(_loadTaskPage());
+                            },
+                            icon: Icon(
+                              _sortOrder == 'desc' ? Icons.south : Icons.north,
+                            ),
+                          ),
+                          PopupMenuButton<String>(
+                            tooltip: '任务排序',
+                            onSelected: (value) {
+                              setState(() => _sort = value);
+                              unawaited(_loadTaskPage());
+                            },
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(
+                                value: 'default',
+                                child: Text('默认排序'),
+                              ),
+                              PopupMenuItem(value: 'name', child: Text('按名称')),
+                              PopupMenuItem(
+                                value: 'recent_run',
+                                child: Text('最近运行'),
+                              ),
+                              PopupMenuItem(
+                                value: 'last_run',
+                                child: Text('最后运行'),
+                              ),
+                              PopupMenuItem(
+                                value: 'created',
+                                child: Text('创建时间'),
+                              ),
+                            ],
+                            child: const Padding(
+                              padding: EdgeInsets.all(8),
+                              child: Icon(Icons.sort, size: 20),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (visible.isNotEmpty)
+                        Row(
+                          children: [
+                            Checkbox(
+                              value: allVisibleSelected,
+                              onChanged: _busyTaskId != null
+                                  ? null
+                                  : (value) => setState(() {
+                                      if (value == true) {
+                                        _selectedTaskIds.addAll(visibleIds);
+                                        for (final task in visible) {
+                                          _selectedTaskSnapshots[task.id] =
+                                              task;
+                                        }
+                                      } else {
+                                        _selectedTaskIds.removeAll(visibleIds);
+                                        _selectedTaskSnapshots.removeWhere(
+                                          (id, _) => visibleIds.contains(id),
+                                        );
+                                      }
+                                    }),
+                            ),
+                            Expanded(
+                              child: Text(
+                                _selectedTaskIds.isEmpty
+                                    ? '选择当前页'
+                                    : '已选 ${_selectedTaskIds.length} 个任务',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (_selectedTaskIds.isNotEmpty)
+                              PopupMenuButton<String>(
+                                tooltip: '批量操作',
+                                enabled: _busyTaskId == null,
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(
+                                    value: 'enable',
+                                    child: Text('启用'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'disable',
+                                    child: Text('停用'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'run',
+                                    child: Text('立即运行'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'stop',
+                                    child: Text('停止运行'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'delete',
+                                    child: Text('删除'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'assign_collection',
+                                    child: Text('加入合集'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'clear_collection',
+                                    child: Text('移出合集'),
+                                  ),
+                                ],
+                                onSelected: (action) {
+                                  if (action == 'assign_collection' ||
+                                      action == 'clear_collection') {
+                                    _performMembershipAction(action);
+                                  } else {
+                                    _performTaskAction(
+                                      action,
+                                      _selectedTaskIds.toList(growable: false),
+                                    );
+                                  }
+                                },
+                              ),
+                          ],
+                        ),
                     ],
-                    child: const Padding(
-                      padding: EdgeInsets.all(8),
-                      child: Icon(Icons.sort, size: 20),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (visible.isEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Column(
+                children: [
+                  const SizedBox(height: 80),
+                  Icon(
+                    taskPage?.total == 0 ? Icons.task_alt : Icons.search_off,
+                    size: 36,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(height: 12),
+                  Center(
+                    child: Text(
+                      taskPage == null
+                          ? '正在读取任务'
+                          : taskPage.total == 0
+                          ? '没有匹配的任务'
+                          : '暂无任务',
                     ),
                   ),
                 ],
               ),
-              if (visible.isNotEmpty)
-                Row(
-                  children: [
-                    Checkbox(
-                      value: allVisibleSelected,
-                      onChanged: _busyTaskId != null
-                          ? null
-                          : (value) => setState(() {
-                              if (value == true) {
-                                _selectedTaskIds.addAll(visibleIds);
-                                for (final task in visible) {
-                                  _selectedTaskSnapshots[task.id] = task;
-                                }
-                              } else {
-                                _selectedTaskIds.removeAll(visibleIds);
-                                _selectedTaskSnapshots.removeWhere(
-                                  (id, _) => visibleIds.contains(id),
-                                );
-                              }
-                            }),
-                    ),
-                    Expanded(
-                      child: Text(
-                        _selectedTaskIds.isEmpty
-                            ? '选择当前页'
-                            : '已选 ${_selectedTaskIds.length} 个任务',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (_selectedTaskIds.isNotEmpty)
-                      PopupMenuButton<String>(
-                        tooltip: '批量操作',
-                        enabled: _busyTaskId == null,
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(value: 'enable', child: Text('启用')),
-                          PopupMenuItem(value: 'disable', child: Text('停用')),
-                          PopupMenuItem(value: 'run', child: Text('立即运行')),
-                          PopupMenuItem(value: 'stop', child: Text('停止运行')),
-                          PopupMenuItem(value: 'delete', child: Text('删除')),
-                          PopupMenuItem(
-                            value: 'assign_collection',
-                            child: Text('加入合集'),
-                          ),
-                          PopupMenuItem(
-                            value: 'clear_collection',
-                            child: Text('移出合集'),
-                          ),
-                        ],
-                        onSelected: (action) {
-                          if (action == 'assign_collection' ||
-                              action == 'clear_collection') {
-                            _performMembershipAction(action);
-                          } else {
-                            _performTaskAction(
-                              action,
-                              _selectedTaskIds.toList(growable: false),
-                            );
-                          }
-                        },
-                      ),
-                  ],
-                ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: () async => _loadTaskPage(page: taskPage?.page ?? 1),
-            child: visible.isEmpty
-                ? ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    children: [
-                      const SizedBox(height: 80),
-                      Icon(
-                        taskPage?.total == 0
-                            ? Icons.task_alt
-                            : Icons.search_off,
-                        size: 36,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                      const SizedBox(height: 12),
-                      Center(
-                        child: Text(
-                          taskPage == null
-                              ? '正在读取任务'
-                              : taskPage.total == 0
-                              ? '没有匹配的任务'
-                              : '暂无任务',
-                        ),
-                      ),
-                    ],
-                  )
-                : ListView.separated(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                    itemCount: visible.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 6),
-                    itemBuilder: (context, index) =>
-                        _buildTaskRow(context, visible[index]),
-                  ),
-          ),
-        ),
-        if (taskPage != null && taskPage.pages > 1)
-          _TaskPageControls(
-            page: taskPage.page,
-            pages: taskPage.pages,
-            onPage: (page) => _loadTaskPage(page: page),
-          ),
-      ],
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+              sliver: SliverList.separated(
+                itemCount: visible.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 6),
+                itemBuilder: (context, index) =>
+                    _buildTaskRow(context, visible[index]),
+              ),
+            ),
+          if (taskPage != null && taskPage.pages > 1)
+            SliverToBoxAdapter(
+              child: _TaskPageControls(
+                page: taskPage.page,
+                pages: taskPage.pages,
+                onPage: (page) => _loadTaskPage(page: page),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -1862,64 +1908,96 @@ class _PanelTasksViewState extends State<PanelTasksView>
       '运行 ${task.runCount} 次',
       status,
     ].join('  ·  ');
-    return Card(
-      child: ListTile(
-        onTap: () => _selectedTaskIds.isNotEmpty
-            ? _toggleTaskSelection(task, !selected)
-            : _openTaskDetails(task),
-        onLongPress: () => _toggleTaskSelection(task, !selected),
-        title: Row(
-          children: [
-            Expanded(
-              child: Text(
-                task.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+    void open() => _selectedTaskIds.isNotEmpty
+        ? _toggleTaskSelection(task, !selected)
+        : unawaited(_openTaskDetails(task));
+    final title = Row(
+      children: [
+        Expanded(
+          child: Text(task.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+        ),
+        if (task.pinned) ...[
+          const SizedBox(width: 6),
+          Icon(
+            Icons.push_pin,
+            size: 16,
+            color: Theme.of(context).colorScheme.tertiary,
+          ),
+        ],
+      ],
+    );
+    final selection = Checkbox(
+      value: selected,
+      onChanged: busy
+          ? null
+          : (value) => _toggleTaskSelection(task, value == true),
+    );
+    final menu = busy
+        ? const SizedBox.square(
+            dimension: 24,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : PopupMenuButton<String>(
+            tooltip: '任务操作',
+            enabled: _busyTaskId == null,
+            onSelected: (action) => _perform(task, action),
+            itemBuilder: (_) => [
+              PopupMenuItem(value: 'details', child: const Text('查看详情')),
+              PopupMenuItem(
+                value: task.running ? 'stop' : 'run',
+                child: Text(task.running ? '停止运行' : '立即运行'),
               ),
-            ),
-            if (task.pinned) ...[
-              const SizedBox(width: 6),
-              Icon(
-                Icons.push_pin,
-                size: 16,
-                color: Theme.of(context).colorScheme.tertiary,
+              PopupMenuItem(
+                value: task.enabled ? 'disable' : 'enable',
+                child: Text(task.enabled ? '停用任务' : '启用任务'),
               ),
+              PopupMenuItem(
+                value: task.pinned ? 'unpin' : 'pin',
+                child: Text(task.pinned ? '取消置顶' : '置顶任务'),
+              ),
+              const PopupMenuItem(value: 'copy', child: Text('复制任务')),
+              const PopupMenuItem(value: 'delete', child: Text('删除任务')),
             ],
-          ],
-        ),
-        subtitle: Text(detail, maxLines: 2, overflow: TextOverflow.ellipsis),
-        leading: Checkbox(
-          value: selected,
-          onChanged: busy
-              ? null
-              : (value) => _toggleTaskSelection(task, value == true),
-        ),
-        trailing: busy
-            ? const SizedBox.square(
-                dimension: 24,
-                child: CircularProgressIndicator(strokeWidth: 2),
+          );
+    return LayoutBuilder(
+      builder: (context, constraints) => Card(
+        child:
+            constraints.maxWidth < MediaQuery.textScalerOf(context).scale(300)
+            ? InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: open,
+                onLongPress: () => _toggleTaskSelection(task, !selected),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      title,
+                      const SizedBox(height: 6),
+                      Text(
+                        detail,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      Row(children: [selection, const Spacer(), menu]),
+                    ],
+                  ),
+                ),
               )
-            : PopupMenuButton<String>(
-                tooltip: '任务操作',
-                enabled: _busyTaskId == null,
-                onSelected: (action) => _perform(task, action),
-                itemBuilder: (_) => [
-                  PopupMenuItem(value: 'details', child: const Text('查看详情')),
-                  PopupMenuItem(
-                    value: task.running ? 'stop' : 'run',
-                    child: Text(task.running ? '停止运行' : '立即运行'),
-                  ),
-                  PopupMenuItem(
-                    value: task.enabled ? 'disable' : 'enable',
-                    child: Text(task.enabled ? '停用任务' : '启用任务'),
-                  ),
-                  PopupMenuItem(
-                    value: task.pinned ? 'unpin' : 'pin',
-                    child: Text(task.pinned ? '取消置顶' : '置顶任务'),
-                  ),
-                  const PopupMenuItem(value: 'copy', child: Text('复制任务')),
-                  const PopupMenuItem(value: 'delete', child: Text('删除任务')),
-                ],
+            : ListTile(
+                onTap: open,
+                onLongPress: () => _toggleTaskSelection(task, !selected),
+                title: title,
+                subtitle: Text(
+                  detail,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                leading: selection,
+                trailing: menu,
               ),
       ),
     );

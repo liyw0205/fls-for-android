@@ -345,6 +345,7 @@ class _PanelCollectionDetailViewState
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('删除合集？'),
+        scrollable: true,
         content: Text(
           '将删除“${data.collection.name}”，并把 ${_memberIds.length} 个任务移出合集。任务本身不会删除。',
         ),
@@ -386,6 +387,7 @@ class _PanelCollectionDetailViewState
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('移出合集？'),
+        scrollable: true,
         content: Text('“$taskName”仍会保留在任务列表中。'),
         actions: [
           TextButton(
@@ -461,7 +463,11 @@ class _PanelCollectionDetailViewState
     final data = _data;
     return Scaffold(
       appBar: AppBar(
-        title: Text(data?.collection.name ?? '任务合集'),
+        title: Text(
+          data?.collection.name ?? '任务合集',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
           IconButton(
             tooltip: '编辑合集',
@@ -480,171 +486,199 @@ class _PanelCollectionDetailViewState
           ),
         ],
       ),
-      body: Column(
-        children: [
-          if (data != null)
-            ListTile(
-              dense: true,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-              title: Text(
-                data.collection.remark.isEmpty
-                    ? '暂无备注'
-                    : data.collection.remark,
-              ),
-              subtitle: Text('${_memberIds.length} 个任务'),
-            ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      body: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(
             child: Column(
               children: [
-                TextField(
-                  controller: _queryController,
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: (_) => _search(),
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.search),
-                    hintText: _view == 'members' ? '搜索合集内任务' : '搜索可加入任务',
-                    suffixIcon: IconButton(
-                      tooltip: '搜索',
-                      onPressed: _search,
-                      icon: const Icon(Icons.arrow_forward),
+                if (data != null)
+                  ListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                    title: Text(
+                      data.collection.remark.isEmpty
+                          ? '暂无备注'
+                          : data.collection.remark,
                     ),
+                    subtitle: Text('${_memberIds.length} 个任务'),
                   ),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: SegmentedButton<String>(
-                    showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment(value: 'members', label: Text('合集任务')),
-                      ButtonSegment(value: 'available', label: Text('添加任务')),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: Column(
+                    children: [
+                      TextField(
+                        controller: _queryController,
+                        textInputAction: TextInputAction.search,
+                        onSubmitted: (_) => _search(),
+                        decoration: InputDecoration(
+                          prefixIcon: const Icon(Icons.search),
+                          hintText: _view == 'members' ? '搜索合集内任务' : '搜索可加入任务',
+                          suffixIcon: IconButton(
+                            tooltip: '搜索',
+                            onPressed: _search,
+                            icon: const Icon(Icons.arrow_forward),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: SegmentedButton<String>(
+                          showSelectedIcon: false,
+                          segments: const [
+                            ButtonSegment(
+                              value: 'members',
+                              label: Text('合集任务'),
+                            ),
+                            ButtonSegment(
+                              value: 'available',
+                              label: Text('添加任务'),
+                            ),
+                          ],
+                          selected: {_view},
+                          onSelectionChanged: _busy
+                              ? null
+                              : (value) {
+                                  setState(() {
+                                    _view = value.first;
+                                    _queryController.clear();
+                                    _query = '';
+                                    _selected.clear();
+                                  });
+                                  unawaited(_load());
+                                },
+                        ),
+                      ),
                     ],
-                    selected: {_view},
-                    onSelectionChanged: _busy
-                        ? null
-                        : (value) {
-                            setState(() {
-                              _view = value.first;
-                              _queryController.clear();
-                              _query = '';
-                              _selected.clear();
-                            });
-                            unawaited(_load());
-                          },
                   ),
                 ),
+                if (_error != null)
+                  MaterialBanner(
+                    content: Text(_error!),
+                    actions: [
+                      TextButton(onPressed: _load, child: const Text('重试')),
+                    ],
+                  ),
+                if (_loading || _busy)
+                  const LinearProgressIndicator(minHeight: 2),
               ],
             ),
           ),
-          if (_error != null)
-            MaterialBanner(
-              content: Text(_error!),
-              actions: [TextButton(onPressed: _load, child: const Text('重试'))],
-            ),
-          if (_loading || _busy) const LinearProgressIndicator(minHeight: 2),
-          Expanded(
-            child: data == null || data.items.isEmpty
-                ? ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    children: [
-                      const SizedBox(height: 72),
-                      Center(
-                        child: Text(_view == 'members' ? '合集暂无任务' : '没有可加入的任务'),
-                      ),
-                    ],
-                  )
-                : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    itemCount: data.items.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (context, index) {
-                      final task = data.items[index];
-                      if (_view == 'available') {
-                        final selected = _selected.containsKey(task.id);
-                        return CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          value: selected,
-                          title: Text(
-                            task.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(
-                            [
-                              if (task.command.isNotEmpty) task.command,
-                              if (task.collectionId.isNotEmpty) '当前属于其他合集',
-                            ].join(' · '),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          onChanged: _busy
-                              ? null
-                              : (value) => setState(() {
-                                  if (value == true) {
-                                    _selected[task.id] = task.collectionId;
-                                  } else {
-                                    _selected.remove(task.id);
-                                  }
-                                }),
-                        );
-                      }
-                      return ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(
-                          task.running
-                              ? Icons.play_circle_outline
-                              : Icons.task_alt,
-                        ),
-                        title: Text(
-                          task.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          [
-                            if (task.cron.isNotEmpty) task.cron,
-                            if (task.command.isNotEmpty) task.command,
-                          ].join(' · '),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: IconButton(
-                          tooltip: '移出合集',
-                          onPressed: _busy
-                              ? null
-                              : () => _removeTask(task.id, task.name),
-                          icon: const Icon(Icons.remove_circle_outline),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-          if (data != null && data.pages > 1)
-            _PageControls(
-              page: data.page,
-              pages: data.pages,
-              onPage: (page) => _load(page: page),
-            ),
-          if (_view == 'available')
-            SafeArea(
-              top: false,
+          if (data == null || data.items.isEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: _busy || _selected.isEmpty ? null : _addSelected,
-                    icon: const Icon(Icons.create_new_folder_outlined),
-                    label: Text(
-                      _selected.isEmpty ? '选择任务' : '加入 ${_selected.length} 个任务',
-                    ),
-                  ),
+                padding: const EdgeInsets.only(top: 72),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: Text(_view == 'members' ? '合集暂无任务' : '没有可加入的任务'),
                 ),
+              ),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              sliver: SliverList.separated(
+                itemCount: data.items.length,
+                separatorBuilder: (_, _) => const Divider(height: 1),
+                itemBuilder: (context, index) {
+                  final task = data.items[index];
+                  if (_view == 'available') {
+                    final selected = _selected.containsKey(task.id);
+                    return CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: selected,
+                      title: Text(
+                        task.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        [
+                          if (task.command.isNotEmpty) task.command,
+                          if (task.collectionId.isNotEmpty) '当前属于其他合集',
+                        ].join(' · '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onChanged: _busy
+                          ? null
+                          : (value) => setState(() {
+                              if (value == true) {
+                                _selected[task.id] = task.collectionId;
+                              } else {
+                                _selected.remove(task.id);
+                              }
+                            }),
+                    );
+                  }
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      task.running ? Icons.play_circle_outline : Icons.task_alt,
+                    ),
+                    title: Text(
+                      task.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      [
+                        if (task.cron.isNotEmpty) task.cron,
+                        if (task.command.isNotEmpty) task.command,
+                      ].join(' · '),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: IconButton(
+                      tooltip: '移出合集',
+                      onPressed: _busy
+                          ? null
+                          : () => _removeTask(task.id, task.name),
+                      icon: const Icon(Icons.remove_circle_outline),
+                    ),
+                  );
+                },
+              ),
+            ),
+          if (data != null && data.pages > 1)
+            SliverToBoxAdapter(
+              child: _PageControls(
+                page: data.page,
+                pages: data.pages,
+                onPage: (page) => _load(page: page),
               ),
             ),
         ],
       ),
+      bottomNavigationBar: _view == 'available'
+          ? Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: _busy || _selected.isEmpty
+                          ? null
+                          : _addSelected,
+                      icon: const Icon(Icons.create_new_folder_outlined),
+                      label: Text(
+                        _selected.isEmpty
+                            ? '选择任务'
+                            : '加入 ${_selected.length} 个任务',
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            )
+          : null,
     );
   }
 }
