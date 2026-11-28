@@ -358,7 +358,7 @@ class _PanelTasksViewState extends State<PanelTasksView>
   }
 
   Future<void> _signIn() async {
-    final controller = TextEditingController();
+    var tokenInput = '';
     final insecureHttp =
         Uri.parse(widget.server.url).scheme == 'http' &&
         !widget.allowInsecureHttp;
@@ -373,14 +373,14 @@ class _PanelTasksViewState extends State<PanelTasksView>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(
-                  controller: controller,
+                TextFormField(
                   autofocus: true,
                   obscureText: true,
                   autocorrect: false,
                   enableSuggestions: false,
                   decoration: const InputDecoration(labelText: '管理员 Token'),
-                  onChanged: (_) => setDialogState(() {}),
+                  onChanged: (value) =>
+                      setDialogState(() => tokenInput = value),
                 ),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
@@ -413,17 +413,16 @@ class _PanelTasksViewState extends State<PanelTasksView>
             ),
             FilledButton(
               onPressed:
-                  controller.text.trim().isEmpty ||
+                  tokenInput.trim().isEmpty ||
                       (insecureHttp && !trustInsecureHttp)
                   ? null
-                  : () => Navigator.pop(dialogContext, controller.text.trim()),
+                  : () => Navigator.pop(dialogContext, tokenInput.trim()),
               child: const Text('连接'),
             ),
           ],
         ),
       ),
     );
-    controller.dispose();
     if (token == null || !mounted) return;
     await _authenticate(
       token,
@@ -461,7 +460,7 @@ class _PanelTasksViewState extends State<PanelTasksView>
     PanelApiClient api, {
     required String? verificationType,
   }) async {
-    final controller = TextEditingController();
+    var codeInput = '';
     var busy = false;
     String? error;
     final verified = await showDialog<bool>(
@@ -470,7 +469,7 @@ class _PanelTasksViewState extends State<PanelTasksView>
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) {
           Future<void> verify() async {
-            final code = controller.text.trim();
+            final code = codeInput.trim();
             if (code.isEmpty || busy) return;
             setDialogState(() {
               busy = true;
@@ -511,14 +510,13 @@ class _PanelTasksViewState extends State<PanelTasksView>
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                TextField(
-                  controller: controller,
+                TextFormField(
                   autofocus: true,
                   keyboardType: TextInputType.number,
                   textInputAction: TextInputAction.done,
                   maxLength: 12,
-                  onChanged: (_) => setDialogState(() {}),
-                  onSubmitted: (_) => verify(),
+                  onChanged: (value) => setDialogState(() => codeInput = value),
+                  onFieldSubmitted: (_) => verify(),
                   decoration: InputDecoration(
                     labelText: isEmailCode ? '验证码' : 'TOTP 验证码',
                     counterText: '',
@@ -550,9 +548,7 @@ class _PanelTasksViewState extends State<PanelTasksView>
                   child: const Text('重新发送'),
                 ),
               FilledButton(
-                onPressed: busy || controller.text.trim().isEmpty
-                    ? null
-                    : verify,
+                onPressed: busy || codeInput.trim().isEmpty ? null : verify,
                 child: busy
                     ? const SizedBox.square(
                         dimension: 18,
@@ -565,7 +561,6 @@ class _PanelTasksViewState extends State<PanelTasksView>
         },
       ),
     );
-    controller.dispose();
     return verified == true;
   }
 

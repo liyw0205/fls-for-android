@@ -462,6 +462,7 @@ void main() {
 
     await tester.tap(find.text('连接面板'));
     await pumpUntilFound(tester, find.widgetWithText(FilledButton, '连接'));
+    await _waitForRouteTransition(tester, find.text('管理员 Token'));
     await tester.enterText(find.byType(TextField), 'correct-token');
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, '连接'));
@@ -476,6 +477,78 @@ void main() {
     expect(find.text('每日签到'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final secondFactor in [false, true]) {
+    testWidgets(
+      'cancel ${secondFactor ? 'verification' : 'sign-in'} and reopen without retaining input',
+      (tester) async {
+        final credentials = _MemoryCredentials();
+        final writes = <String>[];
+        final client = panelMockClient((request) async {
+          writes.add(request.url.path);
+          if (request.url.path == '/api/auth/session') {
+            return utf8Response(
+              '{"ok":true,"authenticated":false,"requires_verification":true,"verification_type":"totp","csrf_token":"csrf-pending"}',
+              202,
+              headers: {
+                'set-cookie': 'fls_native_session=pending-session; HttpOnly',
+              },
+            );
+          }
+          if (request.url.path == '/api/auth/logout') {
+            return utf8Response('{"ok":true}', 200);
+          }
+          fail('Unexpected request: ${request.method} ${request.url}');
+        });
+        await tester.pumpWidget(
+          MaterialApp(
+            home: PanelTasksView(
+              server: server,
+              credentialStore: credentials,
+              client: client,
+            ),
+          ),
+        );
+        await pumpUntilFound(tester, find.text('连接面板'));
+        await tester.tap(find.text('连接面板'));
+        await pumpUntilFound(tester, find.text('管理员 Token'));
+        await _waitForRouteTransition(tester, find.text('管理员 Token'));
+        await tester.enterText(find.byType(TextField), 'discarded-token');
+        await tester.pump();
+        if (secondFactor) {
+          await tester.tap(find.widgetWithText(FilledButton, '连接'));
+          await pumpUntilFound(tester, find.text('输入身份验证器代码'));
+          await _waitForRouteTransition(tester, find.text('TOTP 验证码'));
+          await tester.enterText(find.byType(TextField), '123456');
+          await tester.pump();
+        }
+        await tester.tap(find.text('取消'));
+        await pumpUntilFound(tester, find.text('连接面板'));
+        await tester.pumpAndSettle();
+        expect(credentials.value, isNull);
+        expect(
+          writes,
+          secondFactor ? ['/api/auth/session', '/api/auth/logout'] : isEmpty,
+        );
+        await tester.tap(find.text('连接面板'));
+        await pumpUntilFound(tester, find.text('管理员 Token'));
+        await _waitForRouteTransition(tester, find.text('管理员 Token'));
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).controller!.text,
+          '',
+        );
+        expect(
+          tester
+              .widget<FilledButton>(find.widgetWithText(FilledButton, '连接'))
+              .onPressed,
+          isNull,
+        );
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets('native first setup recovers a dropped response through login', (
     tester,
@@ -582,10 +655,12 @@ void main() {
     await pumpUntilFound(tester, find.text('连接面板'));
     await tester.tap(find.text('连接面板'));
     await pumpUntilFound(tester, find.widgetWithText(FilledButton, '连接'));
+    await _waitForRouteTransition(tester, find.text('管理员 Token'));
     await tester.enterText(find.byType(TextField), 'correct-token');
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, '连接'));
     await pumpUntilFound(tester, find.text('输入身份验证器代码'));
+    await _waitForRouteTransition(tester, find.text('TOTP 验证码'));
 
     expect(find.text('输入身份验证器代码'), findsOneWidget);
     expect(credentials.value, isNull);
