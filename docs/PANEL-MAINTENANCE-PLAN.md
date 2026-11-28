@@ -1,5 +1,42 @@
 # 服务端维护原生迁移规格
 
+## 当前控制配对：完整工作流通过
+
+2026-11-29，FLS `04139ae4e101e4d057ac195141e4f44634e65471` / `20261129.4`（196）与 APP `2a77a4833ff47819ed5142d16cfbdb424b18b175` / `0.1.92+106` 已完成精确配对。Android [46176741656](https://github.com/liyw0205/fls-for-android/actions/runs/46176741656) 完整通过426项测试及APK；Native [46176634862](https://github.com/liyw0205/fls/actions/runs/46176634862) 全部15 jobs成功，Module `46176634902`、Desktop `46176634873`、EXE `46176634899`成功。develop构建不进入正式Release，两个main未合并。
+
+`.4`将依赖维护回执读取和写穿透发布接到同一跨进程读写租约，保留原同步、归档及明确重试语义。Windows专项 `141076797715` 通过79项、跳过4项、138个subtests。诊断 `4869e4d` 的 Native `46175271485` 最终cancelled，Windows旧intent句柄回归稳定复现WinError5；原偶发归档用例该轮通过，不能声称两者已证明完全同因。新生产形态barrier在修改前Red、修复后Green、临时绕过guard再次Red，详细原日志保留于两仓记忆。
+
+最新 [artifact 15276011951](https://github.com/liyw0205/fls-for-android/actions/runs/46176741656/artifacts/15276011951) 到期于2026-12-12 18:42:22 UTC；已下载核验、未安装：11,614,293字节，SHA-256 `c9d46a69a20717ae82e48355f82f2a268c9ff50dfcf5fe5c9b6b738c37d5a557`。包名 `top.fls.fls_for_android`、版本`.92`/106、min24/target35、v2签名通过；开发证书SHA-256 `b33a2dd0f99a82bed8ee940f6cefbd3739ba09ade29a8a69d052d378526a3e2e`。文件 `.ai-memory/20261129/apk-2a77a48/app-release.apk`。开发证书仍随runner变化，固定发布签名/覆盖升级及用户手动验收归M7。
+
+接续 [四模式虚拟时间](PANEL-TIME-PLAN.md)，再推进M5全域补缺/跨APP进程恢复、M6全量导航/DeepSeek主题、M7发布验收；控制配对通过不计全量交付，不做ADB。
+
+## 历史控制验证记录
+
+以下保留首轮与诊断时的现场状态；最终结论以上方`.4`/`2a77a48`配对为准。
+
+2026-11-29：FLS 产品 `540100a57bf7e9607d748b9b6792caa55a78cd99` / `20261129.3`（195）已实现原生控制；`ca098f3` 只修正 Windows 测试的持锁文件读取和短路径断言，产品版本不变。APP 产品 `67c9945` / `0.1.92+106` 已接入独立控制页、维护入口、目标确认和原 ID 查询；修正窄屏测试后的 `c69d9a9c57430a9b8cc795f4c0ab074a46bb6702` 精确固定后端 `ca098f3`，[Android `46174227014`](https://github.com/liyw0205/fls-for-android/actions/runs/46174227014) 已完整成功，426 项测试及 APK 通过。后端 Windows 依赖清理仍有失败待定位，故本批尚无双方完整通过结论；旧 `.2`/`.91` 仍是上一完整配对。
+
+APP 首两次 `46173733565` / `46174059502` 均为 425 项通过、1 项失败：320dp/双倍文字时 ListView 尚未构建屏外能力说明。`c69d9a9` 仅修正测试，限定外层滚动容器并先滚动至目标；不放宽超时、不跳过测试、不改产品版本。最终 426 项包括新控制的 DTO/manager/Widget、后台/换面板/401 和真实 HTTP 重启/停止两流程。
+
+后端首轮 `540100a` 的 Native `46173284801` 最终 cancelled，Windows 实例 job 两项测试失败记录保留；三打包成功。`ca098f3` 的 Native `46173826894` 最终 cancelled：13 jobs 成功、Windows 依赖清理 job `141068026288` 失败、Linux 长回归被必要诊断提交触发的 concurrency 取消。失败为 1 failed/75 passed/4 skipped/137 subtests，第二次显式清理确认后资源已清理但归档一直 finalizing；不能据本机同项通过断言 Windows 已修复。Module `46173826920`、Desktop `46173827011`、EXE `46173826973` 成功。仅测试诊断后端 `4869e4d` 新增旧 intent 文件保持打开的发布回归及失败阶段观察，Native `46175271485` 待收终态；未据推测修改生产发布 API。
+
+本次 [artifact `15275650170`](https://github.com/liyw0205/fls-for-android/actions/runs/46174227014/artifacts/15275650170) 到期于 2026-12-12 18:17:13 UTC，已下载核验、未安装：APK 11,614,293 字节，SHA-256 `4cc8c952ea7d9cecb270cfe09efce87f9b7d08c1fd30f30163c3688bf4ce2e00`；包名 `top.fls.fls_for_android`，`0.1.92`/106，minSDK 24、targetSDK 35，apksigner v2 验证通过。开发证书 SHA-256 `8cca4914e897d6a3ac2d837db1fe2b8d4ef2b3c45a5a1ac117e498a3a795de08`，文件 `.ai-memory/20261129/apk-c69d9a9/app-release.apk`；它仍是开发签名，不证明覆盖安装兼容。
+
+| 接口 | 约束 |
+| --- | --- |
+| `POST /api/about/native/control-requests` | 精确的 request_id、restart/stop、expected_instance_id、expected_boot_id、confirm=true；认证/CSRF、4 KiB、有界签名原请求；新受理202，同ID同内容200、改内容409 |
+| `GET /api/about/native/control-requests/<request_id>` | 仅观察原请求及实际新启动；不写记录、不执行控制/联网/修复；不存在或断网不能推断未执行 |
+
+独立 dispatcher 和真实持锁 owner 交接 `accepted → ready → dispatched → armed`；owner 自行退出，不向延迟数字 PID 发信号。dispatcher 确认原锁释放后仅执行 start（restart），或记录 owner_released（stop）。同 boot 的非 rejected 请求及仍活跃的旧 dispatcher 阻止重复控制。根目录 `.panel-control` 的签名记录不随 data 恢复，1000 个永久 ID、单条16 KiB，满后拒绝新 ID。
+
+`.fls-instance.json` v2 新增持久化最近真实 boot/time，兼容读取 v1 并在下一次真实登记升级、保留安装 ID。此变更用于阻止旧 dispatcher 在替换 boot 后继续启动，不由 worker 或 GET 生成新身份。`panel_control` 只在 managed 且有普通控制脚本时开放；POST 还核对实际 systemd MainPID/Restart 策略，并以独立 transient unit 派发。实际 systemd 服务尚未手测。
+
+APP 在 POST 前保留原 ID；失联后只 GET，最多30次只读轮询。`restart_observed` 仅表示 start 返回后观察到同安装的新真实 boot，不宣称专属因果证明；stop 只显示受理/派发/未知。后台、换 manager、401 撤销确认/能力并拒收旧回包。恢复记录限当前 APP 进程，跨进程持久恢复仍归 M5。
+
+本机控制/身份/信息/源码共61项及53子用例通过，1项 hardlink 因 Termux 无 os.link 跳过。新的精确后端 HTTP fixture 已真实验证两种动作：原 owner 退出0、单次控制POST，restart无害start脚本仅1次且观察新boot，stop启动0次且仍为dispatched；进程已回收。扩大检查中的4项备份失败在未修改7d9a2dd worktree全部复现，未改测试或冒充扩大检查通过。首次Windows控制job为29pass/2fail/1skip/16subtests，失败来自测试读取字节锁及路径别名比较，已单独修正并等待新run；原证据保留。
+
+本批完整配对 CI/APK 通过后继续四种虚拟时间模式及独立调度器恢复，再接 M5-M7。两仓保持 develop，不合并、不正式发布、不做ADB。
+
 ## 范围与当前交付
 
 M4 接续首次设置，覆盖服务端信息、源码更新与日志、面板控制及虚拟时间维护。与 APP APK 更新、本机容器镜像和最近 10 个 FLS Release 管理分别处理。本机与远程面板共用原生页面，请求始终发送到当前连接的 FLS。
@@ -48,7 +85,7 @@ APP 提供明确联网刷新、最近 10 条本地提交中的完整目标确认
 | `source.status` / `message` | `ready`、`git_missing`、`not_repository`、`unavailable` 或 `changed`；错误使用固定可展示文本 |
 | `source.current` | 当前 HEAD 的 `sha`、`date`、`subject`；不可用时为 `null` |
 | `source.commits` / `history_limit` | 已有本地 refs 的最近最多 10 条记录，限制固定为 `10`；不是联网后的最新发布列表 |
-| `capabilities` | `.36` 起 `source_info` / `source_history` / `source_refresh` / `source_update` 为 true；`panel_control`、`virtual_time` 仍 false |
+| `capabilities` | `.36` 起 source 能力开放；`.3` 的 `panel_control` 需 managed 和普通控制脚本，实际部署在 POST 再核对；`virtual_time` 仍 false |
 
 Git 使用固定只读参数，不执行 fetch、checkout、reset、clean、外部分页器、签名验证、notes 或 fsmonitor。命令沿用独立进程监管和恢复租约；总读取预算 8 秒，停止监管另有既有清理上限；单输出 64 KiB、提交说明最多 256 字符。读取前移除 Git 仓库环境覆盖，确认根仓库，结束前再次核对 HEAD；版本变化返回 `changed`，不返回混合快照。命令输出/临时文件留在私有临时目录，结束后清理。
 
@@ -125,7 +162,7 @@ APP 复用维护页和 manager，提供明确联网刷新、源码目标确认�
 
 ## 下一批面板控制：代码核对与实施边界
 
-下方控制派发仍为待实现工作，不能据此启用 `panel_control` 能力或宣称控制已经原生覆盖。已核对 FLS `routes/about/panel_control.py`、`helpers.py`、`daemon_log.py`、`instance_lock.py`、`fls-manager.py`，APP 复用维护页及按面板隔离的 manager。真实启动身份前提已经实现，进度见下一节；后续在此基础上继续签名原请求、一次性派发、查询与原生确认。
+下方为控制实现前的历史边界；当前 `.3` 实现及验证状态以上方“当前控制批次”为准。已核对 FLS `routes/about/panel_control.py`、`helpers.py`、`daemon_log.py`、`instance_lock.py`、`fls-manager.py`，APP 复用维护页及按面板隔离的 manager。
 
 1. 现有 Web 重启/停止以线程延迟后调用 `build_fls_control_command` 和 `launch_logged_command`，没有持久请求回执。保留 Windows `.bat/.ps1`、Linux/Termux 和 systemd 的实际部署分支；将确认、受理和派发接到共用服务，不能只把现有 Web HTML 路由当 JSON 调用。GET 不调用控制命令，也不运行 `systemctl show` 或启动日志收集进程。
 2. `worker_id` 在每次 `create_app` 时生成，不能单独证明真实重启。`.2` 已给持锁的实际启动流程增加不随 data 恢复的实例及启动身份，读取时核对锁的真实持有者和当前进程归属。外部 WSGI 或缺控制脚本的部署须明确报告能力受限，不能把随机 worker 变化当重启成功；后续控制契约须绑定该真实身份。

@@ -1,5 +1,7 @@
 # FLS APP 原生前端实施方案
 
+当前完整成功配对为 FLS `04139ae` / `20261129.4`（196）与 APP `2a77a48` / `0.1.92+106`。原生控制、目标确认和原ID查询已接入；Android `46176741656` 完整通过426项/APK，后端 Native `46176634862` 全部15 jobs及三打包成功。APK已下载核验、未安装，修复与历史失败见 [维护规格](PANEL-MAINTENANCE-PLAN.md)。接续 [虚拟时间规格](PANEL-TIME-PLAN.md)，再补全域功能/持久恢复、全量导航/DeepSeek主题及发布验收；不合并main。
+
 > 最终目标是 Flutter 原生覆盖 FLS Web 中所有适用页面、表单、状态和操作；本文件记录原生信息架构、本机保留能力和当前/下一批对接。业务域全量清单、推进顺序与双仓合并门槛见 [GOAL-ROADMAP.md](GOAL-ROADMAP.md) 和 [FLS-FEATURE-MATRIX.md](FLS-FEATURE-MATRIX.md)。WebView 只作显式兼容入口，不计入原生覆盖。
 
 两仓继续使用各自 `develop`，最新候选见下段。历史 B2 配对基线为 FLS `ec318d8` / `20261126.12`、APP `394993b` / `0.1.56+70`，相关工作流与 214 项 APP 测试已通过，证据见 [备份规格](PANEL-BACKUP-PLAN.md#当前推进状态)。后续批次从 [DEVELOPMENT-GOALS.md](DEVELOPMENT-GOALS.md) 推进。全量目标仍是所有适用 FLS Web 业务原生渲染，不限版本或在线脚本；DeepSeek chat-demo 的主题方向也须统一覆盖所有已有和新迁移页面。
