@@ -1,6 +1,6 @@
 # FLS Web 到 APP 原生功能矩阵
 
-最近完整成功配对 FLS `fd8d636` / `.8` 与 APP `a8fcb47` / `.98+112` 已通过 Android `46196471913` 的474项/APK、Native `46192166551` 全17 jobs及三打包。M5持久恢复继续回归，M6首批16张工作区截图已查看，历史失败和产物见 [工作区规格](PANEL-WORKSPACE-PLAN.md)。
+最近完整成功配对 FLS `af24e5e` / `20261129.9`（201）与 APP `a05e38b` / `0.1.100+114` 已通过 Android `46200880825` 的497项/APK、Native `46199107197` 全17 jobs及三打包。M5持久恢复继续回归，M6概览资源/异常及刷新会话隔离已验证，准确截图审阅范围、历史失败和产物见 [概览规格](PANEL-DASHBOARD-PLAN.md)。
 
 M6首批 APP `a8fcb47` / `.98+112` 已实做并验证五域导航、任务/合集及文件/在线脚本分组、管理入口、访问后状态保留、宽屏侧栏及外观选择，准确验证见 [工作区规格](PANEL-WORKSPACE-PLAN.md)。其他域持久恢复、全部适用Web操作与页面适配、正式签名及用户验收仍需逐项完成，不合并main、不正式发布。下文各批CI为对应历史证据。
 
@@ -34,8 +34,8 @@ M6首批 APP `a8fcb47` / `.98+112` 已实做并验证五域导航、任务/合�
 | FLS 业务域/页面 | APP 当前覆盖 | FLS 可复用接口证据 | 原生迁移与后端工作 |
 | --- | --- | --- | --- |
 | 全量面板导航与外观 | 五域入口、任务/合集及文件/在线脚本标签、管理分组、访问后状态保留和宽屏侧栏；系统/浅/深外观 | 复用当前面板session及已有manager；管理页本身不新增业务API请求 | M6首批实做与精确CI/截图见[工作区规格](PANEL-WORKSPACE-PLAN.md)；全部业务页面适配、功能缺口和用户手测仍需推进 |
-| 登录、Token 登录、验证、首次设置、退出 | 原生登录/session/二次验证/退出及 `PanelSetupView`；明确初始化状态、确认 Token、HTTP 信任及失联登录核对 | 既有原生认证接口；新增 `GET/POST /api/auth/setup`，签名 Flask bootstrap/CSRF 与管理员会话分离，Web/native 共用跨 worker 检查保存 | `faf7292` / `18f19ae` 完整 CI/APK 通过，见首次设置规格；不自动重放初始化，既有二次验证不绕过，凭据仅在认证完成后安全存储。用户手测待执行 |
-| Dashboard、面板运行状态、调度器 | APP 原生概览读取运行时、调度器、最近计划任务与完整任务计数；本机和远程共用 | `/api/dashboard/runtime`、完整 `/api/status`、`/api/scheduler/jobs`、`/api/scheduler/status`、`POST /api/scheduler/reload` | 首屏 API 已接入；CPU/调度数据来自服务端，维护/控制已有独立原生入口。概览异常历史、RAM/进程RSS/磁盘及旧会话刷新隔离接续，见工作区规格 |
+| 登录、Token 登录、验证、首次设置、退出 | 原生登录/session/二次验证/退出及 `PanelSetupView`；明确初始化状态、确认 Token、HTTP 信任及失联登录核对 | 既有原生认证接口；新增 `GET/POST /api/auth/setup`，签名 Flask bootstrap/CSRF 与管理员会话分离，Web/native 共用跨 worker 检查保存 | 首次设置完整配对历史见设置规格；`.100`修复退出动画中控制器提前销毁，成功验证及取消/重开回归通过，见概览规格。不自动重放初始化或绕过二次验证，凭据仅在认证完成后安全存储；用户手测待执行 |
+| Dashboard、面板运行状态、调度器 | 独立原生概览：运行时/CPU/调度器、完整任务计数、RAM/磁盘/RSS/负载/峰值周期、最近8条异常及详情和任务/记录入口；本机和远程共用 | `/api/dashboard/runtime`新增可选v1资源和异常白名单，缺测null；保留完整 `/api/status`、`/api/scheduler/jobs`、`/api/scheduler/status`、`POST /api/scheduler/reload` | `.9`/`.100`完整配对497项/APK、17 jobs和三打包成功；刷新绑定API/manager/生命周期，旧200/401不改新会话，后台隐藏/恢复重读。真实HTTP和双倍文字/浅深色截图见[概览规格](PANEL-DASHBOARD-PLAN.md)，旧后端降级及真实零保持，用户手测待完成 |
 | 任务列表、创建/编辑、详情、启停、手动运行 | 远程与本机共用原生服务端分页任务页：搜索、运行/启用/停用筛选、Web 同款排序；单项运行/停止/启停/复制/删除/置顶；跨页选择与批量运行/停止/启停/删除 | 新增 `GET /api/tasks?q=&status=&sort=&order=&page=&limit=`，返回白名单 DTO、运行态、页数且禁用缓存；显式 `POST /api/task/action/pin/<id>` 使用 `pinned: bool` 和 `request_id`，旧 Web form toggle 保持兼容；批量写复用 `/api/task/bulk-action` 逐项恢复。既有 `/api/status` 继续为概览摘要，`GET /api/task/<id>` 提供详情/最近 10 条历史，创建/编辑 API 与之前一致 | FLS `e4a46e6` 任务列表/置顶/合集归属定向测试 42 项通过；APP `0.1.35+40` 已实现任务管理和 manager/widget 契约，Android CI `45519285447` 通过。操作确认、未知结果同 request_id 恢复、逐项结果、调度器重载及服务端刷新已接入；真实测试面板待用户验收 |
 | 任务配置文件内容 | 任务详情原生编辑、缺文件创建、冲突草稿对照/合并、保存失联原ID查询；管理页可跨APP重启查询保存结果，手机不存路径/正文 | `GET/POST /api/tasks/<id>/config-file`、原逐任务requests及统一只读 `/api/task/config-requests/<request_id>`；1MiB有界UTF-8、签名回执及Web兼容 | FLS `fd8d636` / APP `f79a6f6` 已完整配对通过462项/APK、Native17 jobs和三打包；任务删除后也只查原回执，准确历史及契约见[任务配置规格](PANEL-TASK-CONFIG-PLAN.md)，用户手测待完成 |
 | 普通任务跨 worker 执行与清理 | 列表/详情显示启动、延迟、重试等待、正在停止和终态；详情每 2 秒只读刷新至 active 清理结束；后台隐藏正文/变量/日志，切面板与当前/旧 401 隔离 | 任务详情 runtime 增 history_id/active/stop_requested，列表增 execution_status；首次历史/日志前真实身份、独立命令监管、定时/手动/延迟/重试共享受理、持久停止及历史事务，日志按运行回执读取 | FLS 实现 `f84388a`、Windows 测试修正 `4f47e9e`；APP `269c16c` 的 CI 268 项测试和 APK 成功，后端实际终态见 [任务执行规格](PANEL-TASK-EXECUTION-PLAN.md)。该身份不替代全日志写删协调，日志清理、B3/B4 及用户验收未完成 |
