@@ -74,7 +74,16 @@ void main() {
             find.byType(NavigationBar),
             size.width < 840 ? findsOneWidget : findsNothing,
           );
-          await tester.ensureVisible(find.text('管理'));
+          if (size.width >= 840) {
+            await tester.scrollUntilVisible(
+              find.text('管理').hitTestable(),
+              120,
+              scrollable: find.descendant(
+                of: find.byType(ListView).first,
+                matching: find.byType(Scrollable),
+              ),
+            );
+          }
           await tester.tap(find.text('管理'));
           await tester.pumpAndSettle();
           expect(destination, PanelDestination.manage);

@@ -50,7 +50,9 @@ def main():
 
             server = make_server("127.0.0.1", args.port, DispatcherMiddleware(
                 Flask("control-prefix"), {"/control-pair": app}), request_handler=QuietHandler)
-            (BASE_DIR / ("ready-" + instance["boot_id"])).write_text(json.dumps(instance), encoding="ascii")
+            pending = BASE_DIR / (".ready-" + instance["boot_id"] + ".tmp")
+            pending.write_text(json.dumps(instance), encoding="ascii")
+            os.replace(pending, BASE_DIR / ("ready-" + instance["boot_id"]))
             server.serve_forever()
         finally:
             release_instance_lock(descriptor)
