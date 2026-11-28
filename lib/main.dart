@@ -1,31 +1,59 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'features/local_setup_view.dart';
 import 'features/remote_panels_view.dart';
+import 'theme/app_appearance.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const FLSApp());
 }
 
-class FLSApp extends StatelessWidget {
+class FLSApp extends StatefulWidget {
   const FLSApp({super.key});
 
   @override
+  State<FLSApp> createState() => _FLSAppState();
+}
+
+class _FLSAppState extends State<FLSApp> {
+  final _appearance = AppAppearance();
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_appearance.load());
+  }
+
+  @override
+  void dispose() {
+    _appearance.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'FLS',
-      debugShowCheckedModeBanner: false,
-      theme: _buildTheme(Brightness.light),
-      darkTheme: _buildTheme(Brightness.dark),
-      themeMode: ThemeMode.system,
-      home: const HomeShell(),
+    return AppAppearanceScope(
+      appearance: _appearance,
+      child: ListenableBuilder(
+        listenable: _appearance,
+        builder: (context, _) => MaterialApp(
+          title: 'FLS',
+          debugShowCheckedModeBanner: false,
+          theme: buildFlsTheme(Brightness.light),
+          darkTheme: buildFlsTheme(Brightness.dark),
+          themeMode: _appearance.mode,
+          home: const HomeShell(),
+        ),
+      ),
     );
   }
 }
 
-ThemeData _buildTheme(Brightness brightness) {
+ThemeData buildFlsTheme(Brightness brightness) {
   final isDark = brightness == Brightness.dark;
   const lightPrimary = Color(0xFF3964FE);
   const darkPrimary = Color(0xFF5686FE);
@@ -87,6 +115,43 @@ ThemeData _buildTheme(Brightness brightness) {
     brightness: brightness,
     colorScheme: scheme,
     scaffoldBackgroundColor: scheme.surfaceContainerLow,
+    textTheme: ThemeData(brightness: brightness).textTheme.apply(
+      bodyColor: scheme.onSurface,
+      displayColor: scheme.onSurface,
+      letterSpacingFactor: 0,
+    ),
+    tabBarTheme: TabBarThemeData(
+      labelColor: scheme.primary,
+      unselectedLabelColor: scheme.onSurfaceVariant,
+      indicatorColor: scheme.primary,
+      dividerColor: scheme.outlineVariant,
+      labelStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+      unselectedLabelStyle: const TextStyle(
+        fontSize: 14,
+        fontWeight: FontWeight.w500,
+      ),
+    ),
+    listTileTheme: ListTileThemeData(
+      iconColor: scheme.onSurfaceVariant,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      titleTextStyle: TextStyle(fontSize: 16, color: scheme.onSurface),
+      subtitleTextStyle: TextStyle(
+        fontSize: 14,
+        color: scheme.onSurfaceVariant,
+      ),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: SegmentedButton.styleFrom(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        side: BorderSide(color: scheme.outlineVariant),
+        selectedBackgroundColor: scheme.primaryContainer,
+        selectedForegroundColor: scheme.primary,
+      ),
+    ),
+    chipTheme: ChipThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      side: BorderSide(color: scheme.outlineVariant),
+    ),
     appBarTheme: AppBarTheme(
       backgroundColor: scheme.surfaceContainerLow,
       foregroundColor: scheme.onSurface,

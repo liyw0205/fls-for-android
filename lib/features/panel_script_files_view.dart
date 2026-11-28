@@ -20,6 +20,7 @@ class PanelScriptFilesView extends StatefulWidget {
     this.pullManager,
     this.importManager,
     this.debugManager,
+    this.embedded = false,
     required this.onUnauthorized,
   });
 
@@ -27,13 +28,14 @@ class PanelScriptFilesView extends StatefulWidget {
   final PanelScriptPullManager? pullManager;
   final PanelScriptImportManager? importManager;
   final PanelScriptDebugManager? debugManager;
+  final bool embedded;
   final Future<void> Function(Object error) onUnauthorized;
 
   @override
-  State<PanelScriptFilesView> createState() => _PanelScriptFilesViewState();
+  State<PanelScriptFilesView> createState() => PanelScriptFilesViewState();
 }
 
-class _PanelScriptFilesViewState extends State<PanelScriptFilesView> {
+class PanelScriptFilesViewState extends State<PanelScriptFilesView> {
   final _searchController = TextEditingController();
   PanelScriptFilePage? _data;
   String _path = '';
@@ -41,6 +43,8 @@ class _PanelScriptFilesViewState extends State<PanelScriptFilesView> {
   String? _error;
   bool _loading = true;
   int _request = 0;
+
+  Future<void> refresh() => _load(page: _data?.page ?? 1);
 
   @override
   void initState() {
@@ -101,6 +105,7 @@ class _PanelScriptFilesViewState extends State<PanelScriptFilesView> {
           path: item.path,
           manager: widget.manager,
           debugManager: widget.debugManager,
+          closeFileListOnUnauthorized: !widget.embedded,
           onUnauthorized: widget.onUnauthorized,
         ),
       ),
@@ -146,7 +151,7 @@ class _PanelScriptFilesViewState extends State<PanelScriptFilesView> {
         builder: (_) => PanelScriptDebugHistoryView(
           manager: manager,
           onUnauthorized: widget.onUnauthorized,
-          routesToClose: 2,
+          routesToClose: widget.embedded ? 1 : 2,
         ),
       ),
     );
@@ -491,7 +496,8 @@ class _PanelScriptFilesViewState extends State<PanelScriptFilesView> {
   }) async {
     final navigator = Navigator.of(context);
     await widget.onUnauthorized(error);
-    for (var index = 0; index < routesToClose && navigator.canPop(); index++) {
+    final count = widget.embedded ? routesToClose - 1 : routesToClose;
+    for (var index = 0; index < count && navigator.canPop(); index++) {
       navigator.pop();
     }
   }
@@ -508,35 +514,35 @@ class _PanelScriptFilesViewState extends State<PanelScriptFilesView> {
   @override
   Widget build(BuildContext context) {
     final data = _data;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('面板文件'),
-        actions: [
-          if (widget.importManager != null)
-            IconButton(
-              tooltip: '上传与导入',
-              onPressed: _openImport,
-              icon: const Icon(Icons.file_upload_outlined),
-            ),
-          if (widget.pullManager != null)
-            IconButton(
-              tooltip: '从 URL 拉取',
-              onPressed: _openPull,
-              icon: const Icon(Icons.download_outlined),
-            ),
-          if (widget.debugManager != null)
-            IconButton(
-              tooltip: '调试记录',
-              onPressed: _openDebugHistory,
-              icon: const Icon(Icons.history),
-            ),
-          IconButton(
-            tooltip: '刷新目录',
-            onPressed: _loading ? null : () => _load(page: data?.page ?? 1),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
+    final actions = <Widget>[
+      if (widget.importManager != null)
+        IconButton(
+          tooltip: '上传与导入',
+          onPressed: _openImport,
+          icon: const Icon(Icons.file_upload_outlined),
+        ),
+      if (widget.pullManager != null)
+        IconButton(
+          tooltip: '从 URL 拉取',
+          onPressed: _openPull,
+          icon: const Icon(Icons.download_outlined),
+        ),
+      if (widget.debugManager != null)
+        IconButton(
+          tooltip: '调试记录',
+          onPressed: _openDebugHistory,
+          icon: const Icon(Icons.history),
+        ),
+      IconButton(
+        tooltip: '刷新目录',
+        onPressed: _loading ? null : refresh,
+        icon: const Icon(Icons.refresh),
       ),
+    ];
+    return Scaffold(
+      appBar: widget.embedded
+          ? null
+          : AppBar(title: const Text('面板文件'), actions: actions),
       floatingActionButton: FloatingActionButton(
         tooltip: '新建文件或目录',
         onPressed: _create,
@@ -544,6 +550,14 @@ class _PanelScriptFilesViewState extends State<PanelScriptFilesView> {
       ),
       body: Column(
         children: [
+          if (widget.embedded)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Wrap(children: actions),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
             child: Column(
@@ -970,12 +984,14 @@ class _PanelScriptFileEditorView extends StatefulWidget {
     required this.path,
     required this.manager,
     this.debugManager,
+    this.closeFileListOnUnauthorized = true,
     required this.onUnauthorized,
   });
 
   final String path;
   final PanelScriptFilesManager manager;
   final PanelScriptDebugManager? debugManager;
+  final bool closeFileListOnUnauthorized;
   final Future<void> Function(Object error) onUnauthorized;
 
   @override
@@ -1002,7 +1018,7 @@ class _PanelScriptFileEditorViewState
           manager: manager,
           initialPath: widget.path,
           onUnauthorized: widget.onUnauthorized,
-          routesToClose: 3,
+          routesToClose: widget.closeFileListOnUnauthorized ? 3 : 2,
         ),
       ),
     );
@@ -1167,7 +1183,10 @@ class _PanelScriptFileEditorViewState
   }) async {
     final navigator = Navigator.of(context);
     await widget.onUnauthorized(error);
-    for (var index = 0; index < routesToClose && navigator.canPop(); index++) {
+    final count = widget.closeFileListOnUnauthorized
+        ? routesToClose
+        : routesToClose - 1;
+    for (var index = 0; index < count && navigator.canPop(); index++) {
       navigator.pop();
     }
   }

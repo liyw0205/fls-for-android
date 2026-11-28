@@ -71,7 +71,7 @@ void main() {
           ),
         );
         await pumpUntilFound(tester, find.text('2026-11-25 12:00:00'));
-        await tester.tap(find.byTooltip('面板选项'));
+        await tester.tap(find.text('管理'));
         await tester.pumpAndSettle();
         await tester.ensureVisible(find.text('服务端维护'));
         await tester.tap(find.text('服务端维护'));
@@ -177,6 +177,8 @@ void main() {
       ),
     );
     await pumpUntilFound(tester, find.text('2026-11-25 12:00:00'));
+    await tester.tap(find.text('任务'));
+    await pumpUntilFound(tester, find.text('每日签到'));
     await tester.tap(find.text('合集'));
     await pumpUntilFound(tester, find.text('每日合集'));
     await tester.tap(find.text('每日合集'));
@@ -184,6 +186,64 @@ void main() {
     await tester.tap(find.text('添加任务'));
     await pumpUntilFound(tester, find.text('可加入任务'));
 
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('workspace lazily loads domains and retains task search', (
+    tester,
+  ) async {
+    final credentials = _MemoryCredentials()..value = session;
+    final reads = <String>[];
+    final client = panelMockClient((request) async {
+      reads.add(request.url.path);
+      final dashboard = _dashboardResponse(request);
+      if (dashboard != null) return dashboard;
+      final taskPage = _taskPageResponse(request, tasks);
+      if (taskPage != null) return taskPage;
+      if (request.url.path == '/api/status') {
+        return utf8Response(jsonEncode(tasks), 200);
+      }
+      if (request.url.path == '/api/scripts/tree') {
+        return utf8Response(
+          '{"ok":true,"path":"","parent":null,"items":[],"page":1,"pages":1,"total":0}',
+          200,
+        );
+      }
+      fail('Unexpected request: ${request.method} ${request.url}');
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PanelTasksView(
+          server: server,
+          credentialStore: credentials,
+          client: client,
+        ),
+      ),
+    );
+    await pumpUntilFound(tester, find.text('2026-11-25 12:00:00'));
+    expect(find.text('合集'), findsNothing);
+    expect(find.text('fls.example'), findsOneWidget);
+    await tester.tap(find.text('管理'));
+    await tester.pumpAndSettle();
+    expect(find.text('应用配置'), findsOneWidget);
+    expect(reads.where((path) => path.startsWith('/api/scripts')), isEmpty);
+    await tester.tap(find.text('任务'));
+    await pumpUntilFound(tester, find.text('每日签到'));
+    await tester.enterText(find.byType(TextField), '未提交搜索');
+    final taskReads = reads.where((path) => path == '/api/tasks').length;
+    await tester.tap(find.text('脚本'));
+    await pumpUntilFound(tester, find.text('目录为空'));
+    expect(find.byTooltip('上传与导入'), findsOneWidget);
+    expect(find.byTooltip('从 URL 拉取'), findsOneWidget);
+    expect(find.byTooltip('调试记录'), findsOneWidget);
+    expect(
+      reads.where((path) => path == '/api/online-scripts/catalog'),
+      isEmpty,
+    );
+    await tester.tap(find.text('任务'));
+    await tester.pumpAndSettle();
+    expect(find.text('未提交搜索'), findsOneWidget);
+    expect(reads.where((path) => path == '/api/tasks').length, taskReads);
     expect(tester.takeException(), isNull);
   });
 

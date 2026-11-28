@@ -47,6 +47,8 @@ import 'panel_script_files_view.dart';
 import 'panel_task_detail_view.dart';
 import 'panel_task_editor_view.dart';
 import 'panel_setup_view.dart';
+import 'panel_workspace.dart';
+import 'panel_management_view.dart';
 import 'remote_web_view.dart';
 
 enum _TaskFilter { all, running, enabled, disabled }
@@ -123,9 +125,17 @@ class PanelTasksView extends StatefulWidget {
 class _PanelTasksViewState extends State<PanelTasksView>
     with WidgetsBindingObserver {
   final _searchController = TextEditingController();
-  final _collectionsKey = GlobalKey<PanelCollectionsViewState>();
-  final _onlineScriptsKey = GlobalKey<PanelOnlineScriptsViewState>();
-  final _recordsKey = GlobalKey<PanelRecordsViewState>();
+  var _collectionsKey = GlobalKey<PanelCollectionsViewState>();
+  var _onlineScriptsKey = GlobalKey<PanelOnlineScriptsViewState>();
+  var _recordsKey = GlobalKey<PanelRecordsViewState>();
+  var _filesKey = GlobalKey<PanelScriptFilesViewState>();
+  final _retainedPages = <String, Widget>{};
+  final _visitedDestinations = <PanelDestination>{PanelDestination.overview};
+  PanelDestination _destination = PanelDestination.overview;
+  int _taskSection = 0;
+  int _scriptSection = 0;
+  final _visitedTaskSections = <int>{0};
+  final _visitedScriptSections = <int>{0};
   PanelApiClient? _api;
   PanelDashboardManager? _dashboardManager;
   PanelTasksManager? _manager;
@@ -140,7 +150,6 @@ class _PanelTasksViewState extends State<PanelTasksView>
   PanelDashboardSnapshot? _dashboard;
   List<PanelTaskSummary> _tasks = const [];
   PanelTaskPage? _taskPage;
-  int _selectedPanelTab = 0;
   _TaskFilter _filter = _TaskFilter.all;
   String _sort = 'default';
   String _sortOrder = 'desc';
@@ -247,6 +256,7 @@ class _PanelTasksViewState extends State<PanelTasksView>
       }
       if (!identical(_api, api)) _api?.close();
       setState(() {
+        if (!identical(_api, api)) _resetWorkspace();
         _api = api;
         _manager = manager;
         _recordsManager = recordsManager;
@@ -271,6 +281,7 @@ class _PanelTasksViewState extends State<PanelTasksView>
       setState(() {
         _loading = false;
         _hasCredential = true;
+        if (!identical(_api, api)) _resetWorkspace();
         _api = api;
         _manager = manager;
         _recordsManager = recordsManager;
@@ -592,18 +603,24 @@ class _PanelTasksViewState extends State<PanelTasksView>
   }
 
   Future<void> _refreshSelectedTab() async {
-    if (_selectedPanelTab == 0) {
+    if (_destination == PanelDestination.overview) {
       await _refresh();
       await _refreshDashboard();
-    } else if (_selectedPanelTab == 1) {
-      await _refresh();
-      await _loadTaskPage(page: _taskPage?.page ?? 1);
-    } else if (_selectedPanelTab == 2) {
-      await _collectionsKey.currentState?.refresh();
-    } else if (_selectedPanelTab == 3) {
+    } else if (_destination == PanelDestination.tasks) {
+      if (_taskSection == 1) {
+        await _collectionsKey.currentState?.refresh();
+      } else {
+        await _refresh();
+        await _loadTaskPage(page: _taskPage?.page ?? 1);
+      }
+    } else if (_destination == PanelDestination.records) {
       await _recordsKey.currentState?.refresh();
-    } else {
-      await _onlineScriptsKey.currentState?.refresh();
+    } else if (_destination == PanelDestination.scripts) {
+      if (_scriptSection == 0) {
+        await _filesKey.currentState?.refresh();
+      } else {
+        await _onlineScriptsKey.currentState?.refresh();
+      }
     }
   }
 
@@ -1038,6 +1055,7 @@ class _PanelTasksViewState extends State<PanelTasksView>
     active?.close();
     if (!mounted) return true;
     setState(() {
+      _resetWorkspace();
       _api = null;
       _dashboardManager = null;
       _manager = null;
@@ -1234,24 +1252,6 @@ class _PanelTasksViewState extends State<PanelTasksView>
     );
   }
 
-  Future<void> _openPanelFiles() async {
-    final api = _api;
-    if (api == null) return;
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => PanelScriptFilesView(
-          manager: PanelScriptFilesManager(api),
-          importManager: PanelScriptImportManager(api),
-          pullManager: PanelScriptPullManager(api),
-          debugManager: PanelScriptDebugManager(api),
-          onUnauthorized: (error) async {
-            await _expireSession(error);
-          },
-        ),
-      ),
-    );
-  }
-
   Future<void> _createTask() async {
     final manager = _manager;
     if (manager == null) return;
@@ -1273,210 +1273,261 @@ class _PanelTasksViewState extends State<PanelTasksView>
     }
   }
 
+  void _resetWorkspace() {
+    _retainedPages.clear();
+    _collectionsKey = GlobalKey<PanelCollectionsViewState>();
+    _onlineScriptsKey = GlobalKey<PanelOnlineScriptsViewState>();
+    _recordsKey = GlobalKey<PanelRecordsViewState>();
+    _filesKey = GlobalKey<PanelScriptFilesViewState>();
+    _visitedDestinations
+      ..clear()
+      ..add(PanelDestination.overview);
+    _visitedTaskSections
+      ..clear()
+      ..add(0);
+    _visitedScriptSections
+      ..clear()
+      ..add(0);
+    _destination = PanelDestination.overview;
+    _taskSection = 0;
+    _scriptSection = 0;
+  }
+
+  void _selectDestination(PanelDestination destination) {
+    if (destination == _destination) return;
+    final firstVisit = !_visitedDestinations.contains(destination);
+    setState(() {
+      _destination = destination;
+      _visitedDestinations.add(destination);
+    });
+    if (firstVisit && destination == PanelDestination.tasks) {
+      unawaited(_loadTaskPage());
+    }
+  }
+
+  Future<void> _disconnect() async {
+    final api = _api;
+    if (api != null) {
+      try {
+        await api.logout();
+      } catch (_) {}
+      api.close();
+    }
+    await widget.credentialStore.delete(widget.server.url);
+    if (!mounted || !identical(_api, api)) return;
+    setState(() {
+      _resetWorkspace();
+      _api = null;
+      _dashboardManager = null;
+      _manager = null;
+      _recordsManager = null;
+      _logCleanupManager = null;
+      _tasks = const [];
+      _taskPage = null;
+      _selectedTaskIds.clear();
+      _selectedTaskSnapshots.clear();
+      _pendingTaskAction = null;
+      _lastTaskAction = null;
+      _busyTaskId = null;
+      _taskPageRequest++;
+      _taskPageLoading = false;
+      _dashboard = null;
+      _loading = false;
+      _dashboardLoading = false;
+      _hasCredential = false;
+      _error = null;
+    });
+  }
+
+  Future<void> _openManagement(PanelManagementAction action) async {
+    switch (action) {
+      case PanelManagementAction.environment:
+        await _openGlobalEnvironment();
+      case PanelManagementAction.config:
+        await _openPanelConfig();
+      case PanelManagementAction.runtime:
+        await _openRuntimeDependencies();
+      case PanelManagementAction.proxies:
+        await _openProxies();
+      case PanelManagementAction.notifications:
+        await _openNotifications();
+      case PanelManagementAction.backup:
+        await _openBackup();
+      case PanelManagementAction.maintenance:
+        await _openMaintenance();
+      case PanelManagementAction.recovery:
+        await _openActionRecovery();
+      case PanelManagementAction.web:
+        await _openWebPanel();
+    }
+  }
+
+  Widget _retainedPage(String name) => _retainedPages.putIfAbsent(name, () {
+    final api = _api!;
+    Future<void> unauthorized(Object error) async {
+      await _expireSession(error, expectedActive: api);
+    }
+
+    return switch (name) {
+      'collections' => PanelCollectionsView(
+        key: _collectionsKey,
+        manager: _manager!,
+        onUnauthorized: unauthorized,
+      ),
+      'files' => PanelScriptFilesView(
+        key: _filesKey,
+        embedded: true,
+        manager: PanelScriptFilesManager(api),
+        importManager: PanelScriptImportManager(api),
+        pullManager: PanelScriptPullManager(api),
+        debugManager: PanelScriptDebugManager(api),
+        onUnauthorized: unauthorized,
+      ),
+      'online' => PanelOnlineScriptsView(
+        key: _onlineScriptsKey,
+        manager: PanelOnlineScriptsManager(api),
+        onUnauthorized: unauthorized,
+      ),
+      'records' => PanelRecordsView(
+        key: _recordsKey,
+        manager: _recordsManager!,
+        cleanupManager: _logCleanupManager,
+        onUnauthorized: unauthorized,
+      ),
+      _ => throw StateError('Unknown panel page: $name'),
+    };
+  });
+
+  Widget _sectionTabs({
+    required Key key,
+    required List<String> labels,
+    required int selected,
+    required ValueChanged<int> onSelected,
+    required List<Widget> children,
+  }) => DefaultTabController(
+    key: key,
+    length: labels.length,
+    initialIndex: selected,
+    child: Column(
+      children: [
+        TabBar(
+          onTap: onSelected,
+          tabs: [for (final label in labels) Tab(text: label)],
+        ),
+        Expanded(
+          child: IndexedStack(index: selected, children: children),
+        ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.server.name),
-        actions: [
+    return PanelWorkspace(
+      panelName: widget.server.name,
+      panelUrl: widget.server.url,
+      connected: _hasCredential && _manager != null,
+      destination: _destination,
+      onDestinationSelected: _selectDestination,
+      actions: [
+        if (_destination != PanelDestination.manage)
           IconButton(
-            tooltip: switch (_selectedPanelTab) {
-              0 => '刷新概览',
-              1 => '刷新任务',
-              2 => '刷新合集',
-              3 => '刷新记录',
-              _ => '刷新脚本',
-            },
+            tooltip: '刷新${_destination.label}',
             onPressed: _manager == null || _loading || _dashboardLoading
                 ? null
                 : _refreshSelectedTab,
             icon: const Icon(Icons.refresh),
           ),
-          IconButton(
-            tooltip: '打开 Web 面板',
-            onPressed: _openWebPanel,
-            icon: const Icon(Icons.open_in_browser),
-          ),
-          PopupMenuButton<String>(
-            tooltip: '面板选项',
-            onSelected: (value) async {
-              if (value == 'auth') await _signIn();
-              if (value == 'runtime-deps') await _openRuntimeDependencies();
-              if (value == 'global-env') await _openGlobalEnvironment();
-              if (value == 'config') await _openPanelConfig();
-              if (value == 'proxies') await _openProxies();
-              if (value == 'notifications') await _openNotifications();
-              if (value == 'backup') await _openBackup();
-              if (value == 'maintenance') await _openMaintenance();
-              if (value == 'action-recovery') await _openActionRecovery();
-              if (value == 'logout') {
-                final api = _api;
-                if (api != null) {
-                  try {
-                    await api.logout();
-                  } catch (_) {}
-                  api.close();
-                }
-                await widget.credentialStore.delete(widget.server.url);
-                if (!mounted) return;
-                setState(() {
-                  _api = null;
-                  _dashboardManager = null;
-                  _manager = null;
-                  _tasks = const [];
-                  _taskPage = null;
-                  _selectedTaskIds.clear();
-                  _selectedTaskSnapshots.clear();
-                  _pendingTaskAction = null;
-                  _lastTaskAction = null;
-                  _busyTaskId = null;
-                  _taskPageRequest++;
-                  _taskPageLoading = false;
-                  _dashboard = null;
-                  _hasCredential = false;
-                  _selectedPanelTab = 0;
-                  _error = null;
-                });
-              }
-            },
-            itemBuilder: (_) => [
-              if (_hasCredential && _api != null)
-                const PopupMenuItem(value: 'global-env', child: Text('全局变量')),
-              if (_hasCredential && _api != null)
-                const PopupMenuItem(value: 'config', child: Text('应用配置')),
-              if (_hasCredential && _api != null)
-                const PopupMenuItem(value: 'proxies', child: Text('代理管理')),
-              if (_hasCredential && _api != null)
-                const PopupMenuItem(
-                  value: 'notifications',
-                  child: Text('通知渠道'),
-                ),
-              if (_hasCredential && _api != null)
-                const PopupMenuItem(value: 'backup', child: Text('备份恢复')),
-              if (_hasCredential && _api != null)
-                const PopupMenuItem(value: 'maintenance', child: Text('服务端维护')),
-              if (_hasCredential && _api != null)
-                const PopupMenuItem(
-                  value: 'action-recovery',
-                  child: Text('原操作记录'),
-                ),
-              if (_hasCredential && _api != null)
-                const PopupMenuItem(
-                  value: 'runtime-deps',
-                  child: Text('依赖与运行器'),
-                ),
-              const PopupMenuItem(value: 'auth', child: Text('更换 Token')),
-              if (_hasCredential)
-                const PopupMenuItem(value: 'logout', child: Text('断开原生连接')),
-            ],
-          ),
-        ],
-      ),
+        PopupMenuButton<String>(
+          tooltip: '面板选项',
+          onSelected: (value) async {
+            if (value == 'auth') await _signIn();
+            if (value == 'web') await _openWebPanel();
+            if (value == 'logout') await _disconnect();
+          },
+          itemBuilder: (_) => [
+            const PopupMenuItem(value: 'auth', child: Text('更换 Token')),
+            const PopupMenuItem(value: 'web', child: Text('打开 Web 面板')),
+            if (_hasCredential)
+              const PopupMenuItem(value: 'logout', child: Text('断开原生连接')),
+          ],
+        ),
+      ],
       body: _buildBody(context),
       floatingActionButton:
-          _hasCredential && _manager != null && _selectedPanelTab == 1
+          _hasCredential &&
+              _manager != null &&
+              _destination == PanelDestination.tasks &&
+              _taskSection == 0
           ? FloatingActionButton.small(
               tooltip: '新建任务',
               onPressed: _createTask,
               child: const Icon(Icons.add),
             )
           : null,
-      bottomNavigationBar: _hasCredential
-          ? NavigationBar(
-              selectedIndex: _selectedPanelTab,
-              onDestinationSelected: (index) {
-                setState(() => _selectedPanelTab = index);
-                if (index == 0) {
-                  unawaited(_refreshDashboard());
-                } else if (index == 1) {
-                  unawaited(_refresh());
-                  unawaited(_loadTaskPage());
-                } else if (index == 2) {
-                  unawaited(_collectionsKey.currentState?.refresh());
-                } else if (index == 3) {
-                  unawaited(_recordsKey.currentState?.refresh());
-                }
-              },
-              destinations: const [
-                NavigationDestination(
-                  icon: Icon(Icons.dashboard_outlined),
-                  selectedIcon: Icon(Icons.dashboard),
-                  label: '概览',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.checklist_outlined),
-                  selectedIcon: Icon(Icons.checklist),
-                  label: '任务',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.folder_outlined),
-                  selectedIcon: Icon(Icons.folder),
-                  label: '合集',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.receipt_long_outlined),
-                  selectedIcon: Icon(Icons.receipt_long),
-                  label: '记录',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.terminal_outlined),
-                  selectedIcon: Icon(Icons.terminal),
-                  label: '脚本',
-                ),
-              ],
-            )
-          : null,
     );
   }
 
   Widget _buildBody(BuildContext context) {
-    if (_loading && _tasks.isEmpty) {
+    if (_loading && _manager == null) {
       return const Center(child: CircularProgressIndicator());
     }
     if (!_hasCredential) return _buildSignInPrompt(context);
     if (_manager == null && _error != null) {
       return _buildConnectionError(context);
     }
-    if (_selectedPanelTab == 0) return _buildDashboardBody(context);
-    if (_selectedPanelTab == 2) {
-      final manager = _manager;
-      if (manager == null) return _buildConnectionError(context);
-      return PanelCollectionsView(
-        key: _collectionsKey,
-        manager: manager,
-        onUnauthorized: (error) async {
-          await _expireSession(error);
-        },
-      );
-    }
-    if (_selectedPanelTab == 3) {
-      final api = _api;
-      final recordsManager = _recordsManager;
-      if (api == null || recordsManager == null) {
-        return _buildConnectionError(context);
-      }
-      return PanelRecordsView(
-        key: _recordsKey,
-        manager: recordsManager,
-        cleanupManager: _logCleanupManager,
-        onUnauthorized: (error) async {
-          await _expireSession(error, expectedActive: api);
-        },
-      );
-    }
-    if (_selectedPanelTab == 4) {
-      final api = _api;
-      if (api == null) return _buildConnectionError(context);
-      return PanelOnlineScriptsView(
-        key: _onlineScriptsKey,
-        manager: PanelOnlineScriptsManager(api),
-        onUnauthorized: (error) async {
-          await _expireSession(error);
-        },
-        onOpenPanelFiles: _openPanelFiles,
-      );
-    }
+    return IndexedStack(
+      index: _destination.index,
+      children: [
+        _buildDashboardBody(context),
+        if (_visitedDestinations.contains(PanelDestination.tasks))
+          _sectionTabs(
+            key: const ValueKey('task-sections'),
+            labels: const ['任务列表', '合集'],
+            selected: _taskSection,
+            onSelected: (index) => setState(() {
+              _taskSection = index;
+              _visitedTaskSections.add(index);
+            }),
+            children: [
+              _buildTaskBody(context),
+              if (_visitedTaskSections.contains(1))
+                _retainedPage('collections')
+              else
+                const SizedBox.shrink(),
+            ],
+          )
+        else
+          const SizedBox.shrink(),
+        if (_visitedDestinations.contains(PanelDestination.scripts))
+          _sectionTabs(
+            key: const ValueKey('script-sections'),
+            labels: const ['面板文件', '在线脚本'],
+            selected: _scriptSection,
+            onSelected: (index) => setState(() {
+              _scriptSection = index;
+              _visitedScriptSections.add(index);
+            }),
+            children: [
+              _retainedPage('files'),
+              if (_visitedScriptSections.contains(1))
+                _retainedPage('online')
+              else
+                const SizedBox.shrink(),
+            ],
+          )
+        else
+          const SizedBox.shrink(),
+        if (_visitedDestinations.contains(PanelDestination.records))
+          _retainedPage('records')
+        else
+          const SizedBox.shrink(),
+        PanelManagementView(onSelected: _openManagement),
+      ],
+    );
+  }
 
+  Widget _buildTaskBody(BuildContext context) {
     final taskPage = _taskPage;
     final visible = taskPage?.items ?? const <PanelTaskSummary>[];
     final visibleIds = visible.map((task) => task.id).toSet();

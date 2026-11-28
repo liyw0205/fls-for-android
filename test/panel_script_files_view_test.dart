@@ -12,6 +12,65 @@ import 'package:http/http.dart' as http;
 import 'panel_test_http.dart';
 
 void main() {
+  for (final inEditor in [false, true]) {
+    testWidgets(
+      'embedded files keep workspace route on ${inEditor ? 'editor' : 'tree'} 401',
+      (tester) async {
+        var expired = false;
+        final api = PanelApiClient(
+          baseUrl: 'https://panel.example',
+          credentials: const PanelSessionCredentials(
+            cookie: 'session=files',
+            csrfToken: 'csrf',
+          ),
+          client: panelMockClient((request) async {
+            if (inEditor && request.url.path == '/api/scripts/tree') {
+              return _jsonResponse(_tree());
+            }
+            return _jsonResponse({'ok': false, 'msg': 'expired'}, 401);
+          }),
+        );
+        addTearDown(api.close);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => Scaffold(
+                        appBar: AppBar(title: const Text('文件工作区')),
+                        body: PanelScriptFilesView(
+                          embedded: true,
+                          manager: PanelScriptFilesManager(api),
+                          onUnauthorized: (_) async => expired = true,
+                        ),
+                      ),
+                    ),
+                  ),
+                  child: const Text('打开'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('打开'));
+        if (inEditor) {
+          await _pumpUntil(
+            tester,
+            () => find.text('demo.py').evaluate().isNotEmpty,
+          );
+          await tester.tap(find.text('demo.py'));
+        }
+        await _pumpUntil(tester, () => expired);
+        await tester.pumpAndSettle();
+        expect(find.text('文件工作区'), findsOneWidget);
+        expect(find.text('打开'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets(
     'opens a panel file, compares a revision conflict, and preserves the draft',
     (tester) async {
