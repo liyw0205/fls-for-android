@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:fls_for_android/services/panel_action_recovery.dart';
+import 'package:fls_for_android/models/panel_task_config.dart';
 import 'package:fls_for_android/services/panel_action_store.dart';
 import 'package:fls_for_android/services/panel_api_client.dart';
 import 'package:fls_for_android/services/panel_tasks_manager.dart';
@@ -18,10 +19,11 @@ const requestId = '22222222222222222222222222222222';
 PanelActionRecord actionRecord({
   String panel = 'https://fls.example',
   String id = requestId,
+  String kind = 'task',
 }) => PanelActionRecord(
   panelId: panel,
   installationId: installationId,
-  kind: 'task',
+  kind: kind,
   requestId: id,
   createdAt: DateTime.utc(2026, 11, 29),
 );
@@ -58,6 +60,188 @@ http.Response actionReceiptResponse({
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('idle store does not depend on a previous caller async zone', () async {
+    const store = SharedPanelActionStore();
+    final microtasks = <void Function()>[];
+    var firstFinished = false;
+    runZoned(
+      () => unawaited(
+        store.load('https://fls.example').then((_) {
+          firstFinished = true;
+        }),
+      ),
+      zoneSpecification: ZoneSpecification(
+        scheduleMicrotask: (self, parent, zone, callback) {
+          microtasks.add(() => zone.runGuarded(callback));
+        },
+      ),
+    );
+    for (var attempt = 0; attempt < 100; attempt++) {
+      while (microtasks.isNotEmpty) {
+        microtasks.removeAt(0)();
+      }
+      if (firstFinished) break;
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(firstFinished, isTrue);
+    expect(microtasks, isEmpty);
+    try {
+      // The previous zone is no longer being driven, like a disposed widget test.
+      expect(
+        await store
+            .load('https://fls.example')
+            .timeout(const Duration(seconds: 1)),
+        isEmpty,
+      );
+      expect(microtasks, isEmpty);
+    } finally {
+      for (var attempt = 0; attempt < 10; attempt++) {
+        while (microtasks.isNotEmpty) {
+          microtasks.removeAt(0)();
+        }
+        await Future<void>.delayed(Duration.zero);
+      }
+    }
+  });
+
+  test(
+    'task config survives reconstruction without storing path or content or repeating save',
+    () async {
+      const store = SharedPanelActionStore();
+      final calls = <String>[];
+      final client = MockClient((request) async {
+        calls.add('${request.method} ${request.url.path}');
+        if (request.url.path.endsWith('/installation')) {
+          return installationResponse();
+        }
+        expect(request.headers['x-fls-installation'], installationId);
+        if (request.method == 'POST') {
+          expect(
+            (await store.load('https://fls.example')).single.kind,
+            'task_config',
+          );
+          throw http.ClientException('lost after save');
+        }
+        expect(request.url.path, '/api/task/config-requests/$requestId');
+        return utf8Response(
+          jsonEncode({
+            'ok': true,
+            'receipt': {
+              'request_id': requestId,
+              'kind': 'task_config',
+              'state': 'recorded',
+              'saved': true,
+              'cleanup_required': true,
+              'results': [
+                {'target_id': 'task-a', 'status': 'succeeded'},
+              ],
+            },
+          }),
+          200,
+        );
+      });
+      final first = PanelApiClient(
+        baseUrl: 'https://fls.example',
+        actionStore: store,
+        client: client,
+      );
+      final file = PanelTaskConfigSnapshot(
+        taskId: 'task-a',
+        path: 'conf/private.yml',
+        content: '',
+        revision: 'a' * 64,
+        exists: true,
+        maxBytes: 1024,
+      );
+      await expectLater(
+        PanelTasksManager(first).saveTaskConfig(
+          file,
+          content: 'private-password',
+          requestId: requestId,
+        ),
+        throwsA(isA<PanelApiException>()),
+      );
+      first.close();
+      final second = PanelApiClient(
+        baseUrl: 'https://fls.example',
+        actionStore: store,
+        client: client,
+      );
+      addTearDown(second.close);
+      final manager = PanelActionRecoveryManager(second, store);
+      final records = await manager.load();
+      final receipt = await manager.query(records.single);
+      expect(receipt.saved, isTrue);
+      expect(receipt.cleanupRequired, isTrue);
+      expect(receipt.results.single.targetId, 'task-a');
+      expect(calls.where((call) => call.startsWith('POST')), hasLength(1));
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(SharedPanelActionStore.storageKey)!;
+      for (final secret in ['private', 'task-a', 'content', 'conf/']) {
+        expect(raw, isNot(contains(secret)));
+      }
+      await expectLater(
+        PanelTasksManager(
+          second,
+        ).saveTaskConfig(file, content: 'different', requestId: requestId),
+        throwsA(isA<PanelApiException>()),
+      );
+      expect(calls.where((call) => call.startsWith('POST')), hasLength(1));
+    },
+  );
+
+  test(
+    'task config receipt rejects inconsistent saved state and cleanup type',
+    () {
+      final record = actionRecord(kind: 'task_config');
+      final valid = <String, dynamic>{
+        'request_id': requestId,
+        'kind': 'task_config',
+        'state': 'recorded',
+        'saved': true,
+        'cleanup_required': false,
+        'results': [
+          {'target_id': 'task-a', 'status': 'succeeded'},
+        ],
+      };
+      for (final invalid in [
+        {...valid, 'saved': null},
+        {...valid, 'state': 'unknown'},
+        {...valid, 'saved': false},
+        {...valid, 'cleanup_required': 'yes'},
+        {
+          ...valid,
+          'results': [
+            {'target_id': 'task-a', 'status': 'succeeded'},
+            {'target_id': 'task-b', 'status': 'failed'},
+          ],
+        },
+      ]) {
+        expect(
+          () => PanelActionReceipt.fromJson({
+            'ok': true,
+            'receipt': invalid,
+          }, record),
+          throwsFormatException,
+        );
+      }
+      expect(
+        PanelActionReceipt.fromJson({
+          'ok': true,
+          'receipt': {
+            ...valid,
+            'state': 'unknown',
+            'saved': null,
+            'results': [
+              {'target_id': 'task-a', 'status': 'unknown'},
+            ],
+          },
+        }, record).state,
+        'unknown',
+      );
+    },
+  );
 
   test(
     'stores only recovery identity before every task and collection POST',

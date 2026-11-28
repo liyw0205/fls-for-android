@@ -18,7 +18,12 @@ class PanelActionRecord {
     }
   }
 
-  static const kinds = {'task', 'collection_save', 'collection_delete'};
+  static const kinds = {
+    'task',
+    'task_config',
+    'collection_save',
+    'collection_delete',
+  };
   static bool validId(String value) =>
       RegExp(r'^[a-f0-9]{32}$').hasMatch(value);
 
@@ -97,12 +102,26 @@ class SharedPanelActionStore implements PanelActionStore {
 
   static const storageKey = 'panel_action_recovery_v1';
   static const _maxBytes = 256 * 1024;
-  static Future<void> _tail = Future<void>.value();
+  static Future<void>? _tail;
 
   static Future<T> _serial<T>(Future<T> Function() operation) {
-    final next = _tail.then((_) => operation());
-    _tail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
-    return next;
+    final previous = _tail;
+    final completion = Completer<void>();
+    final barrier = completion.future;
+    _tail = barrier;
+
+    Future<T> run() async {
+      try {
+        if (previous != null) await previous;
+        return await operation();
+      } finally {
+        // Do not retain a completed future from a previous caller's async zone.
+        if (identical(_tail, barrier)) _tail = null;
+        completion.complete();
+      }
+    }
+
+    return run();
   }
 
   Future<List<PanelActionRecord>> _read(SharedPreferences prefs) async {

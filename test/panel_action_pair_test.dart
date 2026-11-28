@@ -10,7 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-const _revision = '869d898a6fdff2c0ad76b48270e6aec0bdc95c5a';
+const _revision = 'fd8d636cb9c5573cb1cc92af3e81c0e32987ce38';
 
 void main() {
   final backend = Platform.environment['FLS_PAIR_ROOT'];
@@ -94,6 +94,15 @@ void main() {
           ),
           throwsA(isA<PanelApiException>()),
         );
+        final config = await tasks.fetchTaskConfig('task-a');
+        await expectLater(
+          tasks.saveTaskConfig(
+            config,
+            content: 'private=config-saved\n',
+            requestId: 'd' * 32,
+          ),
+          throwsA(isA<PanelApiException>()),
+        );
         final credentials = api.sessionCredentials;
         api.close();
         api = PanelApiClient(
@@ -107,7 +116,7 @@ void main() {
           const SharedPanelActionStore(),
         );
         final records = await manager.load();
-        expect(records, hasLength(3));
+        expect(records, hasLength(4));
         for (final record in records) {
           final result = await manager.query(record);
           expect(result.saved, isTrue);
@@ -118,6 +127,8 @@ void main() {
         final local = prefs.getString(SharedPanelActionStore.storageKey)!;
         expect(local, isNot(contains('private-')));
         expect(local, isNot(contains('must-not-return')));
+        expect(local, isNot(contains('config-saved')));
+        expect(local, isNot(contains('recovery.yml')));
         final evidence =
             jsonDecode(
                   (await http.get(
@@ -126,6 +137,7 @@ void main() {
                 )
                 as Map<String, dynamic>;
         expect(evidence['pinned'], isTrue);
+        expect(evidence['config_saved'], isTrue);
         expect(evidence['receipt_bytes_unchanged'], isTrue);
         final mutations = (evidence['requests'] as List)
             .cast<Map>()
@@ -139,10 +151,11 @@ void main() {
           '/api/task/action/pin/task-a',
           '/api/collection/save',
           '/api/collection/delete/${details.collection.id}',
+          '/api/tasks/task-a/config-file',
         ]);
         expect(
           (await manager.load()).map((record) => record.requestId),
-          unorderedEquals(['a' * 32, 'b' * 32, 'c' * 32]),
+          unorderedEquals(['a' * 32, 'b' * 32, 'c' * 32, 'd' * 32]),
         );
       } finally {
         api?.close();

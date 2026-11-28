@@ -34,7 +34,10 @@ def main():
     with isolated_fls_env(token='recovery-fixture-token') as base:
         app = load_app()
         from fls_manager import models
-        models.save_tasks([sample_task('task-a', env={'PRIVATE': 'must-not-return'})])
+        models.save_tasks([sample_task('task-a', env={'PRIVATE': 'must-not-return'}, config_path='conf/recovery.yml')])
+        config = base / 'scripts' / 'conf' / 'recovery.yml'
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text('private=original\n', encoding='utf-8')
         calls, originals = [], {}
 
         @app.before_request
@@ -43,10 +46,12 @@ def main():
 
         @app.after_request
         def lose_reply(response):
-            if request.method == 'POST' and request.path.startswith(('/api/task/', '/api/collection/')):
+            if request.method == 'POST' and request.path.startswith(('/api/task/', '/api/collection/', '/api/tasks/')):
                 for directory in ('task_bulk_requests', 'collection_save_requests', 'collection_delete_requests'):
                     for path in (base / 'data' / directory).glob('*.json'):
                         originals[str(path)] = path.read_bytes()
+                for path in (base / '.task_config_requests').glob('*.json'):
+                    originals[str(path)] = path.read_bytes()
                 if request.path != '/api/collection/save':
                     response = jsonify(ok=False, msg='fixture response lost after commit')
                     response.status_code = 503
@@ -57,6 +62,7 @@ def main():
         @control.get('/evidence')
         def evidence():
             return jsonify(requests=list(calls), pinned=models.get_task('task-a').get('pinned'),
+                config_saved=config.read_text(encoding='utf-8') == 'private=config-saved\n',
                 receipt_bytes_unchanged=all(Path(path).read_bytes() == raw for path, raw in originals.items()))
 
         server = make_server('127.0.0.1', 0, DispatcherMiddleware(control, {'/action-pair': app}), request_handler=QuietHandler)

@@ -263,6 +263,9 @@ class PanelApiClient {
     }
     if (route == '/api/collection/save') return 'collection_save';
     if (route.startsWith('/api/collection/delete/')) return 'collection_delete';
+    if (RegExp(r'^/api/tasks/[^/]+/config-file$').hasMatch(route)) {
+      return 'task_config';
+    }
     return null;
   }
 

@@ -9,6 +9,7 @@ class PanelActionReceipt {
     required this.results,
     this.action,
     this.reloadRequired = false,
+    this.cleanupRequired = false,
   });
 
   final PanelActionRecord record;
@@ -16,6 +17,7 @@ class PanelActionReceipt {
   final bool? saved;
   final String? action;
   final bool reloadRequired;
+  final bool cleanupRequired;
   final List<({String targetId, String status})> results;
 
   factory PanelActionReceipt.fromJson(Object? value, PanelActionRecord record) {
@@ -33,7 +35,9 @@ class PanelActionReceipt {
         (row['results'] as List).isEmpty ||
         (row['results'] as List).length > 10000 ||
         (row.containsKey('reload_required') &&
-            row['reload_required'] is! bool)) {
+            row['reload_required'] is! bool) ||
+        (row.containsKey('cleanup_required') &&
+            row['cleanup_required'] is! bool)) {
       throw const FormatException('原操作回执与记录不匹配');
     }
     if (record.kind == 'task' &&
@@ -74,12 +78,23 @@ class PanelActionReceipt {
         status: item['status'] as String,
       ));
     }
+    if (record.kind == 'task_config' &&
+        (results.length != 1 ||
+            (row['state'] == 'unknown' &&
+                (row['saved'] != null || results.single.status != 'unknown')) ||
+            (row['state'] == 'recorded' &&
+                (row['saved'] == null ||
+                    results.single.status !=
+                        (row['saved'] == true ? 'succeeded' : 'failed'))))) {
+      throw const FormatException('原配置保存结论无效');
+    }
     return PanelActionReceipt(
       record: record,
       state: row['state'] as String,
       saved: row['saved'] as bool?,
       action: record.kind == 'task' ? row['action'] as String : null,
       reloadRequired: row['reload_required'] == true,
+      cleanupRequired: row['cleanup_required'] == true,
       results: List.unmodifiable(results),
     );
   }
@@ -106,6 +121,7 @@ class PanelActionRecoveryManager {
     }
     final path = switch (record.kind) {
       'task' => '/api/task/requests/${record.requestId}',
+      'task_config' => '/api/task/config-requests/${record.requestId}',
       'collection_save' => '/api/collection/requests/save/${record.requestId}',
       _ => '/api/collection/requests/delete/${record.requestId}',
     };

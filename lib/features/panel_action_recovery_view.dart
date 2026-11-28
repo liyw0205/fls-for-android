@@ -130,6 +130,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
   String _label(PanelActionRecord record) => switch (record.kind) {
     'collection_save' => '保存合集',
     'collection_delete' => '删除合集',
+    'task_config' => '保存任务配置',
     _ => '任务操作',
   };
 
@@ -195,7 +196,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
           const LinearProgressIndicator(minHeight: 2),
         Expanded(
           child: _records?.isEmpty == true
-              ? const Center(child: Text('暂无任务或合集操作记录'))
+              ? const Center(child: Text('暂无操作记录'))
               : ListView.separated(
                   padding: const EdgeInsets.all(16),
                   itemCount: _records?.length ?? 0,
@@ -263,6 +264,8 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                             Text(receipt.saved! ? '原操作已保存' : '原操作未保存'),
                           if (receipt.reloadRequired)
                             const Text('原回执记录调度器仍需重新加载，请先核对当前状态'),
+                          if (receipt.cleanupRequired)
+                            const Text('原回执记录临时文件清理待处理，请先核对面板状态'),
                           ...receipt.results
                               .take(20)
                               .map(
