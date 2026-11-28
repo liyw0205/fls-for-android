@@ -428,9 +428,32 @@ class _PanelMaintenanceViewState extends State<PanelMaintenanceView>
             ),
           ),
           ListTile(
-            title: const Text('启动时间'),
+            title: const Text('服务进程创建时间'),
             subtitle: Text(_date(info.startedAt)),
           ),
+          if (info.instance.managed) ...[
+            ListTile(
+              title: const Text('面板启动时间'),
+              subtitle: Text(_date(info.instance.startedAt!)),
+            ),
+            ListTile(
+              title: const Text('面板实例'),
+              subtitle: SelectableText(info.instance.instanceId!),
+            ),
+            ListTile(
+              title: const Text('本次启动'),
+              subtitle: SelectableText(info.instance.bootId!),
+            ),
+          ] else
+            ListTile(
+              leading: const Icon(Icons.info_outline),
+              title: const Text('面板启动身份'),
+              subtitle: Text(switch (info.instance.status) {
+                'unmanaged' => '当前部署未提供受管理的启动身份',
+                'unavailable' => '暂时无法核对当前面板启动身份',
+                _ => '当前面板版本未提供启动身份',
+              }),
+            ),
           ListTile(
             title: const Text('Python'),
             subtitle: Text(info.pythonVersion),

@@ -7,7 +7,7 @@ import 'package:fls_for_android/services/panel_maintenance_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
-const _revision = 'c1addc9876322320f37f13a656e2bed235300ae3';
+const _revision = '21fb92e99d4bdcbbd70b4e861a73c24f4903b7a5';
 
 void main() {
   final backend = Platform.environment['FLS_PAIR_ROOT'];
@@ -77,8 +77,11 @@ void main() {
         expect(info.commits, hasLength(10));
         expect(info.startupVersion, 'startup-fixture');
         expect(info.startupVersionCode, 17);
+        expect(info.instance.managed, isTrue);
         final reread = await manager.fetchInfo();
         expect(reread.workerId, info.workerId);
+        expect(reread.instance.instanceId, info.instance.instanceId);
+        expect(reread.instance.bootId, info.instance.bootId);
         expect(reread.current!.sha, info.current!.sha);
         final evidence =
             jsonDecode(
@@ -89,6 +92,8 @@ void main() {
                 as Map<String, dynamic>;
         expect(evidence['source_unchanged'], isTrue);
         expect(evidence['index_unchanged'], isTrue);
+        expect(evidence['instance_marker_unchanged'], isTrue);
+        expect(evidence['instance']['boot_id'], info.instance.bootId);
         expect(evidence['head'], info.current!.sha);
         expect((evidence['commands'] as List).toSet(), {'log', 'rev-parse'});
         expect((evidence['commands'] as List), hasLength(8));
@@ -185,6 +190,7 @@ void main() {
         final info = await manager.fetchInfo();
         expect(info.canRefreshSource, isTrue);
         expect(info.canUpdateSource, isTrue);
+        expect(info.instance.managed, isTrue);
         final operation = manager.prepare(target: fixture['target'] as String);
         var job = await manager.submit(operation);
         final deadline = DateTime.now().add(const Duration(seconds: 30));
@@ -196,7 +202,10 @@ void main() {
         expect(job.status, 'succeeded');
         expect(job.expectedHead, fixture['head']);
         expect(job.after, fixture['target']);
-        expect((await manager.fetchInfo()).current!.sha, fixture['target']);
+        final updated = await manager.fetchInfo();
+        expect(updated.current!.sha, fixture['target']);
+        expect(updated.instance.instanceId, info.instance.instanceId);
+        expect(updated.instance.bootId, info.instance.bootId);
         expect(
           (await manager.history()).items.single.requestId,
           operation.requestId,
@@ -229,6 +238,7 @@ void main() {
           );
         }
         final after = await evidence();
+        expect(after['instance_marker_unchanged'], isTrue);
         expect(after['source_commands'], before['source_commands']);
         expect(
           (after['source_commands'] as List).where(

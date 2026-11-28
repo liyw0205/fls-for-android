@@ -27,6 +27,64 @@ class PanelSourceCommit {
   }
 }
 
+class PanelInstanceIdentity {
+  const PanelInstanceIdentity({
+    required this.status,
+    this.instanceId,
+    this.bootId,
+    this.startedAt,
+  });
+
+  final String status;
+  final String? instanceId;
+  final String? bootId;
+  final String? startedAt;
+
+  bool get managed => status == 'managed';
+
+  factory PanelInstanceIdentity.fromJson(Object? value) {
+    if (value == null) {
+      return const PanelInstanceIdentity(status: 'unsupported');
+    }
+    if (value is! Map<String, dynamic> ||
+        value.length != 4 ||
+        !const [
+          'status',
+          'instance_id',
+          'boot_id',
+          'started_at',
+        ].every(value.containsKey) ||
+        !const {
+          'managed',
+          'unmanaged',
+          'unavailable',
+        }.contains(value['status'])) {
+      throw const FormatException('面板启动身份格式无效');
+    }
+    if (value['status'] != 'managed') {
+      if (value['instance_id'] != null ||
+          value['boot_id'] != null ||
+          value['started_at'] != null) {
+        throw const FormatException('不可核对的面板不能提供启动身份');
+      }
+      return PanelInstanceIdentity(status: value['status'] as String);
+    }
+    final id = RegExp(r'^[a-f0-9]{32}$');
+    if (value['instance_id'] is! String ||
+        !id.hasMatch(value['instance_id'] as String) ||
+        value['boot_id'] is! String ||
+        !id.hasMatch(value['boot_id'] as String)) {
+      throw const FormatException('面板启动标识无效');
+    }
+    return PanelInstanceIdentity(
+      status: 'managed',
+      instanceId: value['instance_id'] as String,
+      bootId: value['boot_id'] as String,
+      startedAt: _timestamp(value['started_at']),
+    );
+  }
+}
+
 class PanelMaintenanceInfo {
   const PanelMaintenanceInfo({
     required this.workerId,
@@ -40,6 +98,7 @@ class PanelMaintenanceInfo {
     required this.commits,
     this.canRefreshSource = false,
     this.canUpdateSource = false,
+    this.instance = const PanelInstanceIdentity(status: 'unsupported'),
   });
 
   final String workerId;
@@ -53,6 +112,7 @@ class PanelMaintenanceInfo {
   final List<PanelSourceCommit> commits;
   final bool canRefreshSource;
   final bool canUpdateSource;
+  final PanelInstanceIdentity instance;
 
   factory PanelMaintenanceInfo.fromJson(Object? value) {
     if (value is! Map<String, dynamic> ||
@@ -121,6 +181,7 @@ class PanelMaintenanceInfo {
       commits: List.unmodifiable(commits),
       canRefreshSource: capabilities['source_refresh'] as bool,
       canUpdateSource: capabilities['source_update'] as bool,
+      instance: PanelInstanceIdentity.fromJson(value['instance']),
     );
   }
 }

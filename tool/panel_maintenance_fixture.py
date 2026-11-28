@@ -1,6 +1,7 @@
 """Serve the exact backend with a disposable source repository on loopback."""
 
 import argparse
+from contextlib import ExitStack
 import json
 from pathlib import Path
 import subprocess
@@ -31,7 +32,7 @@ def main():
         def log(self, kind, message, *values):
             pass
 
-    with isolated_fls_env(token="maintenance-fixture-token") as base:
+    with isolated_fls_env(token="maintenance-fixture-token") as base, ExitStack() as startup:
         def git(*values):
             return subprocess.check_output(["git", "-C", str(base), *values], stderr=subprocess.DEVNULL, text=True).strip()
 
@@ -49,6 +50,15 @@ def main():
             (base / "source.txt").write_text("user changes", encoding="utf-8")
         (base / "version.json").write_text(json.dumps({"version": "startup-fixture", "versionCode": 17}), encoding="utf-8")
         index_before = (base / ".git" / "index").read_bytes()
+        from fls_manager.instance_lock import acquire_instance_lock, release_instance_lock
+        from fls_manager.instance_identity import register_instance
+        descriptor = acquire_instance_lock()
+        if descriptor is None:
+            raise RuntimeError("Fixture instance lock is busy")
+        startup.callback(release_instance_lock, descriptor)
+        instance = register_instance(descriptor)
+        marker = base / ".fls-instance.json"
+        marker_before = marker.read_bytes(), marker.stat().st_mtime_ns
         app = load_app()
         (base / "version.json").write_text(json.dumps({"version": "source-fixture", "versionCode": 18}), encoding="utf-8")
         calls, commands, source_commands = [], [], []
@@ -75,6 +85,8 @@ def main():
         @control.get("/evidence")
         def evidence():
             return jsonify(requests=calls, commands=commands, source_commands=source_commands,
+                           instance=instance,
+                           instance_marker_unchanged=(marker.read_bytes(), marker.stat().st_mtime_ns) == marker_before,
                            head=git("rev-parse", "HEAD"), source_value=(base / "source.txt").read_text(encoding="utf-8"),
                            source_unchanged=(base / "source.txt").read_text(encoding="utf-8") == "user changes",
                            index_unchanged=(base / ".git" / "index").read_bytes() == index_before)

@@ -50,6 +50,55 @@ Map<String, dynamic> maintenanceInfo({String subject = 'Service commit'}) => {
 };
 
 void main() {
+  test(
+    'instance identity distinguishes managed startup from worker metadata',
+    () {
+      final payload = maintenanceInfo();
+      expect(
+        PanelMaintenanceInfo.fromJson(payload).instance.status,
+        'unsupported',
+      );
+      payload['instance'] = {
+        'status': 'managed',
+        'instance_id': 'c' * 32,
+        'boot_id': 'd' * 32,
+        'started_at': '2026-11-29T01:00:00+00:00',
+      };
+      final identity = PanelMaintenanceInfo.fromJson(payload).instance;
+      expect(identity.managed, isTrue);
+      expect(identity.instanceId, 'c' * 32);
+      expect(identity.bootId, 'd' * 32);
+      final cases = <void Function(Map<String, dynamic>)>[
+        (row) => row['status'] = 'restarted',
+        (row) => row['instance_id'] = '../instance',
+        (row) => row['boot_id'] = 'a' * 31,
+        (row) => row['started_at'] = '2026-11-29T01:00:00',
+        (row) => row['status'] = 'unavailable',
+        (row) => row.remove('boot_id'),
+        (row) => row['extra'] = 'unrecognized',
+      ];
+      for (final mutate in cases) {
+        final row = Map<String, dynamic>.from(payload['instance'] as Map);
+        mutate(row);
+        expect(
+          () => PanelInstanceIdentity.fromJson(row),
+          throwsFormatException,
+        );
+      }
+      for (final status in ['unmanaged', 'unavailable']) {
+        expect(
+          PanelInstanceIdentity.fromJson({
+            'status': status,
+            'instance_id': null,
+            'boot_id': null,
+            'started_at': null,
+          }).managed,
+          isFalse,
+        );
+      }
+    },
+  );
+
   const session = PanelSessionCredentials(
     cookie: 'fls_native_session=maintenance',
     csrfToken: 'maintenance-csrf',
@@ -61,6 +110,36 @@ void main() {
         credentials: session,
         client: panelMockClient(handler),
       );
+
+  testWidgets('renders actual boot identity separately from worker time', (
+    tester,
+  ) async {
+    final payload = maintenanceInfo();
+    payload['instance'] = {
+      'status': 'managed',
+      'instance_id': 'c' * 32,
+      'boot_id': 'd' * 32,
+      'started_at': '2026-11-29T01:00:00+00:00',
+    };
+    final client = api((request) async {
+      expect(request.method, 'GET');
+      return utf8Response(jsonEncode(payload), 200);
+    });
+    addTearDown(client.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PanelMaintenanceView(
+          manager: PanelMaintenanceManager(client),
+          onUnauthorized: (_) async {},
+        ),
+      ),
+    );
+    await pumpUntilFound(tester, find.text('面板启动时间'));
+    expect(find.text('服务进程创建时间'), findsOneWidget);
+    expect(find.text('c' * 32), findsOneWidget);
+    expect(find.text('d' * 32), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   test(
     'reads maintenance through authenticated GET and validates every bound',
