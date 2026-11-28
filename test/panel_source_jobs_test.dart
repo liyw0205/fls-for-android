@@ -95,12 +95,27 @@ void main() {
         client: panelMockClient(handler),
       );
 
+  Future<void> scrollTo(
+    WidgetTester tester,
+    Finder finder, [
+    double delta = 200,
+  ]) => tester.scrollUntilVisible(
+    finder,
+    delta,
+    scrollable: find
+        .descendant(
+          of: find.byKey(const ValueKey('maintenance-list')),
+          matching: find.byType(Scrollable),
+        )
+        .first,
+  );
+
   Future<void> waitReady(WidgetTester tester) async {
     await pumpUntilFound(
       tester,
       find.byKey(const ValueKey('maintenance-list')),
     );
-    await tester.scrollUntilVisible(find.text('刷新远程源码'), 200);
+    await scrollTo(tester, find.text('刷新远程源码'));
     await pumpUntil(
       tester,
       () =>
@@ -388,19 +403,10 @@ void main() {
       );
       await waitReady(tester);
       final target = find.byKey(ValueKey('maintenance-history-${'c' * 40}'));
-      await tester.scrollUntilVisible(target, 200);
+      await scrollTo(tester, target);
       await tester.tap(target);
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.text('切换到此提交'),
-        150,
-        scrollable: find
-            .descendant(
-              of: find.byKey(const ValueKey('maintenance-list')),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
+      await scrollTo(tester, find.text('切换到此提交'), 150);
       await tester.tap(find.text('切换到此提交'));
       await tester.pumpAndSettle();
       expect(find.widgetWithText(SelectableText, 'b' * 40), findsOneWidget);
@@ -410,61 +416,80 @@ void main() {
       await pumpUntil(tester, () => posts == 1);
       await waitReady(tester);
       final job = find.byKey(ValueKey('source-job-$id'));
-      await tester.scrollUntilVisible(job, 250);
+      await scrollTo(tester, job, 250);
       await tester.tap(job);
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('源码已切换，当前运行版本需重启面板后生效'), 200);
+      await scrollTo(tester, find.text('源码已切换，当前运行版本需重启面板后生效'));
       expect(find.text('源码已切换，当前运行版本需重启面板后生效'), findsOneWidget);
       expect(posts, 1);
       expect(tester.takeException(), isNull);
     },
   );
 
-  testWidgets(
-    '320dp double text cancels a pending confirmation on background',
-    (tester) async {
-      await tester.binding.setSurfaceSize(const Size(320, 640));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      var posts = 0;
-      final client = api((request) async {
-        if (request.method == 'POST') posts++;
-        return utf8Response(
-          jsonEncode(
-            request.url.path.endsWith('/info') ? sourceInfo() : sourceHistory(),
+  for (final state in [AppLifecycleState.inactive, AppLifecycleState.paused]) {
+    testWidgets(
+      '320dp double text cancels a pending confirmation on ${state.name}',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(320, 640));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        addTearDown(
+          () => tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
           ),
-          200,
         );
-      });
-      addTearDown(client.close);
-      await tester.pumpWidget(
-        MaterialApp(
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: const TextScaler.linear(2)),
-            child: child!,
+        var posts = 0;
+        final client = api((request) async {
+          if (request.method == 'POST') posts++;
+          return utf8Response(
+            jsonEncode(
+              request.url.path.endsWith('/info')
+                  ? sourceInfo()
+                  : sourceHistory(),
+            ),
+            200,
+          );
+        });
+        addTearDown(client.close);
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(2)),
+              child: child!,
+            ),
+            home: PanelMaintenanceView(
+              manager: PanelMaintenanceManager(client),
+              onUnauthorized: (_) async {},
+            ),
           ),
-          home: PanelMaintenanceView(
-            manager: PanelMaintenanceManager(client),
-            onUnauthorized: (_) async {},
-          ),
-        ),
-      );
-      await waitReady(tester);
-      await tester.scrollUntilVisible(find.text('刷新远程源码'), 250);
-      await tester.tap(find.text('刷新远程源码'));
-      await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsOneWidget);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-      await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsNothing);
-      expect(find.text('Service commit'), findsNothing);
-      expect(posts, 0);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-    },
-  );
+        );
+        await waitReady(tester);
+        await scrollTo(tester, find.text('刷新远程源码'), 250);
+        await tester.tap(find.text('刷新远程源码'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsOneWidget);
+        final confirmation = ModalRoute.of(
+          tester.element(find.byType(AlertDialog)),
+        )!;
+        tester.binding.handleAppLifecycleStateChanged(state);
+        await tester.pumpAndSettle();
+        expect(confirmation.isActive, isFalse);
+        if (state == AppLifecycleState.inactive) {
+          expect(find.byType(AlertDialog), findsNothing);
+          expect(find.text('Service commit'), findsNothing);
+        }
+        expect(posts, 0);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await waitReady(tester);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(posts, 0);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets(
     'lost submission only queries its original ID after background and displays expiry cleanly',
@@ -497,7 +522,7 @@ void main() {
         ),
       );
       await waitReady(tester);
-      await tester.scrollUntilVisible(find.text('刷新远程源码'), 200);
+      await scrollTo(tester, find.text('刷新远程源码'));
       await tester.tap(find.text('刷新远程源码'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('确认'));
@@ -559,7 +584,7 @@ void main() {
         ),
       );
       await waitReady(tester);
-      await tester.scrollUntilVisible(find.text('刷新远程源码'), 200);
+      await scrollTo(tester, find.text('刷新远程源码'));
       await tester.tap(find.text('刷新远程源码'));
       await tester.pumpAndSettle();
       change(() => replacement = true);
