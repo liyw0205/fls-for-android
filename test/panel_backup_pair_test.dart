@@ -372,7 +372,14 @@ void _registerPair(
           (PanelBackupRestore value) => !value.active,
           retryRead: transport.isBusyRead,
         );
-        expect(restored.state, 'restored');
+        expect(
+          restored.state,
+          'restored',
+          reason:
+              'archive $index: phase=${restored.phase}; error=${restored.error}; '
+              'unchanged=${restored.liveStateUnchanged}; '
+              'fixture=${diagnostics.join("\n")}',
+        );
         expect(restored.committed, isTrue);
         expect(restored.scheduler.state, 'pending');
         final restoredEvidence = await evidence();

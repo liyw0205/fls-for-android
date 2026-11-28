@@ -432,11 +432,21 @@ void main() {
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(320, 640));
         addTearDown(() => tester.binding.setSurfaceSize(null));
-        addTearDown(
-          () => tester.binding.handleAppLifecycleStateChanged(
+        addTearDown(() {
+          if (tester.binding.lifecycleState == AppLifecycleState.paused) {
+            tester.binding.handleAppLifecycleStateChanged(
+              AppLifecycleState.hidden,
+            );
+          }
+          if (tester.binding.lifecycleState == AppLifecycleState.hidden) {
+            tester.binding.handleAppLifecycleStateChanged(
+              AppLifecycleState.inactive,
+            );
+          }
+          tester.binding.handleAppLifecycleStateChanged(
             AppLifecycleState.resumed,
-          ),
-        );
+          );
+        });
         var posts = 0;
         final client = api((request) async {
           if (request.method == 'POST') posts++;
@@ -480,6 +490,14 @@ void main() {
           expect(find.text('Service commit'), findsNothing);
         }
         expect(posts, 0);
+        if (state == AppLifecycleState.paused) {
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.hidden,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+        }
         tester.binding.handleAppLifecycleStateChanged(
           AppLifecycleState.resumed,
         );
