@@ -338,11 +338,18 @@ void main() {
       matching: find.byIcon(Icons.expand_more),
     );
     await tester.scrollUntilVisible(
-      arrow,
+      arrow.hitTestable(),
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.tap(arrow);
+    await tester.pumpAndSettle();
+    expect(arrow.hitTestable(), findsOneWidget);
+    final title = find.descendant(
+      of: find.byKey(const ValueKey('maintenance-current-source')),
+      matching: find.text('较长的源码更新记录 ' * 12),
+    );
+    expect(tester.widget<Text>(title).maxLines, 2);
+    await tester.tap(arrow.hitTestable());
     await tester.pumpAndSettle();
     final hash = find.descendant(
       of: find.byKey(const ValueKey('maintenance-current-source')),
@@ -354,6 +361,10 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(tester.widget<SelectableText>(hash).data, 'b' * 40);
+    expect(
+      tester.widgetList<Text>(title).any((text) => text.maxLines == null),
+      isTrue,
+    );
     expect(tester.takeException(), isNull);
   });
 }

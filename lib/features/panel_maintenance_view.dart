@@ -206,11 +206,23 @@ class _PanelMaintenanceViewState extends State<PanelMaintenanceView>
   }) => ExpansionTile(
     key: key,
     leading: Icon(current ? Icons.check_circle_outline : Icons.commit),
-    title: Text(commit.subject.isEmpty ? '无提交说明' : commit.subject),
+    title: Text(
+      commit.subject.isEmpty ? '无提交说明' : commit.subject,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    ),
     subtitle: Text('${commit.shortSha}\n${_date(commit.date)}'),
     childrenPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
     children: [
       Align(alignment: Alignment.centerLeft, child: SelectableText(commit.sha)),
+      if (commit.subject.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(commit.subject),
+          ),
+        ),
     ],
   );
 
