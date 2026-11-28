@@ -88,7 +88,7 @@ FLS `.34` 的 `source_update.py` 已用于旧 Web 的刷新与更新 worker；�
 
 ## 后续开发顺序
 
-1. 源码作业已有 `.1` 完整配对证据；接续实际启动身份 `.2` 的后端 CI，APP `.91` 的411项/APK已成功。继续回填后端准确终态；已实现接口不重做，不把尚未通过的工作流记为成功。
+1. 源码作业已有 `.1` 完整配对证据；实际启动身份 `.2`/`.91` 的后端15 jobs/三打包及APP411项/APK也已完整成功；已实现接口不重做，不把尚未通过的工作流记为成功。
 2. 继续复用共用安全源码服务与独立监管，不引入强制重置和目录清理。真实源码操作只在临时 Git 仓库验证，不执行当前工作仓库或稳定实例更新。
 3. 明确面板重启/停止的持久受理/派发回执和确认。服务断连只表示结果未知；重启须由后续真实实例身份核对，worker ID 变化不足以证明重启；停止不能凭无法连接宣称成功。测试使用无害替代命令。
 4. 虚拟时间校准按配置版本写入，保存与调度器应用分开记录，提供显式恢复。网络取时仅显式动作，错误不覆盖已保存结论，不修改操作系统时钟。
@@ -140,7 +140,7 @@ APP 复用维护页和 manager，提供明确联网刷新、源码目标确认�
 
 失败位于测试辅助 `process_exited`：真实 owner 强制退出后，读取 `/proc/2260/stat` 时进程恰好消失，抛 `ProcessLookupError`/ESRCH；辅助只捕获 `FileNotFoundError`，生产 `process_tree` 已处理两者。日志 job `141047063562` 为 43 项成功、1 失败、28 子用例。确定性新回归先只在 ESRCH 分支失败，修正后日志/依赖进程六文件 50 项、33 子用例通过；权限异常仍不能当作退出，活进程仍返回 false，不放宽超时、不改生产监管。
 
-最新精确候选为测试修正 FLS `7d9a2ddb75e146cc6e1dd85b9ee23fd8d9842775`（仍 `.2`/194）及 APP `79279900ec13126017bda8cce06d323c473e3add`（仍 `.91+105`，只统一四处固定 SHA）。Android [46168172325](https://github.com/liyw0205/fls-for-android/actions/runs/46168172325) 已完整成功，411 项测试、155 文件格式检查、静态分析、arm64 APK 和 artifact 上传通过。Native [46168117697](https://github.com/liyw0205/fls/actions/runs/46168117697) 最近核对为 14/15 jobs 成功，仅 Windows dependency process tree and lease 仍在运行，尚未得到完整通过结论；Linux 长回归实测 1222 项/1193 子用例通过、1 跳过、2 警告。Module `46168117656`、EXE `46168117729`、Desktop `46168117606` 已核对完整 SHA 并成功。产品版本未因仅测试/固定 SHA 变化再次递增；后续文档提交不改变此 APK 的代码 SHA。继续收取后端准确终态，不能把 APP 成功写成双方全绿。
+最新精确候选为测试修正 FLS `7d9a2ddb75e146cc6e1dd85b9ee23fd8d9842775`（仍 `.2`/194）及 APP `79279900ec13126017bda8cce06d323c473e3add`（仍 `.91+105`，只统一四处固定 SHA）。Android [46168172325](https://github.com/liyw0205/fls-for-android/actions/runs/46168172325) 已完整成功，411 项测试、155 文件格式检查、静态分析、arm64 APK 和 artifact 上传通过。Native [46168117697](https://github.com/liyw0205/fls/actions/runs/46168117697) 已完整成功，全部15 jobs通过；Linux 长回归实测 1222 项/1193 子用例通过、1 跳过、2 警告。Module `46168117656`、EXE `46168117729`、Desktop `46168117606` 已核对完整 SHA 并成功。产品版本未因仅测试/固定 SHA 变化再次递增；后续文档提交不改变此 APK 的代码 SHA。本次仅证明该开发配对通过，不代表 M4-M7 或用户手动验收完成。
 
 本次 [artifact `15273100765`](https://github.com/liyw0205/fls-for-android/actions/runs/46168172325/artifacts/15273100765) 到期于 2026-12-12 17:07:01 UTC，已下载核验、未安装：APK 11,599,917 字节，SHA-256 `a106ec3766e1f30e597d7dd219c6b75d07e83347d5b5081acc2754b1de2de9cd`；包名 `top.fls.fls_for_android`，`0.1.91`/105，minSDK 24、targetSDK 35，apksigner v2 验证通过。开发证书 SHA-256 为 `e96c89604b6e72e24a46e03d4b010ab173b558101e6f1c0f33ee53c41deb28a1`，文件 `.ai-memory/20261129/apk-7927990/app-release.apk`。
 
