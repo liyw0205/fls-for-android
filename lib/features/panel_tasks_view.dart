@@ -24,6 +24,7 @@ import '../services/panel_global_env_manager.dart';
 import '../services/panel_config_manager.dart';
 import '../services/panel_proxy_manager.dart';
 import '../services/panel_notify_manager.dart';
+import '../services/panel_maintenance_manager.dart';
 import '../services/panel_script_files_manager.dart';
 import '../services/panel_script_import_manager.dart';
 import '../services/panel_script_pull_manager.dart';
@@ -38,6 +39,7 @@ import 'panel_global_env_view.dart';
 import 'panel_config_view.dart';
 import 'panel_proxy_view.dart';
 import 'panel_notify_view.dart';
+import 'panel_maintenance_view.dart';
 import 'panel_script_files_view.dart';
 import 'panel_task_detail_view.dart';
 import 'panel_task_editor_view.dart';
@@ -1154,6 +1156,32 @@ class _PanelTasksViewState extends State<PanelTasksView> {
     if (mounted && identical(_api, api) && _manager != null) await _refresh();
   }
 
+  Future<void> _openMaintenance() async {
+    final api = _api;
+    if (api == null) return;
+    final panelRoute = ModalRoute.of(context);
+    final navigator = Navigator.of(context);
+    await navigator.push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => PanelMaintenanceView(
+          manager: PanelMaintenanceManager(api),
+          onUnauthorized: (error) async {
+            if (await _expireSession(
+                  error,
+                  candidate: api,
+                  expectedActive: api,
+                ) &&
+                mounted &&
+                navigator.mounted &&
+                panelRoute != null) {
+              navigator.popUntil((route) => route == panelRoute);
+            }
+          },
+        ),
+      ),
+    );
+  }
+
   Future<void> _openPanelFiles() async {
     final api = _api;
     if (api == null) return;
@@ -1227,6 +1255,7 @@ class _PanelTasksViewState extends State<PanelTasksView> {
               if (value == 'proxies') await _openProxies();
               if (value == 'notifications') await _openNotifications();
               if (value == 'backup') await _openBackup();
+              if (value == 'maintenance') await _openMaintenance();
               if (value == 'logout') {
                 final api = _api;
                 if (api != null) {
@@ -1271,6 +1300,8 @@ class _PanelTasksViewState extends State<PanelTasksView> {
                 ),
               if (_hasCredential && _api != null)
                 const PopupMenuItem(value: 'backup', child: Text('备份恢复')),
+              if (_hasCredential && _api != null)
+                const PopupMenuItem(value: 'maintenance', child: Text('服务端维护')),
               if (_hasCredential && _api != null)
                 const PopupMenuItem(
                   value: 'runtime-deps',

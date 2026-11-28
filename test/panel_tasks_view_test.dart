@@ -38,6 +38,55 @@ void main() {
     },
   ];
 
+  for (final status in [404, 401]) {
+    testWidgets(
+      'native service menu handles backend $status with the active session',
+      (tester) async {
+        final credentials = _MemoryCredentials()..value = session;
+        final reads = <String>[];
+        final client = panelMockClient((request) async {
+          final dashboard = _dashboardResponse(request);
+          if (dashboard != null) return dashboard;
+          if (request.url.path == '/api/about/native/info') {
+            reads.add(request.method);
+            expect(request.headers['cookie'], session.cookie);
+            return utf8Response(
+              jsonEncode({'ok': false, 'msg': 'unavailable'}),
+              status,
+            );
+          }
+          final taskPage = _taskPageResponse(request, tasks);
+          if (taskPage != null) return taskPage;
+          return utf8Response(jsonEncode(tasks), 200);
+        });
+        await tester.pumpWidget(
+          MaterialApp(
+            home: PanelTasksView(
+              server: server,
+              credentialStore: credentials,
+              client: client,
+            ),
+          ),
+        );
+        await pumpUntilFound(tester, find.text('2026-11-25 12:00:00'));
+        await tester.tap(find.byTooltip('面板选项'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('服务端维护'));
+        await tester.tap(find.text('服务端维护'));
+        if (status == 404) {
+          await pumpUntilFound(tester, find.text('当前面板尚不支持服务端维护，请升级 FLS 后重试'));
+          expect(credentials.value, session);
+        } else {
+          await pumpUntilFound(tester, find.text('面板会话已过期，请重新连接'));
+          expect(find.text('服务端维护'), findsNothing);
+          expect(credentials.value, isNull);
+        }
+        expect(reads, ['GET']);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets('loads a saved session and filters real task summaries', (
     tester,
   ) async {
