@@ -108,35 +108,35 @@ void main() {
               child: MaterialApp(
                 debugShowCheckedModeBanner: false,
                 theme: buildFlsTheme(brightness),
-                home: MediaQuery(
-                  data: MediaQueryData(
-                    size: size,
-                    textScaler: const TextScaler.linear(2),
-                  ),
-                  child: PanelWorkspace(
-                    panelName: 'FLS',
-                    panelUrl: 'https://fls.example',
-                    connected: true,
-                    destination: PanelDestination.overview,
-                    onDestinationSelected: (_) {},
-                    actions: const [],
-                    body: PanelDashboardView(
-                      snapshot: _snapshot,
-                      tasks: [
-                        PanelTaskSummary.fromJson({
-                          'id': 'daily',
-                          'name': 'Daily',
-                          'run_count': 37,
-                          'enabled': true,
-                        }),
-                      ],
-                      loading: false,
-                      error: null,
-                      onRefresh: () async {},
-                      onOpenTasks: () => tasks++,
-                      onOpenRecords: () => records++,
-                      onOpenTask: (id, name) => opened.add(id),
-                    ),
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(textScaler: const TextScaler.linear(2)),
+                  child: child!,
+                ),
+                home: PanelWorkspace(
+                  panelName: 'FLS',
+                  panelUrl: 'https://fls.example',
+                  connected: true,
+                  destination: PanelDestination.overview,
+                  onDestinationSelected: (_) {},
+                  actions: const [],
+                  body: PanelDashboardView(
+                    snapshot: _snapshot,
+                    tasks: [
+                      PanelTaskSummary.fromJson({
+                        'id': 'daily',
+                        'name': 'Daily',
+                        'run_count': 37,
+                        'enabled': true,
+                      }),
+                    ],
+                    loading: false,
+                    error: null,
+                    onRefresh: () async {},
+                    onOpenTasks: () => tasks++,
+                    onOpenRecords: () => records++,
+                    onOpenTask: (id, name) => opened.add(id),
                   ),
                 ),
               ),
@@ -176,12 +176,20 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(find.text('异常详情'), findsOneWidget);
+          expect(
+            MediaQuery.textScalerOf(
+              tester.element(find.text('异常详情')),
+            ).scale(16),
+            32,
+          );
           await _capture(tester, key, '$prefix-detail');
           await tester.scrollUntilVisible(
             find.widgetWithText(FilledButton, '查看任务'),
             120,
             scrollable: find.byType(Scrollable).last,
           );
+          await tester.pumpAndSettle();
+          await _capture(tester, key, '$prefix-detail-actions');
           await tester.tap(find.widgetWithText(FilledButton, '查看任务'));
           await tester.pumpAndSettle();
           expect(opened, ['daily']);
@@ -227,7 +235,7 @@ void main() {
     expect(find.text('暂无异常记录'), findsNothing);
     await show({
       'dashboard_version': 1,
-      'resources': {},
+      'resources': <String, dynamic>{},
       'abnormal_history': [],
     });
     await tester.scrollUntilVisible(find.text('暂无异常记录'), 150);

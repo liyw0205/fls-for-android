@@ -93,8 +93,10 @@ void main() {
         await pumpUntil(tester, () => held);
         await tester.tap(find.byTooltip('面板选项'));
         await pumpUntilFound(tester, find.text('更换 Token'));
+        await _waitForRouteTransition(tester, find.text('更换 Token'));
         await tester.tap(find.text('更换 Token'));
         await pumpUntilFound(tester, find.text('管理员 Token'));
+        await _waitForRouteTransition(tester, find.text('管理员 Token'));
         await tester.enterText(find.byType(TextField), 'replacement-token');
         await tester.pump();
         await tester.tap(find.widgetWithText(FilledButton, '连接'));
@@ -886,6 +888,15 @@ http.Response? _taskPageResponse(
     200,
   );
 }
+
+Future<void> _waitForRouteTransition(WidgetTester tester, Finder finder) =>
+    pumpUntil(tester, () {
+      final element = finder.evaluate().singleOrNull;
+      if (element == null) return false;
+      final route = ModalRoute.of(element);
+      return route?.isCurrent == true &&
+          route?.animation?.status == AnimationStatus.completed;
+    });
 
 http.Response? _dashboardResponse(http.Request request) {
   switch (request.url.path) {
