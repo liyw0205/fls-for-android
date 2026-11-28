@@ -6,7 +6,7 @@ import 'package:fls_for_android/services/panel_api_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
-const _revision = '04139ae4e101e4d057ac195141e4f44634e65471';
+const _revision = '371837f3dd0c0d192a8776c96d8ba1470d8ba558';
 
 class _DropSetupResponse extends http.BaseClient {
   final _inner = http.Client();
