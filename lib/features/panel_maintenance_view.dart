@@ -165,7 +165,12 @@ class _PanelMaintenanceViewState extends State<PanelMaintenanceView>
           const Divider(),
           _heading(context, '当前源码'),
           if (info.current case final commit?)
-            _commit(context, commit, current: true)
+            _commit(
+              context,
+              commit,
+              key: const ValueKey('maintenance-current-source'),
+              current: true,
+            )
           else
             ListTile(
               leading: const Icon(Icons.info_outline),
@@ -180,6 +185,7 @@ class _PanelMaintenanceViewState extends State<PanelMaintenanceView>
               _commit(
                 context,
                 commit,
+                key: ValueKey('maintenance-history-${commit.sha}'),
                 current: commit.sha == info.current?.sha,
               ),
         ],
@@ -195,8 +201,10 @@ class _PanelMaintenanceViewState extends State<PanelMaintenanceView>
   Widget _commit(
     BuildContext context,
     PanelSourceCommit commit, {
+    required Key key,
     required bool current,
   }) => ExpansionTile(
+    key: key,
     leading: Icon(current ? Icons.check_circle_outline : Icons.commit),
     title: Text(commit.subject.isEmpty ? '无提交说明' : commit.subject),
     subtitle: Text('${commit.shortSha}\n${_date(commit.date)}'),

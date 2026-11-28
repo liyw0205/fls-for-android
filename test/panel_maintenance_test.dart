@@ -101,7 +101,8 @@ void main() {
         (data) => data['capabilities']['source_update'] = 'yes',
       ];
       for (final mutate in cases) {
-        final data = maintenanceInfo();
+        final data =
+            jsonDecode(jsonEncode(maintenanceInfo())) as Map<String, dynamic>;
         mutate(data);
         expect(
           () => PanelMaintenanceInfo.fromJson(data),
@@ -332,13 +333,8 @@ void main() {
       ),
     );
     await pumpUntilFound(tester, find.text('20261128.33 (188)'));
-    await tester.scrollUntilVisible(
-      find.text('当前源码'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
     final arrow = find.descendant(
-      of: find.byType(ExpansionTile).first,
+      of: find.byKey(const ValueKey('maintenance-current-source')),
       matching: find.byIcon(Icons.expand_more),
     );
     await tester.scrollUntilVisible(
@@ -348,15 +344,16 @@ void main() {
     );
     await tester.tap(arrow);
     await tester.pumpAndSettle();
+    final hash = find.descendant(
+      of: find.byKey(const ValueKey('maintenance-current-source')),
+      matching: find.byType(SelectableText),
+    );
     await tester.scrollUntilVisible(
-      find.byType(SelectableText).first,
+      hash,
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(
-      tester.widget<SelectableText>(find.byType(SelectableText).first).data,
-      'b' * 40,
-    );
+    expect(tester.widget<SelectableText>(hash).data, 'b' * 40);
     expect(tester.takeException(), isNull);
   });
 }
