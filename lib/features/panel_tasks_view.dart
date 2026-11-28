@@ -49,6 +49,7 @@ import 'panel_task_editor_view.dart';
 import 'panel_setup_view.dart';
 import 'panel_workspace.dart';
 import 'panel_management_view.dart';
+import 'panel_dashboard_view.dart';
 import 'remote_web_view.dart';
 
 enum _TaskFilter { all, running, enabled, disabled }
@@ -167,6 +168,7 @@ class _PanelTasksViewState extends State<PanelTasksView>
   bool _dashboardLoading = false;
   bool _hasCredential = false;
   bool _foreground = true;
+  int _overviewReadEpoch = 0;
 
   @override
   void initState() {
@@ -179,8 +181,20 @@ class _PanelTasksViewState extends State<PanelTasksView>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    final wasForeground = _foreground;
     _foreground = state == AppLifecycleState.resumed;
     _api?.setMutationDispatchEnabled(_foreground);
+    if (wasForeground && !_foreground) {
+      _overviewReadEpoch++;
+      setState(() {
+        _dashboard = null;
+        _tasks = const [];
+        _dashboardLoading = false;
+        if (_manager != null) _loading = false;
+      });
+    } else if (!wasForeground && _foreground && _manager != null) {
+      unawaited(_refreshOverview());
+    }
   }
 
   @override
@@ -557,22 +571,28 @@ class _PanelTasksViewState extends State<PanelTasksView>
 
   Future<void> _refresh() async {
     final manager = _manager;
-    if (manager == null || _loading) return;
+    final api = _api;
+    final epoch = _overviewReadEpoch;
+    if (manager == null || api == null || _loading || !_foreground) return;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final tasks = await manager.fetchTasks();
-      if (!mounted) return;
+      if (!_currentOverviewRead(api, epoch) || !identical(_manager, manager)) {
+        return;
+      }
       setState(() {
         _tasks = tasks;
         _loading = false;
       });
     } catch (error) {
-      if (!mounted) return;
-      if (await _expireSession(error)) return;
-      if (!mounted) return;
+      if (!_currentOverviewRead(api, epoch) || !identical(_manager, manager)) {
+        return;
+      }
+      if (await _expireSession(error, expectedActive: api)) return;
+      if (!_currentOverviewRead(api, epoch)) return;
       setState(() {
         _error = error.toString();
         _loading = false;
@@ -582,19 +602,29 @@ class _PanelTasksViewState extends State<PanelTasksView>
 
   Future<void> _refreshDashboard() async {
     final manager = _dashboardManager;
-    if (manager == null || _dashboardLoading) return;
+    final api = _api;
+    final epoch = _overviewReadEpoch;
+    if (manager == null || api == null || _dashboardLoading || !_foreground) {
+      return;
+    }
     setState(() => _dashboardLoading = true);
     try {
       final dashboard = await manager.fetch();
-      if (!mounted) return;
+      if (!_currentOverviewRead(api, epoch) ||
+          !identical(_dashboardManager, manager)) {
+        return;
+      }
       setState(() {
         _dashboard = dashboard;
         _dashboardLoading = false;
       });
     } catch (error) {
-      if (!mounted) return;
-      if (await _expireSession(error)) return;
-      if (!mounted) return;
+      if (!_currentOverviewRead(api, epoch) ||
+          !identical(_dashboardManager, manager)) {
+        return;
+      }
+      if (await _expireSession(error, expectedActive: api)) return;
+      if (!_currentOverviewRead(api, epoch)) return;
       setState(() {
         _dashboardLoading = false;
         _error = error.toString();
@@ -602,10 +632,23 @@ class _PanelTasksViewState extends State<PanelTasksView>
     }
   }
 
+  bool _currentOverviewRead(PanelApiClient api, int epoch) =>
+      mounted &&
+      _foreground &&
+      epoch == _overviewReadEpoch &&
+      identical(_api, api);
+
+  Future<void> _refreshOverview() async {
+    final api = _api;
+    final epoch = _overviewReadEpoch;
+    if (api == null || !_foreground) return;
+    await _refresh();
+    if (_currentOverviewRead(api, epoch)) await _refreshDashboard();
+  }
+
   Future<void> _refreshSelectedTab() async {
     if (_destination == PanelDestination.overview) {
-      await _refresh();
-      await _refreshDashboard();
+      await _refreshOverview();
     } else if (_destination == PanelDestination.tasks) {
       if (_taskSection == 1) {
         await _collectionsKey.currentState?.refresh();
@@ -932,24 +975,36 @@ class _PanelTasksViewState extends State<PanelTasksView>
     }
   }
 
-  Future<void> _openTaskDetails(PanelTaskSummary task) async {
+  Future<void> _openTaskDetails(PanelTaskSummary task) =>
+      _openTaskById(task.id, task.name);
+
+  Future<void> _openTaskById(String id, String name) async {
     final manager = _manager;
-    if (manager == null) return;
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => PanelTaskDetailView(
-          manager: manager,
-          taskId: task.id,
-          taskName: task.name,
-          onUnauthorized: (error) async {
-            if (await _expireSession(error) && mounted) {
-              Navigator.of(context).pop();
-            }
-          },
-        ),
+    final api = _api;
+    if (manager == null || api == null || !_foreground) return;
+    final navigator = Navigator.of(context);
+    late final MaterialPageRoute<void> route;
+    route = MaterialPageRoute<void>(
+      builder: (_) => PanelTaskDetailView(
+        manager: manager,
+        taskId: id,
+        taskName: name,
+        onUnauthorized: (error) async {
+          if (await _expireSession(error, expectedActive: api) &&
+              mounted &&
+              route.isActive) {
+            navigator.removeRoute(route);
+          }
+        },
       ),
     );
-    if (mounted) await _loadTaskPage(page: _taskPage?.page ?? 1);
+    await navigator.push<void>(route);
+    if (!mounted || !identical(_api, api)) return;
+    if (_destination == PanelDestination.tasks) {
+      await _loadTaskPage(page: _taskPage?.page ?? 1);
+    } else {
+      await _refreshOverview();
+    }
   }
 
   Future<void> _performTaskMenu(PanelTaskSummary task, String action) async {
@@ -1274,6 +1329,9 @@ class _PanelTasksViewState extends State<PanelTasksView>
   }
 
   void _resetWorkspace() {
+    _overviewReadEpoch++;
+    _dashboard = null;
+    _dashboardLoading = false;
     _retainedPages.clear();
     _collectionsKey = GlobalKey<PanelCollectionsViewState>();
     _onlineScriptsKey = GlobalKey<PanelOnlineScriptsViewState>();
@@ -1783,192 +1841,18 @@ class _PanelTasksViewState extends State<PanelTasksView>
   }
 
   Widget _buildDashboardBody(BuildContext context) {
-    final dashboard = _dashboard;
-    final running = _tasks.where((task) => task.running).length;
-    final enabled = _tasks.where((task) => task.enabled).length;
-    final runCount = _tasks.fold<int>(0, (sum, task) => sum + task.runCount);
-
-    return Column(
-      children: [
-        if (_error != null)
-          MaterialBanner(
-            content: Text(_error!),
-            actions: [
-              TextButton(
-                onPressed: _refreshSelectedTab,
-                child: const Text('重试'),
-              ),
-            ],
-          ),
-        if (_dashboardLoading) const LinearProgressIndicator(minHeight: 2),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: _refreshSelectedTab,
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-              children: [
-                if (dashboard != null) ...[
-                  Text(
-                    dashboard.currentTime,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    dashboard.timezone,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ] else if (!_dashboardLoading)
-                  Text(
-                    '尚无面板运行信息',
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                const SizedBox(height: 16),
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final width = (constraints.maxWidth - 8) / 2;
-                    return Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        _dashboardMetric(
-                          context,
-                          width,
-                          '任务总数',
-                          '${_tasks.length}',
-                          Icons.checklist,
-                        ),
-                        _dashboardMetric(
-                          context,
-                          width,
-                          '运行中',
-                          '$running',
-                          Icons.play_circle_outline,
-                        ),
-                        _dashboardMetric(
-                          context,
-                          width,
-                          '已启用',
-                          '$enabled',
-                          Icons.toggle_on_outlined,
-                        ),
-                        _dashboardMetric(
-                          context,
-                          width,
-                          '累计运行',
-                          '$runCount',
-                          Icons.history,
-                        ),
-                      ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 20),
-                Text('调度器', style: Theme.of(context).textTheme.titleSmall),
-                const SizedBox(height: 4),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    dashboard?.schedulerStatus == 'succeeded'
-                        ? Icons.check_circle_outline
-                        : Icons.schedule,
-                    color: dashboard?.schedulerStatus == 'failed'
-                        ? Theme.of(context).colorScheme.error
-                        : Theme.of(context).colorScheme.primary,
-                  ),
-                  title: Text(dashboard?.schedulerStatusLabel ?? '读取中'),
-                  subtitle: Text(
-                    dashboard == null
-                        ? '等待服务端状态'
-                        : '${dashboard.scheduledCount} 个任务已加入调度',
-                  ),
-                ),
-                if (dashboard?.schedulerError case final error?
-                    when error.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(
-                      error,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ),
-                if (dashboard != null) ...[
-                  const Divider(height: 20),
-                  Text('面板运行', style: Theme.of(context).textTheme.titleSmall),
-                  const SizedBox(height: 6),
-                  Text('已运行 ${dashboard.panelUptime}'),
-                  const SizedBox(height: 4),
-                  Text(
-                    '系统 CPU ${dashboard.systemCpuPercent}  ·  面板 CPU ${dashboard.panelCpuCurrent}（峰值 ${dashboard.panelCpuPeak}）',
-                  ),
-                  const SizedBox(height: 20),
-                  Text('近期调度', style: Theme.of(context).textTheme.titleSmall),
-                  if (dashboard.jobs.isEmpty)
-                    const ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text('当前没有待运行的调度任务'),
-                    )
-                  else
-                    ...dashboard.jobs
-                        .take(8)
-                        .map(
-                          (job) => ListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            leading: const Icon(Icons.schedule_outlined),
-                            title: Text(
-                              job.id,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            subtitle: Text(
-                              [job.trigger, job.nextRunTime]
-                                  .where((value) => value.isNotEmpty)
-                                  .join('  ·  '),
-                            ),
-                          ),
-                        ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ],
+    if (!_foreground) return const SizedBox.shrink();
+    return PanelDashboardView(
+      snapshot: _dashboard,
+      tasks: _tasks,
+      loading: _dashboardLoading || _loading,
+      error: _error,
+      onRefresh: _refreshOverview,
+      onOpenTasks: () => _selectDestination(PanelDestination.tasks),
+      onOpenRecords: () => _selectDestination(PanelDestination.records),
+      onOpenTask: (id, name) => unawaited(_openTaskById(id, name)),
     );
   }
-
-  Widget _dashboardMetric(
-    BuildContext context,
-    double width,
-    String label,
-    String value,
-    IconData icon,
-  ) => SizedBox(
-    width: width,
-    child: Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, size: 20, color: Theme.of(context).colorScheme.primary),
-            const SizedBox(height: 10),
-            Text(value, style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
 
   Widget _buildTaskRow(BuildContext context, PanelTaskSummary task) {
     final busy = _busyTaskId == task.id || _busyTaskId == '*';

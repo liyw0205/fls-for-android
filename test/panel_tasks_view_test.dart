@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'panel_test_http.dart';
@@ -39,6 +40,165 @@ void main() {
       'pid': 42,
     },
   ];
+
+  for (final path in ['/api/status', '/api/dashboard/runtime']) {
+    for (final status in [200, 401]) {
+      testWidgets('late $path $status cannot change a replacement session', (
+        tester,
+      ) async {
+        final credentials = _MemoryCredentials()..value = session;
+        final delayed = Completer<http.Response>();
+        addTearDown(() {
+          if (!delayed.isCompleted) delayed.complete(utf8Response('{}', 503));
+        });
+        var hold = false;
+        var held = false;
+        final client = panelMockClient((request) async {
+          if (request.url.path == '/api/auth/session') {
+            return utf8Response(
+              '{"ok":true,"authenticated":true,"requires_verification":false,"csrf_token":"csrf-new"}',
+              200,
+              headers: {
+                'set-cookie': 'fls_native_session=new-session; HttpOnly',
+              },
+            );
+          }
+          final isOld = request.headers['cookie'] == session.cookie;
+          if (hold && !held && isOld && request.url.path == path) {
+            held = true;
+            return delayed.future;
+          }
+          if (request.url.path == '/api/dashboard/runtime' && !isOld) {
+            return utf8Response(
+              '{"ok":true,"current_time":"new-session-time"}',
+              200,
+            );
+          }
+          return _dashboardResponse(request) ??
+              _taskPageResponse(request, tasks) ??
+              utf8Response(jsonEncode(tasks), 200);
+        });
+        await tester.pumpWidget(
+          MaterialApp(
+            home: PanelTasksView(
+              server: server,
+              credentialStore: credentials,
+              client: client,
+            ),
+          ),
+        );
+        await pumpUntilFound(tester, find.text('2026-11-25 12:00:00'));
+        hold = true;
+        await tester.tap(find.byTooltip('刷新概览'));
+        await pumpUntil(tester, () => held);
+        await tester.tap(find.byTooltip('面板选项'));
+          await pumpUntilFound(tester, find.text('更换 Token'));
+        await tester.tap(find.text('更换 Token'));
+          await pumpUntilFound(tester, find.text('管理员 Token'));
+        await tester.enterText(find.byType(TextField), 'replacement-token');
+        await tester.pump();
+        await tester.tap(find.widgetWithText(FilledButton, '连接'));
+        await pumpUntilFound(tester, find.text('new-session-time'));
+        await tester.runAsync(() async {
+          delayed.complete(
+            status == 401
+                ? utf8Response('{"ok":false,"msg":"old-session-expired"}', 401)
+                : path == '/api/status'
+                ? utf8Response('[]', 200)
+                : utf8Response('{"ok":true,"current_time":"stale-time"}', 200),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        });
+        await tester.pumpAndSettle();
+        expect(find.text('new-session-time'), findsOneWidget);
+        expect(find.text('stale-time'), findsNothing);
+        expect(find.text('面板会话已过期，请重新连接'), findsNothing);
+        expect(find.text('2'), findsOneWidget);
+        expect(credentials.value?.cookie, 'fls_native_session=new-session');
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets(
+        'background invalidates $path $status and foreground reloads',
+        (tester) async {
+          final credentials = _MemoryCredentials()..value = session;
+          final delayed = Completer<http.Response>();
+          addTearDown(() {
+            if (!delayed.isCompleted) delayed.complete(utf8Response('{}', 503));
+          });
+          var hold = false;
+          var held = false;
+          var resumed = false;
+          final client = panelMockClient((request) async {
+            if (hold && !held && request.url.path == path) {
+              held = true;
+              return delayed.future;
+            }
+            if (resumed && request.url.path == '/api/dashboard/runtime') {
+              return utf8Response(
+                '{"ok":true,"current_time":"resumed-time"}',
+                200,
+              );
+            }
+            return _dashboardResponse(request) ??
+                utf8Response(jsonEncode(tasks), 200);
+          });
+          await tester.pumpWidget(
+            MaterialApp(
+              home: PanelTasksView(
+                server: server,
+                credentialStore: credentials,
+                client: client,
+              ),
+            ),
+          );
+          await pumpUntilFound(tester, find.text('2026-11-25 12:00:00'));
+          hold = true;
+          await tester.tap(find.byTooltip('刷新概览'));
+          await pumpUntil(tester, () => held);
+          for (final state in [
+            AppLifecycleState.inactive,
+            AppLifecycleState.hidden,
+            AppLifecycleState.paused,
+          ]) {
+            tester.binding.handleAppLifecycleStateChanged(state);
+            await tester.pump();
+          }
+          expect(find.text('2026-11-25 12:00:00'), findsNothing);
+          await tester.runAsync(() async {
+            delayed.complete(
+              status == 401
+                  ? utf8Response('{"ok":false}', 401)
+                  : path == '/api/status'
+                  ? utf8Response('[]', 200)
+                  : utf8Response(
+                      '{"ok":true,"current_time":"stale-time"}',
+                      200,
+                    ),
+            );
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          });
+          await tester.pump();
+          expect(credentials.value, session);
+          expect(find.text('stale-time'), findsNothing);
+          resumed = true;
+          for (final state in [
+            AppLifecycleState.hidden,
+            AppLifecycleState.inactive,
+            AppLifecycleState.resumed,
+          ]) {
+            tester.binding.handleAppLifecycleStateChanged(state);
+            await tester.pump();
+          }
+          await pumpUntilFound(tester, find.text('resumed-time'));
+          expect(find.text('2'), findsOneWidget);
+          expect(find.text('面板会话已过期，请重新连接'), findsNothing);
+          expect(credentials.value, session);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
 
   for (final status in [404, 401]) {
     testWidgets(
