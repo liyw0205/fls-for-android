@@ -95,6 +95,24 @@ void main() {
         client: panelMockClient(handler),
       );
 
+  Future<void> waitReady(WidgetTester tester) async {
+    await pumpUntilFound(tester, find.text('服务端信息'));
+    await tester.scrollUntilVisible(find.text('刷新远程源码'), 200);
+    await pumpUntil(
+      tester,
+      () =>
+          tester
+              .widget<OutlinedButton>(
+                find.ancestor(
+                  of: find.text('刷新远程源码'),
+                  matching: find.byType(OutlinedButton),
+                ),
+              )
+              .onPressed !=
+          null,
+    );
+  }
+
   test(
     'validates source results, stages, timestamps and all history bounds',
     () {
@@ -365,7 +383,7 @@ void main() {
           ),
         ),
       );
-      await pumpUntilFound(tester, find.text('本地更新记录'));
+      await waitReady(tester);
       final target = find.byKey(ValueKey('maintenance-history-${'c' * 40}'));
       await tester.scrollUntilVisible(target, 200);
       await tester.tap(target);
@@ -378,7 +396,7 @@ void main() {
       expect(posts, 0);
       await tester.tap(find.text('确认'));
       await pumpUntil(tester, () => posts == 1);
-      await tester.pumpAndSettle();
+      await waitReady(tester);
       final job = find.byKey(ValueKey('source-job-$id'));
       await tester.scrollUntilVisible(job, 250);
       await tester.tap(job);
@@ -420,7 +438,7 @@ void main() {
           ),
         ),
       );
-      await pumpUntilFound(tester, find.text('服务端信息'));
+      await waitReady(tester);
       await tester.scrollUntilVisible(find.text('刷新远程源码'), 250);
       await tester.tap(find.text('刷新远程源码'));
       await tester.pumpAndSettle();
@@ -466,19 +484,19 @@ void main() {
           ),
         ),
       );
-      await pumpUntilFound(tester, find.text('服务端信息'));
+      await waitReady(tester);
       await tester.scrollUntilVisible(find.text('刷新远程源码'), 200);
       await tester.tap(find.text('刷新远程源码'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('确认'));
       await pumpUntil(tester, () => posts == 1);
-      await tester.pumpAndSettle();
+      await waitReady(tester);
       expect(manager.recovery.operations, hasLength(1));
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       await tester.pump(const Duration(seconds: 3));
       expect(queries, 0);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      await tester.pumpAndSettle();
+      await waitReady(tester);
       await tester.pump(const Duration(seconds: 2));
       await pumpUntil(tester, () => expired == 1);
       expect(posts, 1);
@@ -528,7 +546,7 @@ void main() {
           ),
         ),
       );
-      await pumpUntilFound(tester, find.text('服务端信息'));
+      await waitReady(tester);
       await tester.scrollUntilVisible(find.text('刷新远程源码'), 200);
       await tester.tap(find.text('刷新远程源码'));
       await tester.pumpAndSettle();
