@@ -1,6 +1,6 @@
 # FLS APP 原生前端实施方案
 
-当前完整成功配对为 FLS `04139ae` / `20261129.4`（196）与 APP `2a77a48` / `0.1.92+106`。原生控制、目标确认和原ID查询已接入；Android `46176741656` 完整通过426项/APK，后端 Native `46176634862` 全部15 jobs及三打包成功。APK已下载核验、未安装，修复与历史失败见 [维护规格](PANEL-MAINTENANCE-PLAN.md)。接续 [虚拟时间规格](PANEL-TIME-PLAN.md)，再补全域功能/持久恢复、全量导航/DeepSeek主题及发布验收；不合并main。
+当前完整成功配对为 FLS `b3bcd7f` / `20261129.6`（198）与 APP `d8724de` / `0.1.93+107`。虚拟时间四模式、持久原ID/历史和独立调度应用已接入；Android `46182884527` 完整通过440项/APK，Native `46181480956` 全部15 jobs及三打包成功。APK已下载核验、未安装，修复与历史失败见 [时间规格](PANEL-TIME-PLAN.md)。继续M5全域补缺/跨进程恢复、M6全量导航/DeepSeek主题、M7固定签名及用户验收；不合并main、不正式发布。下文较早批次保留历史证据，当前结论以本段及[后续计划](DEVELOPMENT-GOALS.md)为准。
 
 > 最终目标是 Flutter 原生覆盖 FLS Web 中所有适用页面、表单、状态和操作；本文件记录原生信息架构、本机保留能力和当前/下一批对接。业务域全量清单、推进顺序与双仓合并门槛见 [GOAL-ROADMAP.md](GOAL-ROADMAP.md) 和 [FLS-FEATURE-MATRIX.md](FLS-FEATURE-MATRIX.md)。WebView 只作显式兼容入口，不计入原生覆盖。
 
