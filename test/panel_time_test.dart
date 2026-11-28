@@ -95,6 +95,14 @@ Future<http.Response> reads(http.Request request) async {
   return response(timeHistory());
 }
 
+Future<void> pumpTimeLoaded(WidgetTester tester) async {
+  await pumpUntilFound(tester, find.text('系统 UTC'));
+  await pumpUntil(
+    tester,
+    () => find.byType(LinearProgressIndicator).evaluate().isEmpty,
+  );
+}
+
 void main() {
   test(
     'time DTO rejects normalized dates, invalid states and fabricated save results',
@@ -330,13 +338,13 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await pumpTimeLoaded(tester);
       await tester.tap(find.text('应用时间设置'));
       await tester.pumpAndSettle();
       expect(posts, 0);
       expect(find.textContaining('任务的后续运行时间可能改变'), findsOneWidget);
       await tester.tap(find.text('确认应用'));
-      await tester.pumpAndSettle();
+      await pumpUntilFound(tester, find.text('配置保存：已确认'));
       expect(posts, 1);
       expect(find.text('配置保存：已确认'), findsOneWidget);
       expect(find.text('调度应用：失败'), findsOneWidget);
@@ -361,17 +369,21 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await pumpTimeLoaded(tester);
       await tester.tap(find.text('应用时间设置'));
       await tester.pumpAndSettle();
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       await tester.pumpAndSettle();
       expect(find.text('确认应用'), findsNothing);
       expect(find.text('面板时间'), findsOneWidget);
       expect(find.text('系统 UTC'), findsNothing);
       expect(posts, 0);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      await tester.pumpAndSettle();
+      await pumpTimeLoaded(tester);
       expect(find.text('系统 UTC'), findsOneWidget);
     },
   );
@@ -395,10 +407,10 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await pumpTimeLoaded(tester);
     expired = true;
     await tester.tap(find.byTooltip('重新读取面板时间'));
-    await tester.pumpAndSettle();
+    await pumpUntilFound(tester, find.textContaining('会话已过期'));
     expect(reconnects, 1);
     expect(find.text('系统 UTC'), findsNothing);
     expect(find.textContaining('时间记录（'), findsNothing);
@@ -423,7 +435,7 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await pumpTimeLoaded(tester);
       }
 
       await show(first);
@@ -450,7 +462,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await pumpTimeLoaded(tester);
       await tester.tap(find.byKey(const ValueKey('time-mode')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('自定义时间').last);
@@ -502,7 +514,7 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await pumpUntilFound(tester, find.text('当前面板未提供原生时间管理'));
     expect(reads, 1);
     expect(find.text('当前面板未提供原生时间管理'), findsOneWidget);
     expect(find.text('应用时间设置'), findsNothing);
@@ -521,7 +533,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await pumpUntilFound(tester, find.text('20261128.33 (188)'));
       await tester.scrollUntilVisible(
         find.text('面板时间'),
         200,
@@ -554,7 +566,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await pumpTimeLoaded(tester);
       await tester.scrollUntilVisible(
         find.text('应用时间设置'),
         200,
