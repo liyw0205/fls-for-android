@@ -2,7 +2,9 @@
 
 ## 基线与证据范围
 
-- APP 最新验证提交：`5d1b09d` / `0.1.85+99` 已推 `develop`，Android `46139979010` 完整成功，373 项测试及 APK/artifact 核验通过，接续真实预检查取消、空间故障、TAR/ZIP 越界拒绝及资源清理；准确产物见备份规格。取消受理丢响应后重建 manager 只 GET 原 ID，断言回执/保护文件不变、无重复 POST 和终态核对后槽位复用。产品未变化；上一主流程 `be74abe` 的 `46137668988` 完整成功、372 项测试/APK 证据保留。B4 暂存保留、依赖清理及真实旧版本配对未完成，跨进程和全量主题/导航仍待 M5/M6，用户手动验收未执行。
+- 最新配对：APP `18f19ae` / `0.1.86+100` 与 FLS `faf7292` / `20261128.32`（187）首次设置原生页面及共享 Web/native 并发保护。Android `46144260417` 完整成功，386 项测试及 APK 核验通过；Native `46143762106` 完整 15 jobs 和三打包成功。实际契约、产物和手测见 [首次设置规格](PANEL-SETUP-PLAN.md)。初始化丢响应后正常登录核对，不重放初始化；bootstrap 不成为管理员凭据。M4 其余维护、M5/M6 补缺/跨进程恢复/全量主题导航和 M7 用户手动验收仍待完成。
+
+- M3 有限 B4 自动化退出项已由 APP `1c771cf` / FLS `24a85ee` 的 `46141620619` 完成，376 项测试及 APK 成功；五组真实 HTTP 覆盖主流程、取消故障、暂存保留、实际监管依赖失败/显式清理和真实旧 FLS `ec318d8`。准确证据见备份规格，当前 `.86` 继续回归这些场景，不重复开发 B4。物理断电未验证，内存恢复不等于跨 APP 进程恢复。
 
 - 历史 B2 配对基线：FLS `ec318d8` / `20261126.12` 已推 `develop`，三个打包 workflow 全绿；APP 修正提交 `394993b` / `0.1.56+70` 的 Android CI `45832261224` 通过 214 项测试及 arm64 APK/artifact `15122689366`。M2a/M2b、M3 B1/B2 自动化候选已通过；M3 B3-B4、M4-M7 与真实面板手动验收仍待推进。最新候选见下段。
 
@@ -27,7 +29,7 @@
 
 | FLS 业务域/页面 | APP 当前覆盖 | FLS 可复用接口证据 | 原生迁移与后端工作 |
 | --- | --- | --- | --- |
-| 登录、Token 登录、验证、首次设置、退出 | 原生登录/session/二次验证/退出；首次设置仍为 WebView | FLS `develop` 增加 `/api/auth/session`、`/api/auth/verify`、`/api/auth/resend-code`、`/api/auth/logout`；业务 API 复用 Flask session cookie；写请求使用 `X-CSRF-Token` | APP 只在登录请求体短暂发送管理员 Token，完成二次验证后才把 session cookie/CSRF token 写入 Android 安全存储；401 清除过期会话。认证契约与回归测试已通过；首次 Token 设置 API 暂未迁移 |
+| 登录、Token 登录、验证、首次设置、退出 | 原生登录/session/二次验证/退出及 `PanelSetupView`；明确初始化状态、确认 Token、HTTP 信任及失联登录核对 | 既有原生认证接口；新增 `GET/POST /api/auth/setup`，签名 Flask bootstrap/CSRF 与管理员会话分离，Web/native 共用跨 worker 检查保存 | `faf7292` / `18f19ae` 完整 CI/APK 通过，见首次设置规格；不自动重放初始化，既有二次验证不绕过，凭据仅在认证完成后安全存储。用户手测待执行 |
 | Dashboard、面板运行状态、调度器 | APP 原生概览读取运行时、调度器、最近计划任务与任务计数；本机和远程共用 | `/api/dashboard/runtime`、`/api/status`、`/api/scheduler/jobs`、`/api/scheduler/status`、`POST /api/scheduler/reload` | 首屏 API 已接入；CPU/调度数据来自服务端。历史异常列表、RAM/磁盘、面板维护操作及刷新策略仍需扩充 |
 | 任务列表、创建/编辑、详情、启停、手动运行 | 远程与本机共用原生服务端分页任务页：搜索、运行/启用/停用筛选、Web 同款排序；单项运行/停止/启停/复制/删除/置顶；跨页选择与批量运行/停止/启停/删除 | 新增 `GET /api/tasks?q=&status=&sort=&order=&page=&limit=`，返回白名单 DTO、运行态、页数且禁用缓存；显式 `POST /api/task/action/pin/<id>` 使用 `pinned: bool` 和 `request_id`，旧 Web form toggle 保持兼容；批量写复用 `/api/task/bulk-action` 逐项恢复。既有 `/api/status` 继续为概览摘要，`GET /api/task/<id>` 提供详情/最近 10 条历史，创建/编辑 API 与之前一致 | FLS `e4a46e6` 任务列表/置顶/合集归属定向测试 42 项通过；APP `0.1.35+40` 已实现任务管理和 manager/widget 契约，Android CI `45519285447` 通过。操作确认、未知结果同 request_id 恢复、逐项结果、调度器重载及服务端刷新已接入；真实测试面板待用户验收 |
 | 任务配置文件内容 | 任务详情进入原生内容编辑，缺文件创建、重读、冲突草稿对照/合并、保存失联原 ID 查询和显式核对后另行保存；后台隐藏内容、切面板/401 隔离 | `GET/POST /api/tasks/<id>/config-file` 与只读 `GET /requests/<request_id>`；任务/path/revision 绑定、1 MiB 实际有界 UTF-8、外置签名无明文回执、Web/原生交互式发布跨 worker 协调，保留旧 Web | FLS `5ce38a1` / APP `77902df`；新增后端 10 项及 APP manager/Widget，平台 CI/APK 以 [任务配置规格](PANEL-TASK-CONFIG-PLAN.md) 为准。原 ID 当前保留于 manager 会话，跨 APP 进程恢复归 M5，真实面板待用户验收 |
@@ -42,7 +44,7 @@
 | 应用配置 | 原生分组设置页：主题/端口/脚本源、日志/任务类型、Token 与安全验证；冲突核对/合并、原提交查询和独立应用恢复 | `GET/POST /api/config/settings`、`POST /api/config/totp/enrollment`、`GET /api/config/requests/<request_id>`、JSON `POST /api/config/apply`；旧 Web 表单兼容 | FLS `418640f` / `20261126.6`、APP `1af4357` / `0.1.48+61`，81 项后端回归、三个打包工作流和 APP CI `45730187486` 全绿，166 项 Flutter 测试及 arm64 artifact `15075239851`。原生 session/CSRF、revision、独立 request ID、凭据只写、TOTP 确认和回执恢复已接入。配置请求 ID 在当前面板上下文内存保留，可在重新登录后查询；APP 进程退出后的统一恢复入口仍待补齐。手动验收待用户；详见 [PANEL-CONFIG-PLAN.md](PANEL-CONFIG-PLAN.md) |
 | 代理配置、测速/质量、诊断 | APP `6ad8279` / `0.1.50+63`：搜索/筛选/分页、新增/局部编辑/明确启停/删除、冲突合并及原提交恢复；已保存/草稿检测、最多 12 项批量检测、分项进度、历史/详情/重试均有原生入口 | FLS `1344fa5`：`GET/POST /api/proxy/settings`、详情与原配置请求查询；`POST /api/proxy/checks`、`GET /api/proxy/checks[/<id>]`、`POST /api/proxy/checks/<id>/retry`。先持久化再启动、最多 3 并发/12 活动或等待，草稿凭据只留内存；GET 不探测、不重试、不写回 | 后端 116 项回归与 Module/Desktop/EXE `45739901517`、`45739901385`、`45739901439` 全绿；APP CI `45741020922` 187 项测试、分析和 arm64 artifact `15081412300` 全绿。详见 [PANEL-PROXY-PLAN.md](PANEL-PROXY-PLAN.md)。原请求 ID 仅在当前面板内存保留，跨进程恢复仍缺；真实面板手动验收待用户 |
 | 通知渠道、测试发送、投递历史 | APP `137e813` / `0.1.53+66` 原生配置/schema/默认选择、冲突恢复、测试发送确认、历史筛选/详情/显式正文、重选渠道后的新 attempt；失联/401 保留原 ID 只查询，后台隐藏正文 | FLS `1350cdf` 保留 settings/requests；新增 `GET /api/notify/deliveries[/<id>]`、`GET /api/notify/delivery-requests/<request_id>`、`POST /api/notify/deliveries/test` 与 `/<id>/retry`。最多 3 并发/无队列、先落签名回执再发送；GET 不发送/claim/写回，旧 Web 行为保留 | 后端 117 项相关回归和三项打包成功；APP CI `45800247716` 208 项测试及 arm64 artifact `15107625629` 成功。上游受理与最终送达分开，网络未知不自动重发、截断重试需确认；跨进程恢复与手动验收待完成。实际资源/恢复边界见 [通知规格](PANEL-NOTIFY-PLAN.md) |
-| 备份、导入、恢复、删除 | B1/B2、当前会话恢复及 `.85` 上传派发已实现，真实 HTTP 主流程及 `5d1b09d` 预检查取消/空间故障/越界包验证通过；现场维护分目录/依赖资源 | `.31` 完整后端 CI/三打包成功，作为 HTTP 配对固定源码；GET 只读，资源清理不改变未知安装结论 | 最新 CI/APK 见备份规格；补暂存保留、依赖清理、真实旧版本三组。M4-M7 和用户验收未完成，物理断电未验证 |
+| 备份、导入、恢复、删除 | B1-B4 有限自动化候选通过，五组实际 manager/HTTP 覆盖主流程、故障取消、保留、依赖清理和真实旧版；现场维护分目录/依赖资源 | `.31` 固定配对通过，当前 `.32` 与 APP `.86` 继续回归；GET 只读，资源清理不改变未知安装结论 | `1c771cf`/376 项及 `18f19ae`/386 项 CI/APK 见备份和首次设置规格；进入 M4，不重复 B4。跨进程恢复、用户验收及物理断电未完成 |
 | FLS 版本信息、更新、面板控制、时间同步、后台操作日志 | WebView；本机容器镜像和 FLS Release 更新管理已有原生页面 | `/api/about/update-info`、`/api/about/job-log/<id>`；更新执行、重启/停止、时间同步主要由 `/about/*` 表单/页面路由驱动 | 统一 Release/更新作业状态 API，确认进度、取消、重启后的恢复；区别更新 FLS 源代码、运行时镜像和 APP APK |
 
 脚本调试的 `c5bcb2e`、`722c61b` / APP `d6a54e3` 证据保留于备份规格，本表调试行较早的 CI 仍是历史证据。普通任务首次历史/日志、延迟/定时、独立监管/watch/retry 到日志关闭已在 `f84388a` 接入，Windows 修正与平台终态见任务执行规格；不能继续列为未实现，也不能据此认为自动清理和全日志写删协调已完成。
