@@ -27,7 +27,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: liyw0205/fls
-          ref: 540100a57bf7e9607d748b9b6792caa55a78cd99
+          ref: ca098f321a24aa1d983daaa4e61299da390cb1bc
           path: .fls-pair
           persist-credentials: false
       - name: Check out exact older FLS for compatibility
