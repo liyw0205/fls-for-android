@@ -374,7 +374,7 @@ Finder _hint(String hint) => find.byWidgetPredicate(
 );
 
 Future<void> _packagesReady(WidgetTester tester) async {
-  await pumpUntilFound(tester, find.byType(SliverList));
+  await pumpUntilFound(tester, find.byType(SliverList, skipOffstage: false));
   await revealScriptControl(tester, find.text(_package));
 }
 
