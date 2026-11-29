@@ -687,11 +687,6 @@ Future<void> _tapDialogField(WidgetTester tester, String label) async {
     of: field,
     matching: find.byType(EditableText),
   );
-  expect(
-    editable.hitTestable(),
-    findsOneWidget,
-    reason: '$label must be tappable',
-  );
   final scroller = find
       .ancestor(of: field, matching: find.byType(SingleChildScrollView))
       .first;
@@ -709,12 +704,21 @@ Future<void> _tapDialogField(WidgetTester tester, String label) async {
           keyboardTop,
         ),
       );
+  final visibleEditable = visible.intersect(tester.getRect(editable));
   expect(
-    visible.intersect(tester.getRect(editable)).height,
+    visibleEditable.height,
     greaterThanOrEqualTo(32),
     reason: '$label must show at least one line above the keyboard',
   );
-  await tester.tap(editable);
+  expect(visibleEditable.width, greaterThanOrEqualTo(32));
+  // A multiline field can be taller than the viewport; tap its visible part.
+  final tapPoint = visibleEditable.center;
+  expect(
+    tester.hitTestOnBinding(tapPoint).path.map((entry) => entry.target),
+    contains(tester.renderObject(editable)),
+    reason: '$label must receive taps in its visible area',
+  );
+  await tester.tapAt(tapPoint);
   await tester.pumpAndSettle();
   expect(tester.widget<EditableText>(editable).focusNode.hasFocus, isTrue);
 }
