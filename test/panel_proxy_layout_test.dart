@@ -219,7 +219,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 350));
           await tapScriptControl(tester, find.text('合并本地改动'));
           await _loaded(tester);
-          await revealScriptControl(tester, _field('代理端口'));
+          await _reveal(tester, _field('代理端口'));
           expect(
             tester.widget<TextField>(_field('代理端口')).controller!.text,
             '2080',
@@ -363,6 +363,10 @@ void main() {
           await tester.pumpAndSettle();
           await tapScriptControl(tester, find.text('开始检测'));
           await tester.pumpAndSettle();
+          await revealScriptControl(
+            tester,
+            find.text('填写一个无凭据或查询串的 HTTP/HTTPS 地址'),
+          );
           await captureScriptLayout(tester, key, '$prefix-invalid-target');
           expect(starts, 0);
           expectScriptTextUnclipped(
@@ -434,6 +438,7 @@ void main() {
             );
             await tapScriptControl(tester, checkbox);
           }
+          await _listTop(tester);
           await tapScriptControl(tester, find.text('批量检测'));
           await tester.pumpAndSettle();
           await tapScriptControl(tester, find.text('取消'));
