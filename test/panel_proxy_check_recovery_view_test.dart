@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:fls_for_android/features/panel_action_recovery_view.dart';
 import 'package:fls_for_android/features/panel_proxy_checks_view.dart';
 import 'package:fls_for_android/models/panel_proxy.dart';
+import 'package:fls_for_android/models/panel_proxy_check.dart';
 import 'package:fls_for_android/services/panel_action_recovery.dart';
 import 'package:fls_for_android/services/panel_action_store.dart';
 import 'package:fls_for_android/services/panel_api_client.dart';
@@ -20,6 +21,25 @@ import 'panel_proxy_checks_test.dart' show checkFixture;
 import 'panel_proxy_manager_test.dart' show proxyFixture;
 import 'panel_test_http.dart';
 import 'script_layout_support.dart';
+
+class ObservedProxyManager extends PanelProxyManager {
+  ObservedProxyManager(super.api);
+
+  int completedReads = 0;
+  final readErrors = <String>[];
+
+  @override
+  Future<PanelProxyCheck> check(String id) async {
+    try {
+      return await super.check(id);
+    } catch (error, stack) {
+      readErrors.add('$error\n$stack');
+      rethrow;
+    } finally {
+      completedReads++;
+    }
+  }
+}
 
 Future<void> background(WidgetTester tester) async {
   for (final state in [
@@ -301,6 +321,7 @@ void main() {
           }),
         );
         addTearDown(api.close);
+        final manager = ObservedProxyManager(api);
         addTearDown(
           () => tester.binding.handleAppLifecycleStateChanged(
             AppLifecycleState.resumed,
@@ -309,7 +330,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             home: PanelProxyBatchCheckView(
-              manager: PanelProxyManager(api),
+              manager: manager,
               proxies: [
                 PanelProxy.fromJson(proxyFixture()),
                 PanelProxy.fromJson({...proxyFixture(), 'id': 'p2'}),
@@ -336,6 +357,7 @@ void main() {
         await foreground(tester);
         await pumpUntilFound(tester, find.text('未提交'));
         await pumpUntil(tester, () => reads == 1);
+        expect(manager.readErrors, isEmpty);
         expect(posts, 1);
         expect(unauthorized, 0);
         expect(
@@ -351,6 +373,8 @@ void main() {
             200,
           ),
         );
+        await pumpUntil(tester, () => manager.completedReads == 1);
+        expect(manager.readErrors, isEmpty);
         await pumpUntilFound(tester, find.text('已处理 1 / 2'));
         expect(reads, 1);
         expect(posts, 1);
@@ -393,6 +417,7 @@ void main() {
           }),
         );
         addTearDown(api.close);
+        final manager = ObservedProxyManager(api);
         addTearDown(
           () => tester.binding.handleAppLifecycleStateChanged(
             AppLifecycleState.resumed,
@@ -401,7 +426,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             home: PanelProxyCheckView(
-              manager: PanelProxyManager(api),
+              manager: manager,
               recovery: recovery,
               id: requestId,
               submission: body,
@@ -438,6 +463,8 @@ void main() {
             200,
           ),
         );
+        await pumpUntil(tester, () => manager.completedReads == 1);
+        expect(manager.readErrors, isEmpty);
         await pumpUntilFound(tester, find.text('Alpha'));
         expect(reads, 1);
         expect(posts, 1);
