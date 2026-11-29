@@ -681,12 +681,12 @@ Finder _verticalScroll() => find
 
 Future<void> _tapDialogField(WidgetTester tester, String label) async {
   final field = _field(label);
-  await tester.ensureVisible(field);
-  await tester.pumpAndSettle();
   final editable = find.descendant(
     of: field,
     matching: find.byType(EditableText),
   );
+  await tester.ensureVisible(editable);
+  await tester.pumpAndSettle();
   final scroller = find
       .ancestor(of: field, matching: find.byType(SingleChildScrollView))
       .first;
