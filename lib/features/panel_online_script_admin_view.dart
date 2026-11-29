@@ -22,6 +22,8 @@ class PanelOnlineScriptAdminView extends StatelessWidget {
       appBar: AppBar(
         title: const Text('脚本源管理'),
         bottom: const TabBar(
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
           tabs: [
             Tab(text: '源同步', icon: Icon(Icons.sync)),
             Tab(text: '源 JSON', icon: Icon(Icons.data_object)),

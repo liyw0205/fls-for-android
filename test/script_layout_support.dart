@@ -39,12 +39,24 @@ Future<GlobalKey> mountScriptLayout(
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetViewInsets);
   final key = GlobalKey();
+  final theme = buildFlsTheme(brightness);
+  // Widget tests do not provide Android's system font fallback.
+  final reviewTheme = Platform.environment['FLS_UI_FONT'] == null
+      ? theme
+      : theme.copyWith(
+          textTheme: theme.textTheme.apply(
+            fontFamilyFallback: const ['Roboto'],
+          ),
+          primaryTextTheme: theme.primaryTextTheme.apply(
+            fontFamilyFallback: const ['Roboto'],
+          ),
+        );
   await tester.pumpWidget(
     RepaintBoundary(
       key: key,
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: buildFlsTheme(brightness),
+        theme: reviewTheme,
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(
             context,
@@ -198,7 +210,7 @@ Future<void> expectScriptCjkGlyphs(WidgetTester tester, Finder field) async {
       .widget<EditableText>(editable)
       .style
       .copyWith(fontSize: 24, height: 1, color: Colors.black);
-  await tester.runAsync(() async {
+  final glyphs = await tester.runAsync(() async {
     Future<List<int>> render(String character) async {
       final recorder = ui.PictureRecorder();
       final painter = TextPainter(
@@ -218,15 +230,15 @@ Future<void> expectScriptCjkGlyphs(WidgetTester tester, Finder field) async {
       }
     }
 
-    final first = await render('草');
-    final second = await render('稿');
-    expect(first.any((value) => value != 0), isTrue);
-    expect(second.any((value) => value != 0), isTrue);
-    expect(
-      listEquals(first, second),
-      isFalse,
-      reason:
-          'Distinct CJK characters must not render as identical missing glyphs',
-    );
+    return (await render('草'), await render('稿'));
   });
+  expect(glyphs, isNotNull);
+  expect(glyphs!.$1.any((value) => value != 0), isTrue);
+  expect(glyphs.$2.any((value) => value != 0), isTrue);
+  expect(
+    listEquals(glyphs.$1, glyphs.$2),
+    isFalse,
+    reason:
+        'Distinct CJK characters must not render as identical missing glyphs',
+  );
 }
