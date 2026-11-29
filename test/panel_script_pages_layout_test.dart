@@ -296,12 +296,13 @@ void main() {
           key,
           '$prefix-rename-review-before-focus',
         );
-        final command = find
-            .descendant(
-              of: find.byType(AlertDialog),
-              matching: find.byType(TextField),
-            )
-            .first;
+        final command = find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is TextField && widget.decoration?.labelText == '改名后的命令',
+          ),
+        );
         await revealScriptControl(tester, command);
         await focusScriptField(tester, command);
         await tester.enterText(
