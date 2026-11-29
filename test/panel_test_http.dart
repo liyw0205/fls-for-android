@@ -19,11 +19,14 @@ Future<void> pumpUntilFound(WidgetTester tester, Finder finder) async {
     await tester.pump(const Duration(milliseconds: 100));
     if (finder.evaluate().isNotEmpty) return;
   }
-  final visibleText = tester
-      .widgetList<Text>(find.byType(Text))
-      .map((widget) => widget.data)
-      .whereType<String>()
-      .join(' | ');
+  final visibleText = [
+    ...tester
+        .widgetList<Text>(find.byType(Text))
+        .map((widget) => widget.data ?? widget.textSpan?.toPlainText()),
+    ...tester
+        .widgetList<SelectableText>(find.byType(SelectableText))
+        .map((widget) => widget.data ?? widget.textSpan?.toPlainText()),
+  ].whereType<String>().join(' | ');
   throw TestFailure(
     'Timed out waiting for $finder. Visible text: $visibleText',
   );

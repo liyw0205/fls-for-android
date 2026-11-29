@@ -343,7 +343,7 @@ void main() {
           hasLength(1),
         );
         expect(find.text('未提交'), findsOneWidget);
-        expect(find.text('受理结果待核对'), findsOneWidget);
+        await pumpUntilFound(tester, find.text('受理结果待核对'));
         expect(find.text('已处理 0 / 2'), findsOneWidget);
         fresh.complete(
           utf8Response(
