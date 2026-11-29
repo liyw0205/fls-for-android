@@ -671,6 +671,17 @@ Future<void> _choose(
   if (inspect) expectScriptTextUnclipped(tester, find.text(value).last);
   await tapScriptControl(tester, find.text(value).last);
   await _loaded(tester);
+  if (inspect) {
+    final selected = find.descendant(
+      of: _dropdown(label),
+      matching: find.text(value),
+    );
+    expectScriptTextUnclipped(tester, selected);
+    final field = tester.getRect(_dropdown(label));
+    final text = tester.getRect(selected);
+    expect(text.top, greaterThanOrEqualTo(field.top));
+    expect(text.bottom, lessThanOrEqualTo(field.bottom));
+  }
 }
 
 Future<void> _edit(
