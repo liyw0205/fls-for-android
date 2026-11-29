@@ -842,56 +842,57 @@ class _ScriptRenameReviewDialogState extends State<_ScriptRenameReviewDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('检查任务引用'),
-    scrollable: true,
+    semanticLabel: '检查任务引用',
     content: SizedBox(
       width: 560,
       height: 440,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('${widget.preview.source}  →  ${widget.preview.destination}'),
-          const SizedBox(height: 8),
-          Expanded(
-            child: widget.preview.references.isEmpty
-                ? const Center(child: Text('没有检测到关联任务'))
-                : ListView.builder(
-                    itemCount: widget.preview.references.length,
-                    itemBuilder: (context, index) {
-                      final reference = widget.preview.references[index];
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 20),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(reference.name),
-                            if (reference.manual)
-                              const Text('命令包含手动路径，请确认并修改为新路径。'),
-                            const SizedBox(height: 4),
-                            const Text('当前命令'),
-                            SelectableText(
-                              reference.beforeCommand,
-                              maxLines: 3,
-                            ),
-                            TextField(
-                              controller: _commands[index],
-                              minLines: 1,
-                              maxLines: 4,
-                              decoration: const InputDecoration(
-                                labelText: '改名后的命令',
-                              ),
-                            ),
-                            TextField(
-                              controller: _configs[index],
-                              decoration: const InputDecoration(
-                                labelText: '改名后的配置路径',
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+      child: CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '检查任务引用',
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  '${widget.preview.source}  →  ${widget.preview.destination}',
+                ),
+                const SizedBox(height: 8),
+                if (widget.preview.references.isEmpty) const Text('没有检测到关联任务'),
+              ],
+            ),
+          ),
+          SliverList.builder(
+            itemCount: widget.preview.references.length,
+            itemBuilder: (context, index) {
+              final reference = widget.preview.references[index];
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(reference.name),
+                    if (reference.manual) const Text('命令包含手动路径，请确认并修改为新路径。'),
+                    const SizedBox(height: 4),
+                    const Text('当前命令'),
+                    SelectableText(reference.beforeCommand, maxLines: 3),
+                    TextField(
+                      controller: _commands[index],
+                      minLines: 1,
+                      maxLines: 4,
+                      decoration: const InputDecoration(labelText: '改名后的命令'),
+                    ),
+                    TextField(
+                      controller: _configs[index],
+                      decoration: const InputDecoration(labelText: '改名后的配置路径'),
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
         ],
       ),

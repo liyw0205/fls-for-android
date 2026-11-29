@@ -302,6 +302,7 @@ void main() {
               matching: find.byType(TextField),
             )
             .first;
+        await revealScriptControl(tester, command);
         await focusScriptField(tester, command);
         await tester.enterText(
           command,
