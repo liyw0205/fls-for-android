@@ -208,6 +208,7 @@ class _PanelDirectoryMaintenanceViewState
     final route = DialogRoute<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: Text(finalize ? '确认结束现场维护' : '确认恢复目录现场'),
         content: Text(
           finalize

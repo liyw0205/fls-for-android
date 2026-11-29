@@ -458,6 +458,7 @@ Future<void> _tap(WidgetTester tester, Finder target) async {
   final visible = (await _reveal(tester, target)).hitTestable();
   expect(visible, findsOneWidget);
   await tester.tap(visible);
+  await tester.pump();
   await tester.pump(const Duration(milliseconds: 350));
 }
 
