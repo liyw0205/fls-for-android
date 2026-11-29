@@ -134,3 +134,9 @@ APP `.134+148`候选复用API的索引和安装身份校验；POST/PUT/DELETE明
 record_result/request_id。初次旧版自检误将HTML404解析为JSON，已按实际Content-Type
 解析后保留404断言并通过；未改服务端或放宽APP能力降级。所有fixture正常退出。
 仍须APP完整CI/APK及有限图像审阅；改名/长作业产品代码本批未改，M6/M7继续开放。
+
+首轮APP`6ae56c2`/`.134`的Android `46312530224`终态failure：文件门禁80通过/33失败，
+32项服务/DTO全部通过；其余既有专项通过。20项编辑场景因`byTooltip`实际定位到
+`RawTooltip`却强转`IconButton`失败，13项后台/确认场景因直接paused→resumed
+被`AppLifecycleListener`拒绝。接续`.135+149`精确定位IconButton，并按
+paused→hidden→inactive→resumed模拟恢复；业务断言和测试数量均保留，继续完整CI。

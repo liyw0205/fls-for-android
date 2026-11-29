@@ -65,7 +65,15 @@ Future<void> _begin(WidgetTester tester, String action) async {
     await pumpUntilFound(tester, find.byTooltip('保存文件'));
     await pumpUntil(
       tester,
-      () => tester.widget<IconButton>(find.byTooltip('保存文件')).onPressed != null,
+      () =>
+          tester
+              .widget<IconButton>(
+                find.byWidgetPredicate(
+                  (widget) => widget is IconButton && widget.tooltip == '保存文件',
+                ),
+              )
+              .onPressed !=
+          null,
     );
     await tapScriptControl(tester, find.byTooltip('保存文件'));
   } else if (action == 'delete') {
@@ -93,6 +101,17 @@ Future<void> _background(WidgetTester tester) async {
     AppLifecycleState.inactive,
     AppLifecycleState.hidden,
     AppLifecycleState.paused,
+  ]) {
+    tester.binding.handleAppLifecycleStateChanged(state);
+    await tester.pump();
+  }
+}
+
+Future<void> _resume(WidgetTester tester) async {
+  for (final state in [
+    AppLifecycleState.hidden,
+    AppLifecycleState.inactive,
+    AppLifecycleState.resumed,
   ]) {
     tester.binding.handleAppLifecycleStateChanged(state);
     await tester.pump();
@@ -264,10 +283,7 @@ void main() {
               if (interruption == 'background') {
                 await _background(tester);
                 expect(find.text('private draft'), findsNothing);
-                tester.binding.handleAppLifecycleStateChanged(
-                  AppLifecycleState.resumed,
-                );
-                await tester.pump();
+                await _resume(tester);
               } else if (interruption == 'replace') {
                 manager.value = PanelScriptFilesManager(replacement);
                 await tester.pump();
@@ -339,8 +355,7 @@ void main() {
       await tapScriptControl(tester, find.text('删除文件'));
       await pumpUntilFound(tester, find.text('删除 demo.py'));
       await _background(tester);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      await tester.pump();
+      await _resume(tester);
       await tapScriptControl(tester, find.widgetWithText(FilledButton, '删除文件'));
       await tester.pump(const Duration(milliseconds: 400));
       expect(writes, 0);
