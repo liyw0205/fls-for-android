@@ -353,11 +353,22 @@ void main() {
           );
           expect(label.hitTestable(), findsOneWidget);
           await tester.tap(label);
+          await tester.pumpAndSettle();
           await _loaded(tester);
           expect(
             DefaultTabController.of(tester.element(label)).index,
             entry.$2,
           );
+          if (entry.$2 == 1) {
+            await pumpUntil(
+              tester,
+              () =>
+                  tester.widget<TextField>(find.byType(TextField)).enabled ==
+                  true,
+            );
+          } else if (entry.$2 == 0) {
+            await pumpUntilFound(tester, find.text('结果未知'));
+          }
           await captureScriptLayout(tester, key, '$prefix-tabs-${entry.$3}');
         }
         await tapScriptControl(
