@@ -82,9 +82,22 @@ class _ProxyCheckOptionsDialogState extends State<_ProxyCheckOptionsDialog> {
               decoration: InputDecoration(
                 labelText: '检测目标（可选）',
                 hintText: 'https://www.baidu.com',
-                error: error == null ? null : Text(error!),
+                error: error == null ? null : const SizedBox.shrink(),
               ),
             ),
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    error!,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+              ),
           ],
         ],
       ),

@@ -373,6 +373,10 @@ void main() {
             tester,
             find.text('填写一个无凭据或查询串的 HTTP/HTTPS 地址'),
           );
+          expect(
+            tester.getSize(find.text('填写一个无凭据或查询串的 HTTP/HTTPS 地址')).width,
+            greaterThanOrEqualTo(tester.getSize(_field('检测目标（可选）')).width - 1),
+          );
           await tapScriptControl(tester, find.text('取消'));
           await tester.pumpAndSettle();
           expect(starts, 0);
@@ -635,18 +639,28 @@ Future<void> _loaded(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+Finder _listScrollable() => find
+    .descendant(
+      of: find.byType(ListView).first,
+      matching: find.byType(Scrollable),
+    )
+    .first;
+
 Future<void> _listTop(WidgetTester tester) async {
-  final scrollable = find.descendant(
-    of: find.byType(ListView).first,
-    matching: find.byType(Scrollable),
-  );
-  final position = tester.state<ScrollableState>(scrollable.first).position;
+  final position = tester.state<ScrollableState>(_listScrollable()).position;
   position.jumpTo(position.minScrollExtent);
   await tester.pump(const Duration(milliseconds: 350));
 }
 
 Future<void> _reveal(WidgetTester tester, Finder control) async {
-  if (control.evaluate().isEmpty) await _listTop(tester);
+  if (control.evaluate().isEmpty) {
+    await _listTop(tester);
+    await tester.scrollUntilVisible(
+      control,
+      100,
+      scrollable: _listScrollable(),
+    );
+  }
   await revealScriptControl(tester, control);
 }
 

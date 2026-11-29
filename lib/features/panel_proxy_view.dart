@@ -322,6 +322,7 @@ class _PanelProxyViewState extends State<PanelProxyView> {
                 DropdownButtonFormField<String>(
                   initialValue: _type,
                   isExpanded: true,
+                  isDense: false,
                   decoration: const InputDecoration(labelText: '代理类型'),
                   items: [
                     const DropdownMenuItem(value: '', child: Text('全部类型')),
@@ -970,6 +971,7 @@ class _ProxyEditViewState extends State<_ProxyEditView>
                           key: ValueKey('type-$_type'),
                           initialValue: _type,
                           isExpanded: true,
+                          isDense: false,
                           decoration: const InputDecoration(labelText: '代理类型'),
                           items: [
                             for (final type in panelProxyTypes)
