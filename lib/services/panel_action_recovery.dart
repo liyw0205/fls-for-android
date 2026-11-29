@@ -12,6 +12,8 @@ class PanelActionReceipt {
     this.cleanupRequired = false,
     this.changedCount,
     this.skippedCount,
+    this.applyStatus,
+    this.reauthRequired = false,
   });
 
   final PanelActionRecord record;
@@ -22,6 +24,8 @@ class PanelActionReceipt {
   final bool cleanupRequired;
   final int? changedCount;
   final int? skippedCount;
+  final String? applyStatus;
+  final bool reauthRequired;
   final List<({String targetId, String status})> results;
 
   factory PanelActionReceipt.fromJson(Object? value, PanelActionRecord record) {
@@ -36,7 +40,8 @@ class PanelActionReceipt {
         !row.containsKey('saved') ||
         (row['saved'] != null && row['saved'] is! bool) ||
         row['results'] is! List ||
-        (record.kind != 'global_env' && (row['results'] as List).isEmpty) ||
+        (!{'global_env', 'config_save', 'config_apply'}.contains(record.kind) &&
+            (row['results'] as List).isEmpty) ||
         (row['results'] as List).length > 10000 ||
         (row.containsKey('reload_required') &&
             row['reload_required'] is! bool) ||
@@ -78,6 +83,19 @@ class PanelActionReceipt {
                       row['changed_count'] != null ||
                       row['skipped_count'] != null))) {
       throw const FormatException('原变量操作结论无效');
+    }
+    final config = {'config_save', 'config_apply'}.contains(record.kind);
+    if (config &&
+        ((row['results'] as List).isNotEmpty ||
+            row['reauth_required'] is! bool ||
+            !{'succeeded', 'failed', 'unknown'}.contains(row['apply_status']) ||
+            row['saved'] == false ||
+            (record.kind == 'config_apply' &&
+                (row['saved'] != true || row['reauth_required'] != false)) ||
+            (row['state'] == 'recorded'
+                ? row['saved'] != true || row['apply_status'] == 'unknown'
+                : row['apply_status'] != 'unknown'))) {
+      throw const FormatException('原应用配置结论无效');
     }
     final results = <({String targetId, String status})>[];
     final ids = <String>{};
@@ -125,6 +143,8 @@ class PanelActionReceipt {
       skippedCount: record.kind == 'global_env'
           ? row['skipped_count'] as int?
           : null,
+      applyStatus: config ? row['apply_status'] as String : null,
+      reauthRequired: config && row['reauth_required'] == true,
       reloadRequired: row['reload_required'] == true,
       cleanupRequired: row['cleanup_required'] == true,
       results: List.unmodifiable(results),
@@ -155,6 +175,8 @@ class PanelActionRecoveryManager {
       'task' => '/api/task/requests/${record.requestId}',
       'task_config' => '/api/task/config-requests/${record.requestId}',
       'global_env' => '/api/env/action-requests/${record.requestId}',
+      'config_save' => '/api/config/action-requests/save/${record.requestId}',
+      'config_apply' => '/api/config/action-requests/apply/${record.requestId}',
       'collection_save' => '/api/collection/requests/save/${record.requestId}',
       _ => '/api/collection/requests/delete/${record.requestId}',
     };

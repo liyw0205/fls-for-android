@@ -359,14 +359,20 @@ class _PanelConfigViewState extends State<PanelConfigView> {
       if (result.saved == true) {
         setState(() => _recovery.requestId = null);
         await _load(replaceDraft: !isApply);
-        _message(result.applied ? '原提交已完成并应用' : '配置已保存，应用尚未成功确认；可单独重试应用');
+        _message(
+          result.applied
+              ? '原提交已完成并应用'
+              : isApply
+              ? '原应用结果尚未成功确认；请核对当前配置后再决定是否重新应用'
+              : '原配置已保存，应用尚未成功确认；请核对当前配置后再决定是否重新应用',
+        );
       } else if (result.saved == false) {
         setState(() => _recovery.requestId = null);
         _message('原提交未保存；草稿仍保留，可再次确认后提交');
       } else {
         _recovery.requestId = requestId;
         _recovery.isApply = isApply;
-        _message('提交状态未知或尚未到达服务器；未自动重放，请刷新状态后处理');
+        _message('原保存结果未知；未自动重放，请查询原操作并核对当前配置');
       }
     } on PanelApiException catch (error) {
       if (error.statusCode == 401) {

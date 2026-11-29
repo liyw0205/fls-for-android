@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import '../models/panel_config.dart';
+import 'panel_action_recovery.dart';
 import 'panel_api_client.dart';
 
 class PanelConfigManager {
@@ -66,6 +67,40 @@ class PanelConfigManager {
 
   Future<PanelConfigResult> status(String requestId) async {
     _validateId(requestId);
+    final store = _api.actionStore;
+    if (store != null) {
+      final records = await (() async {
+        try {
+          return await store.load(_api.panelId);
+        } catch (_) {
+          throw const PanelApiException('手机操作记录无法读取，未推断配置结果');
+        }
+      })();
+      final matches = records
+          .where(
+            (record) =>
+                {'config_save', 'config_apply'}.contains(record.kind) &&
+                record.requestId == requestId,
+          )
+          .toList();
+      if (matches.length > 1) {
+        throw const PanelApiException('配置操作身份不唯一，请从原操作记录核对');
+      }
+      if (matches.isNotEmpty) {
+        final receipt = await PanelActionRecoveryManager(
+          _api,
+          store,
+        ).query(matches.single);
+        return PanelConfigResult(
+          requestId: requestId,
+          saved: receipt.saved,
+          applyStatus: receipt.applyStatus,
+          state: receipt.state == 'recorded' ? 'completed' : 'unknown',
+          revision: '',
+          reauthRequired: receipt.reauthRequired,
+        );
+      }
+    }
     final path = '/api/config/requests/$requestId';
     try {
       return PanelConfigResult.fromJson(

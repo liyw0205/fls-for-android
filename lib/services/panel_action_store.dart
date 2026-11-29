@@ -22,6 +22,8 @@ class PanelActionRecord {
     'task',
     'task_config',
     'global_env',
+    'config_save',
+    'config_apply',
     'collection_save',
     'collection_delete',
   };

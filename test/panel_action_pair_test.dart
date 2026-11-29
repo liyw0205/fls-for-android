@@ -7,11 +7,12 @@ import 'package:fls_for_android/services/panel_action_store.dart';
 import 'package:fls_for_android/services/panel_api_client.dart';
 import 'package:fls_for_android/services/panel_tasks_manager.dart';
 import 'package:fls_for_android/services/panel_global_env_manager.dart';
+import 'package:fls_for_android/services/panel_config_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-const _revision = '081ac8d3332a0b850127550c0c12d1110599575e';
+const _revision = 'c7f705e593c18c021fc03c506ae84788f05c3960';
 
 void main() {
   final backend = Platform.environment['FLS_PAIR_ROOT'];
@@ -126,6 +127,58 @@ void main() {
           'key': 'PRIVATE_KEY',
           'value': 'private-later',
         });
+        final settings = PanelConfigManager(api);
+        final originalSettings = await settings.fetch();
+        await expectLater(
+          settings.save(
+            requestId: '1' * 32,
+            revision: originalSettings.revision,
+            settings: {'random_delay_seconds': 17},
+            credentials: {},
+          ),
+          throwsA(isA<PanelApiException>()),
+        );
+        final laterSettings = await settings.fetch();
+        await settings.save(
+          requestId: '2' * 32,
+          revision: laterSettings.revision,
+          settings: {'random_delay_seconds': 23},
+          credentials: {},
+        );
+        final beforeAuth = await settings.fetch();
+        await expectLater(
+          settings.save(
+            requestId: '3' * 32,
+            revision: beforeAuth.revision,
+            settings: {},
+            credentials: {
+              'token_action': 'replace',
+              'admin_token': 'private-rotated-fixture-token',
+            },
+          ),
+          throwsA(isA<PanelApiException>()),
+        );
+        await expectLater(
+          settings.status('3' * 32),
+          throwsA(
+            isA<PanelApiException>().having(
+              (error) => error.statusCode,
+              'expired old session',
+              401,
+            ),
+          ),
+        );
+        expect(
+          (await api.authenticate(
+            'private-rotated-fixture-token',
+          )).authenticated,
+          isTrue,
+        );
+        final beforeApply = await settings.fetch();
+        await expectLater(
+          settings.apply(requestId: '4' * 32, revision: beforeApply.revision),
+          throwsA(isA<PanelApiException>()),
+        );
         final beforeRecovery = await http.get(
           Uri.parse(fixture['evidence_url'] as String),
         );
@@ -143,7 +196,7 @@ void main() {
           const SharedPanelActionStore(),
         );
         final records = await manager.load();
-        expect(records, hasLength(6));
+        expect(records, hasLength(10));
         for (final record in records) {
           final result = await manager.query(record);
           expect(result.saved, isTrue);
@@ -151,6 +204,10 @@ void main() {
           if (record.kind == 'global_env') {
             expect(result.action, 'edit');
             expect(result.changedCount, 1);
+            expect(result.results, isEmpty);
+          } else if ({'config_save', 'config_apply'}.contains(record.kind)) {
+            expect(result.applyStatus, 'succeeded');
+            expect(result.reauthRequired, record.requestId == '3' * 32);
             expect(result.results, isEmpty);
           } else {
             expect(result.results.single.status, 'succeeded');
@@ -164,6 +221,9 @@ void main() {
         expect(local, isNot(contains('recovery.yml')));
         expect(local, isNot(contains('PRIVATE_KEY')));
         expect(local, isNot(contains(originalEnv.version)));
+        expect(local, isNot(contains(originalSettings.revision)));
+        expect(local, isNot(contains('random_delay_seconds')));
+        expect(local, isNot(contains('admin_token')));
         final evidence =
             jsonDecode(
                   (await http.get(
@@ -175,6 +235,9 @@ void main() {
         expect(evidence['config_saved'], isTrue);
         expect(evidence['env_saved'], isTrue);
         expect(evidence['env_files_unchanged'], isTrue);
+        expect(evidence['settings_saved'], isTrue);
+        expect(evidence['settings_token_rotated'], isTrue);
+        expect(evidence['settings_files_unchanged'], isTrue);
         expect(evidence['receipt_bytes_unchanged'], isTrue);
         final mutations = (evidence['requests'] as List)
             .cast<Map>()
@@ -191,6 +254,10 @@ void main() {
           '/api/tasks/task-a/config-file',
           '/api/env/mutate',
           '/api/env/mutate',
+          '/api/config/settings',
+          '/api/config/settings',
+          '/api/config/settings',
+          '/api/config/apply',
         ]);
         expect(
           (await manager.load()).map((record) => record.requestId),
@@ -201,6 +268,10 @@ void main() {
             'd' * 32,
             'e' * 32,
             'f' * 32,
+            '1' * 32,
+            '2' * 32,
+            '3' * 32,
+            '4' * 32,
           ]),
         );
       } finally {

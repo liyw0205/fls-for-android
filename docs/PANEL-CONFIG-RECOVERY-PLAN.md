@@ -1,7 +1,53 @@
 # 应用配置跨 APP 进程恢复
 
-这是全局变量恢复批之后的M5接续方案，尚未实现。保持两仓develop；不以本方案
-增加功能覆盖或关闭M7签名、覆盖升级及用户手动验收门槛。
+本批M5候选已实现：FLS `c7f705e593c18c021fc03c506ae84788f05c3960` /
+`20261129.11`（203），APP `0.1.125+139`。后端已推develop，Native
+`46262206632`运行中，三个打包已成功；APP完整CI及APK尚未验证。此前最新完整
+成功配对仍为`.10`/`.124`，不能将本批本机检查当成配对成功。两仓保持develop，
+不关闭全域M5、M6、M7签名、覆盖升级及用户手动验收门槛。
+
+## 已实现原回执契约
+
+新增`GET /api/config/action-requests/<save|apply>/<request_id>`，复用
+`action_receipts`有界读取、重复字段拒绝、软硬链接/目录身份及安装身份门禁。
+成功响应`ok=true`及`receipt`，只含request_id、kind（config_save/config_apply）、
+state、saved、apply_status、reauth_required和空results。GET不读取当前配置、
+不调用旧恢复推断、不保存、不执行日志清理/调度重载、不修复或清理回执。
+
+| 原持久记录 | saved | apply_status | state |
+| --- | --- | --- | --- |
+| save completed，应用succeeded/failed | true | 原应用结论 | recorded |
+| save completed，应用pending/unknown/null | true | unknown | unknown |
+| save prepared/failed/unknown，即使内部saved是推断的true/false | null | unknown | unknown |
+| apply completed，应用succeeded/failed | true（此前已保存） | 原应用结论 | recorded |
+| apply prepared/failed/unknown，或completed但应用未确认 | true（此前已保存） | unknown | unknown |
+
+`reauth_required`仅描述原提交涉及认证变更，不证明当前会话失效。实际401要求新登录；
+新登录后仍可查原ID，不能因旧回执标记再次退出新会话。类别不匹配、损坏/重复字段/
+超限/链接返回503，缺失404，非法类别/ID或查询参数400；均不授权重POST。
+
+APP已增加config_save/config_apply五字段v1索引和两POST派发前记录，复用存储失败
+零POST、已记录ID不派发、后台/恢复/关闭代次与安装身份校验。记录页分别显示保存
+和应用，独立apply不显示“本次保存完成”。配置页status在有索引时走新接口，返回
+空revision；它不能当作当前配置版本再次提交，须刷新当前配置并显式确认新应用。
+手机不存配置键值、Token/TOTP、脚本源、草稿或revision。旧后端保持兼容降级。
+
+## 当前验证证据
+
+- 新后端10项测试先执行9项，取得28个失败子场景/1项平台跳过（端点尚不存在）；
+  实现后相关64项执行通过、4项Termux硬链接跳过，最后补充的部分应用失败与非法
+  ID两项单独通过，发布说明2项通过。测试接入Linux/Windows的storage_busy job。
+- APP新增24项manager/DTO/索引/状态/派发竞态和24项Widget/布局/旧回包测试；
+  四尺寸、双倍文字、浅深色共计划48帧截图。完整套件预期1126项，以实际CI为准。
+  本机格式/分析通过；Termux不运行Flutter tester，Widget和Dart配对等待Actions。
+- 真实HTTP配对固定新后端，扩展既有action fixture：首次保存丢回复、随后改同一
+  配置、替换Token丢回复、旧会话401、新认证登录、独立apply丢回复，重建API/索引
+  后只查原ID。保留既有任务/合集/任务配置/变量流程，业务POST预期共10次。
+- 本机独立HTTP验证上述配置四POST、旧401/新登录、重建会话查询四回执、配置及
+  回执字节不变已通过；不替代APP实际manager/完整CI。夹具只使用临时目录和测试
+  凭据，不操作稳定服务、不发送通知、不做ADB、不读取或生成签名私钥。
+
+本批准确CI终态、APK及有限视觉审阅在工作流完成后回填，当前不得宣称完成。
 
 ## 已确认实码
 

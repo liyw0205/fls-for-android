@@ -132,6 +132,8 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
     'collection_delete' => '删除合集',
     'task_config' => '保存任务配置',
     'global_env' => '全局变量操作',
+    'config_save' => '保存应用配置',
+    'config_apply' => '应用已保存配置',
     _ => '任务操作',
   };
 
@@ -261,8 +263,19 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                             ),
                           ),
                         if (receipt != null) ...[
-                          if (receipt.saved != null)
+                          if (record.kind == 'config_apply')
+                            const Text('本次仅应用此前已保存的配置')
+                          else if (receipt.saved != null)
                             Text(receipt.saved! ? '原操作已保存' : '原操作未保存'),
+                          if (receipt.applyStatus != null) ...[
+                            Text(switch (receipt.applyStatus) {
+                              'succeeded' => '原配置应用已完成',
+                              'failed' => '原配置应用失败',
+                              _ => '原配置应用结果未知',
+                            }),
+                            if (receipt.reauthRequired)
+                              const Text('原提交涉及认证变更，请使用当前凭据核对'),
+                          ],
                           if (record.kind == 'global_env') ...[
                             Text(switch (receipt.action) {
                               'new' => '新增变量',
