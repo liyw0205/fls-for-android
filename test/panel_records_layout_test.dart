@@ -158,6 +158,19 @@ void main() {
         await _tap(tester, find.text(_title), PanelRecordsView);
         await tester.pumpAndSettle();
         await _capture(tester, key, '$prefix-history-detail');
+        for (final label in ['任务 ID', '开始时间', '结束时间']) {
+          final finder = find.text(label);
+          await tester.ensureVisible(finder);
+          await tester.pumpAndSettle();
+          final paragraph = tester.renderObject<RenderParagraph>(finder);
+          final rows = paragraph
+              .getBoxesForSelection(
+                TextSelection(baseOffset: 0, extentOffset: label.length),
+              )
+              .map((box) => box.top)
+              .toSet();
+          expect(rows, hasLength(1), reason: '$label must remain one label');
+        }
         final command = find.text(
           'python scripts/archive_and_verify.py --region=all',
         );
@@ -239,6 +252,7 @@ void main() {
         await _reveal(tester, find.text('没有匹配的日志内容'), PanelLogFileView);
         expect(find.text('没有匹配的日志内容').hitTestable(), findsOneWidget);
         await _capture(tester, key, '$prefix-log-empty-keyboard');
+        await _focus(tester, field);
         await _tap(tester, find.byTooltip('清除搜索'), PanelLogFileView);
         FocusManager.instance.primaryFocus?.unfocus();
         tester.view.resetViewInsets();
