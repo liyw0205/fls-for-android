@@ -200,6 +200,10 @@ void main() {
         await pumpUntilFound(tester, find.text(label));
         await tester.tap(find.byTooltip('查询原请求'));
         await pumpUntil(tester, () => queries == 1);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
         late.complete(
           utf8Response(
@@ -217,6 +221,10 @@ void main() {
         await tester.pump();
         expect(find.text('原配置应用已完成'), findsNothing);
         expect(unauthorized, 0);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
         tester.binding.handleAppLifecycleStateChanged(
           AppLifecycleState.resumed,
         );

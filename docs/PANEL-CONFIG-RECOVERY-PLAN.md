@@ -2,7 +2,8 @@
 
 本批M5候选已实现：FLS `c7f705e593c18c021fc03c506ae84788f05c3960` /
 `20261129.11`（203），APP `0.1.125+139`。后端已推develop，Native
-`46262206632`运行中，三个打包已成功；APP完整CI及APK尚未验证。此前最新完整
+`46262206632`运行中，三个打包已成功；APP首轮`a00cd92`/`46262444125`
+终态失败：1122项通过、4项失败，无APK。修正验证见下文。此前最新完整
 成功配对仍为`.10`/`.124`，不能将本批本机检查当成配对成功。两仓保持develop，
 不关闭全域M5、M6、M7签名、覆盖升级及用户手动验收门槛。
 
@@ -49,7 +50,16 @@ APP已增加config_save/config_apply五字段v1索引和两POST派发前记录�
 
 本批准确CI终态、APK及有限视觉审阅在工作流完成后回填，当前不得宣称完成。
 
-## 已确认实码
+首轮APP失败仅为四个新增后台迟到响应测试，实际HTTP配对及其他44个新增场景通过。
+失败栈指向Flutter `app_lifecycle_listener.dart:225`：测试从paused直接转resumed，
+非法生命周期序列被框架断言捕获；不是配置回执或产品业务失败。修正测试事件为
+inactive→hidden→paused→hidden→inactive→resumed，保留旧200/401不更新页面/
+不退出新会话、原索引不丢失、零重POST和恢复不额外查询断言；不改产品/API/超时。
+失败完整日志保留在`.ai-memory/20261129/config-recovery-46262444125.log`。
+
+## 实施前核对
+
+以下为实施前基线；本批新增统一索引与只读端点见文首，旧端点行为保持兼容。
 
 - FLS `fls_manager/routes/config/native.py`将save/apply回执保存在
   `paths.CONFIG_REQUESTS_DIR`，实际为`data/config_requests`。
@@ -63,11 +73,11 @@ APP已增加config_save/config_apply五字段v1索引和两POST派发前记录�
 - APP `PanelConfigManager.save/apply/status`均已有当前会话接口；统一手机索引
   尚未记录`POST /api/config/settings`及`POST /api/config/apply`。
 
-## 后端交付
+## 后端验收要求
 
 1. 先写失败测试，增加按原request ID和操作类型读取的request-only契约，复用
-   已有有界/no-link/重复字段检查及安装身份门禁。端点名称在实作时确定，本文
-   不宣称任何新API已存在。不调用_resolve_prepared_save/_config_snapshot。
+   已有有界/no-link/重复字段检查及安装身份门禁。现已实现的端点见文首，
+   不调用_resolve_prepared_save/_config_snapshot。
 2. 响应只返回request ID、save/apply类别、原保存结论、原应用结论及必要的重新
    认证标记。保存与应用分别表达；completed也不能将apply pending/unknown
    变成成功。prepared/failed/unknown不根据当前配置推断确定保存结果。
@@ -76,7 +86,7 @@ APP已增加config_save/config_apply五字段v1索引和两POST派发前记录�
 4. Linux/Windows覆盖已完成/中间/缺失/损坏/链接/超限、401/身份更换/恢复占用、
    后续再次改配置、应用部分完成和原字节不变；旧GET行为回归继续执行。
 
-## APP 交付与退出
+## APP 验收与退出
 
 - 在现有五字段v1索引增加明确save/apply类别。派发前记录并继承存储失败零POST、
   重复原ID不派发、后台/关闭/切面板代次及安装身份校验；不保存草稿、配置键值、
