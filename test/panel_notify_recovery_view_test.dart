@@ -216,6 +216,9 @@ void main() {
                 'receipt': notifyReceipt('default'),
               }, status),
             );
+            if (surface == 'list' && transition == 'manager') {
+              await pumpUntilFound(tester, find.text('Alpha'));
+            }
             await tester.pumpAndSettle();
             expect(unauthorized, 0);
             expect(pending.requestId, requestId);
