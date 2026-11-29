@@ -228,6 +228,11 @@ void main() {
         await captureScriptLayout(tester, key, '$prefix-source-keyboard');
         await tapScriptControl(tester, find.text('保存'));
         await pumpUntil(tester, () => reads == 2);
+        await revealScriptControl(tester, editor, delta: -100);
+        await pumpUntil(
+          tester,
+          () => tester.widget<TextField>(editor).enabled == true,
+        );
         await revealScriptControl(tester, find.text('查看当前'), delta: -100);
         await captureScriptLayout(tester, key, '$prefix-source-conflict');
         expect(draftController.text, _draft);
