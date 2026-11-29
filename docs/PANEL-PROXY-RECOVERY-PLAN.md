@@ -1,6 +1,6 @@
 # 代理跨 APP 进程恢复接续方案
 
-第一批代理配置恢复已完整配对CI/APK通过；第二批检测恢复已实现候选，完整CI待核对。
+第一批代理配置恢复及第二批检测恢复均已完整配对CI/APK通过。
 仍属于M5，两个develop、M6全量视觉/矩阵及M7签名/升级/用户手动验收门槛
 保持，单批不代表全量功能完成，不合并main、不正式发布。
 
@@ -114,6 +114,71 @@ APP在start/retry及批量每个新ID派发前写入五字段索引；同ID禁�
 旧类被额外收集，已改模块导入，未删业务断言。APP格式与静态分析通过，Termux不运行
 Flutter tester。新增实际HTTP恢复覆盖已保存代理、未保存草稿及显式新attempt，旧14POST
 扩至17POST，使用隔离probe夹具，不访问真实代理。完整Actions/APK及视觉审阅待验证。
+
+### 检测恢复 CI 修正链
+
+- `585ef74`的Android `46270582203`为1252项通过、4项失败，无APK。两项DTO测试
+  在原断言前因动态Map泛型不兼容失败；两项批量后台测试在HTTP响应流处理完之前
+  就断言未提交状态，`pumpAndSettle`并不保证网络异步完成。
+- `7e357e5`保留原断言，修正批量计数为结果/错误keys，并补充单项旧200/401回归。
+  Android `46271005724`为1252项通过、6项失败，无APK：上述四项仍失败，新增
+  两项同样在HTTP异步完成前断言submission已清空。完整失败日志保留于本机。
+- `2923d76bf0e03869f3c3c0402f62ebd154bf139a`显式类型化夹具Map/List，并使用
+  既有pumpUntil/pumpUntilFound等待可观察状态。Android `46271800025`为1254项
+  通过、4项Widget失败，无APK。DTO两项已通过；批量仍在paused无绘制状态等待
+  界面改变，单项已通过清空检查但前台读取后的展示等待失败，继续定位。
+- `fddb454db50154311364db42b0e3c3cb0149bf57`把界面断言放在恢复前台后；使用
+  独立Completer暂缓新GET回包，先验证旧200/401没有更新结论、退出会话或继续
+  POST，再释放GET验证恢复。失败退场也还原resumed，保留全部原业务断言。
+  未跳过测试、未提高超时；版本保持本批`0.1.127+141`，格式和静态分析通过。
+  Android `46272485481`仍为1254项通过、4项Widget失败，无APK；后续
+  `061359d` / `46273312973`补全SelectableText诊断后，实际看到读取失败。
+  中间`1a627fb` / `46273234395`漏Material导入、分析失败，061359d已修正。
+- `2db9a06` / `46274001572`增加测试manager异常观测及完整套件之前的51项定向
+  回归门禁，47项通过、4项失败。实际堆栈证明HTTP回调中的`expect`与前台恢复的
+  `pump`发生`Guarded function conflict`，被页面generic catch显示为读取失败；
+  单纯增加等待不能修复这个框架异常。
+- `19b2f4b`把两处异步HTTP回调断言改为框架建议的`expectSync`，仍核对原路径，
+  不删除、跳过或放松原断言。保留manager错误观察及全部生命周期/零重放回归，
+  本机199文件格式及全仓分析通过；Android `46274251690`的51项定向门禁已通过，
+  正在运行完整CI/APK；固定后端254a57c及旧版ec318d8。
+
+后端[Native 46270353321](https://github.com/liyw0205/fls/actions/runs/46270353321)
+已全部17 jobs成功；Linux主回归1253项通过、1项跳过、1222子用例通过（2项tar
+弃用警告），storage_busy专项Linux326项、Windows321项通过（Windows5项跳过），
+双平台各559子用例通过。
+Module `46270353317`、Desktop `46270353295`、EXE `46270353288`均成功，确切
+head均为254a57c；正式发布job按develop策略跳过。完整Native日志保存在本机
+`.ai-memory/20261129/check-recovery-native-46270353321.log`。
+
+下一批是[通知配置与投递恢复](PANEL-NOTIFY-RECOVERY-PLAN.md)，仅方案，尚未实现。
+
+### 检测恢复最终验证与开发包
+
+确切APP提交`19b2f4bcd066c4848e2c70e7f875d542eeb9ea03` / `0.1.127+141`，
+固定后端`254a57c9bfdc0783579f7f999a666a508db166e1` / `20261129.13`（205）。
+[Android 46274251690](https://github.com/liyw0205/fls-for-android/actions/runs/46274251690)
+已完整成功：51项定向门禁、全部1258项测试、格式、分析、arm64 APK及上传；
+包含51项新增检测恢复回归、17POST实际HTTP恢复和七组HTTP/旧版兼容回归。
+前述失败已由同一完整套件关闭，不重复处理。后端17 jobs及三打包成功见上节。
+完整APP日志在`.ai-memory/20261129/check-recovery-46274251690.log`。
+
+- [APK artifact 15315419024](https://github.com/liyw0205/fls-for-android/actions/runs/46274251690/artifacts/15315419024)，
+  到期`2026-12-13T14:51:10Z`，已下载、未安装，路径
+  `.ai-memory/20261129/apk-19b2f4b/app-release.apk`，11,843,093 bytes。
+  SHA-256 `4b927f89041b7ac333ac9461d600281bfab918a6805cbc990f08a04bac2b6f33`。
+- 包`top.fls.fls_for_android`，versionName0.1.127/versionCode141，min24/target35。
+  apksigner验证v2签名通过，仍为Android Debug，公开证书SHA-256
+  `5fbb39237b94dc9e66334333d09cd903af087563611513e8d9cb0a96b0da6e46`。
+  与`.126`不同，不能承诺覆盖升级；未读取、生成或上传签名私钥。
+- UI artifact `15315352436`，到期`2026-12-13T14:47:21Z`，已下载至
+  `.ai-memory/20261129/ui-19b2f4b`。本批48帧尺寸/非空检查通过；实际审阅四张
+  联系图unknown-light320、partial-dark360、unknown-dark900、partial-light1280
+  （12帧），另两张原图unknown-light320-items、partial-dark900-remove。
+  所审原ID换行、历史说明、网络/HTTP观测、未知分项及移除确认可读，未见文字
+  重叠或操作遮挡；仅有限审阅，不代表全APP视觉或用户设备验收。
+
+本批可供develop手测；M5通知及其他域、全量M6和M7仍开放，不合并main、不正式发布。
 
 以下为实施前边界记录，已经实现部分以本批候选及后续CI结果为准。
 
