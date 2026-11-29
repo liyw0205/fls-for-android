@@ -525,17 +525,18 @@ class _Fixture {
     credentials: proxySession,
     client: panelMockClient((request) async {
       requests.add(request);
-      expect(request.headers['cookie'], proxySession.cookie);
+      // Lifecycle HTTP callbacks can resume while tester.pump is guarded.
+      expectSync(request.headers['cookie'], proxySession.cookie);
       if (request.method == 'POST') {
-        expect(request.headers['x-csrf-token'], proxySession.csrfToken);
-        expect(
+        expectSync(request.headers['x-csrf-token'], proxySession.csrfToken);
+        expectSync(
           onPost,
           isNotNull,
           reason: 'No write or send is authorized in this flow',
         );
         return onPost!(request);
       }
-      expect(request.method, 'GET');
+      expectSync(request.method, 'GET');
       final path = request.url.path;
       if (path.endsWith('/schema')) return _json(_schema());
       if (path.endsWith('/defaults')) {
@@ -550,7 +551,7 @@ class _Fixture {
       }
       if (path.endsWith('/settings')) {
         final page = int.parse(request.url.queryParameters['page']!);
-        expect(request.url.queryParameters['limit'], '50');
+        expectSync(request.url.queryParameters['limit'], '50');
         return _json({
           'ok': true,
           'items': [
@@ -570,7 +571,7 @@ class _Fixture {
         });
       }
       if (path.contains('/notify/requests/')) {
-        expect(path, '/api/notify/requests/$pendingId');
+        expectSync(path, '/api/notify/requests/$pendingId');
         return _json({
           'ok': true,
           'request_id': pendingId,
@@ -593,7 +594,7 @@ class _Fixture {
         if (request.url.queryParameters['reveal'] == '1') 'content': _body,
       };
       if (path.endsWith('/deliveries')) {
-        expect(request.url.queryParameters['limit'], '25');
+        expectSync(request.url.queryParameters['limit'], '25');
         return _json({
           'ok': true,
           'items': [delivery],
@@ -602,7 +603,7 @@ class _Fixture {
           'total': 26,
         });
       }
-      expect(path, '/api/notify/deliveries/${'d' * 32}');
+      expectSync(path, '/api/notify/deliveries/${'d' * 32}');
       return _json({'ok': true, 'item': delivery});
     }),
   );
