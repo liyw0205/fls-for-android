@@ -280,7 +280,8 @@ void main() {
       (tester) async {
         const store = SharedPanelActionStore();
         final late = Completer<http.Response>();
-        var posts = 0, unauthorized = 0;
+        final fresh = Completer<http.Response>();
+        var posts = 0, reads = 0, unauthorized = 0;
         String? id;
         final api = PanelApiClient(
           baseUrl: 'https://fls.example',
@@ -294,13 +295,17 @@ void main() {
               id = (jsonDecode(request.body) as Map)['request_id'] as String;
               return late.future;
             }
-            return utf8Response(
-              jsonEncode({'ok': true, 'check': checkFixture(id: id)}),
-              200,
-            );
+            reads++;
+            expect(request.url.path, '/api/proxy/checks/$id');
+            return fresh.future;
           }),
         );
         addTearDown(api.close);
+        addTearDown(
+          () => tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          ),
+        );
         await tester.pumpWidget(
           MaterialApp(
             home: PanelProxyBatchCheckView(
@@ -328,7 +333,9 @@ void main() {
             responseStatus,
           ),
         );
+        await foreground(tester);
         await pumpUntilFound(tester, find.text('未提交'));
+        await pumpUntil(tester, () => reads == 1);
         expect(posts, 1);
         expect(unauthorized, 0);
         expect(
@@ -338,8 +345,14 @@ void main() {
         expect(find.text('未提交'), findsOneWidget);
         expect(find.text('受理结果待核对'), findsOneWidget);
         expect(find.text('已处理 0 / 2'), findsOneWidget);
-        await foreground(tester);
+        fresh.complete(
+          utf8Response(
+            jsonEncode({'ok': true, 'check': checkFixture(id: id)}),
+            200,
+          ),
+        );
         await pumpUntilFound(tester, find.text('已处理 1 / 2'));
+        expect(reads, 1);
         expect(posts, 1);
         expect(unauthorized, 0);
         expect(find.text('已处理 1 / 2'), findsOneWidget);
@@ -354,6 +367,7 @@ void main() {
       (tester) async {
         const store = SharedPanelActionStore();
         final late = Completer<http.Response>();
+        final fresh = Completer<http.Response>();
         final recovery = PanelProxyRecovery();
         final body = <String, Object?>{
           'request_id': requestId,
@@ -375,13 +389,15 @@ void main() {
             }
             reads++;
             expect(request.url.path, '/api/proxy/checks/$requestId');
-            return utf8Response(
-              jsonEncode({'ok': true, 'check': checkFixture(id: requestId)}),
-              200,
-            );
+            return fresh.future;
           }),
         );
         addTearDown(api.close);
+        addTearDown(
+          () => tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          ),
+        );
         await tester.pumpWidget(
           MaterialApp(
             home: PanelProxyCheckView(
@@ -413,6 +429,15 @@ void main() {
         expect(body, isEmpty);
         expect(recovery.checkIds, contains(requestId));
         await foreground(tester);
+        await pumpUntil(tester, () => reads == 1);
+        expect(find.text('old-reply'), findsNothing);
+        expect(recovery.checkIds, contains(requestId));
+        fresh.complete(
+          utf8Response(
+            jsonEncode({'ok': true, 'check': checkFixture(id: requestId)}),
+            200,
+          ),
+        );
         await pumpUntilFound(tester, find.text('Alpha'));
         expect(reads, 1);
         expect(posts, 1);
