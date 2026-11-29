@@ -2,6 +2,7 @@ import 'dart:math';
 
 import '../models/panel_notify.dart';
 import '../models/panel_notify_delivery.dart';
+import 'panel_action_recovery.dart';
 import 'panel_api_client.dart';
 
 class PanelNotifyManager {
@@ -78,9 +79,42 @@ class PanelNotifyManager {
     );
   }
 
-  Future<NotifyResult> status(String id) {
+  Future<NotifyResult> status(String id) async {
     if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(id)) {
       throw ArgumentError('通知提交标识无效');
+    }
+    final store = _api.actionStore;
+    if (store != null) {
+      final records = await (() async {
+        try {
+          return await store.load(_api.panelId);
+        } catch (_) {
+          throw const PanelApiException('手机操作记录无法读取，未推断通知配置结果');
+        }
+      })();
+      final matches = records
+          .where(
+            (record) =>
+                record.kind == 'notify_config' && record.requestId == id,
+          )
+          .toList();
+      if (matches.length > 1) {
+        throw const PanelApiException('通知操作身份不唯一，请从原操作记录核对');
+      }
+      if (matches.isNotEmpty) {
+        final receipt = await PanelActionRecoveryManager(
+          _api,
+          store,
+        ).query(matches.single);
+        return NotifyResult(
+          id,
+          receipt.saved,
+          false,
+          false,
+          false,
+          historicalOnly: true,
+        );
+      }
     }
     final path = '/api/notify/requests/$id';
     return _decode(

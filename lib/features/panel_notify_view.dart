@@ -20,15 +20,18 @@ class PanelNotifyView extends StatefulWidget {
   State<PanelNotifyView> createState() => _PanelNotifyViewState();
 }
 
-class _PanelNotifyViewState extends State<PanelNotifyView> {
+class _PanelNotifyViewState extends State<PanelNotifyView>
+    with WidgetsBindingObserver {
   final _search = TextEditingController();
-  late final _recovery = widget.recovery ?? PanelNotifyRecovery();
+  late PanelNotifyRecovery _recovery = widget.recovery ?? PanelNotifyRecovery();
   List<NotifyChannel> _channels = const [];
   PanelNotifyPage? _page;
   String _channel = '', _enabled = '';
   String? _error, _notice;
   bool _loading = false, _busy = false, _expired = false;
   int _generation = 0;
+  int _recoveryEpoch = 0;
+  bool _foreground = true, _recovering = false;
   NotifyDefaults? _defaults;
   bool _defaultConflict = false;
   final Set<String> _selected = {};
@@ -37,11 +40,43 @@ class _PanelNotifyViewState extends State<PanelNotifyView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
   }
 
   @override
+  void didUpdateWidget(covariant PanelNotifyView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.manager != widget.manager ||
+        oldWidget.recovery != widget.recovery) {
+      _generation++;
+      _recoveryEpoch++;
+      _recovery = widget.recovery ?? PanelNotifyRecovery();
+      _channels = const [];
+      _page = null;
+      _defaults = null;
+      _selected.clear();
+      _error = _notice = null;
+      _busy = _expired = _recovering = false;
+      _load();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    _recoveryEpoch++;
+    if (_recovering && mounted) {
+      setState(() {
+        _busy = _recovering = false;
+      });
+    }
+  }
+
+  @override
   void dispose() {
+    _recoveryEpoch++;
+    WidgetsBinding.instance.removeObserver(this);
     _search.dispose();
     super.dispose();
   }
@@ -114,19 +149,23 @@ class _PanelNotifyViewState extends State<PanelNotifyView> {
 
   Future<void> _recover() async {
     final id = _recovery.requestId;
-    if (id == null || _busy) return;
+    if (id == null || _busy || !_foreground) return;
+    final epoch = ++_recoveryEpoch;
     setState(() {
-      _busy = true;
+      _busy = _recovering = true;
       _error = null;
     });
     try {
       final result = await widget.manager.status(id);
-      if (!mounted) return;
+      if (!mounted || !_foreground || epoch != _recoveryEpoch) return;
       if (result.saved == true) {
         _recovery.requestId = null;
         setState(
-          () =>
-              _notice = result.currentMatches ? '原通知操作已完成' : '原通知操作已完成，此后配置有变化',
+          () => _notice = result.historicalOnly
+              ? '原通知配置已保存，请以当前列表为准'
+              : result.currentMatches
+              ? '原通知操作已完成'
+              : '原通知操作已完成，此后配置有变化',
         );
         _defaults = null;
         await _load(_page?.page ?? 1);
@@ -137,6 +176,7 @@ class _PanelNotifyViewState extends State<PanelNotifyView> {
           '已核对原提交未保存。结束恢复并重新读取当前通知？',
           '结束恢复',
         )) {
+          if (!mounted || !_foreground || epoch != _recoveryEpoch) return;
           _recovery.requestId = null;
           _defaults = null;
           await _load(_page?.page ?? 1);
@@ -145,9 +185,15 @@ class _PanelNotifyViewState extends State<PanelNotifyView> {
         setState(() => _notice = '原提交结果仍未知，请稍后重新查询');
       }
     } catch (error) {
-      await _failure(error);
+      if (mounted && _foreground && epoch == _recoveryEpoch) {
+        await _failure(error);
+      }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && epoch == _recoveryEpoch) {
+        setState(() {
+          _busy = _recovering = false;
+        });
+      }
     }
   }
 
@@ -643,6 +689,8 @@ class _NotifyEditorState extends State<_NotifyEditor>
       _foreground = true;
   bool _conflict = false;
   int _channelRevision = 0;
+  int _recoveryEpoch = 0;
+  bool _recovering = false;
   String? _error, _notice;
   Map<String, Object?>? _pending;
   NotifyChannel get _schema =>
@@ -663,16 +711,19 @@ class _NotifyEditorState extends State<_NotifyEditor>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _recoveryEpoch++;
     if (mounted) {
       setState(() {
         _foreground = state == AppLifecycleState.resumed;
         _revealed.clear();
+        if (_recovering) _busy = _recovering = false;
       });
     }
   }
 
   @override
   void dispose() {
+    _recoveryEpoch++;
     WidgetsBinding.instance.removeObserver(this);
     _name.dispose();
     for (final field in _fields.values) {
@@ -859,14 +910,15 @@ class _NotifyEditorState extends State<_NotifyEditor>
 
   Future<void> _recover() async {
     final id = widget.recovery.requestId;
-    if (id == null || _busy) return;
+    if (id == null || _busy || !_foreground) return;
+    final epoch = ++_recoveryEpoch;
     setState(() {
-      _busy = true;
+      _busy = _recovering = true;
       _error = null;
     });
     try {
       final result = await widget.manager.status(id);
-      if (!mounted) return;
+      if (!mounted || !_foreground || epoch != _recoveryEpoch) return;
       if (result.saved == true) {
         _saved();
         return;
@@ -878,6 +930,7 @@ class _NotifyEditorState extends State<_NotifyEditor>
           '保留表单并结束此次恢复？再次保存需要重新确认。',
           '结束恢复',
         )) {
+          if (!mounted || !_foreground || epoch != _recoveryEpoch) return;
           _clearPending();
           if (mounted) setState(() => _notice = '原操作未保存，表单已保留');
         }
@@ -885,9 +938,15 @@ class _NotifyEditorState extends State<_NotifyEditor>
         setState(() => _notice = '原提交结果仍未知，暂不能再次保存');
       }
     } catch (error) {
-      await _failure(error);
+      if (mounted && _foreground && epoch == _recoveryEpoch) {
+        await _failure(error);
+      }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && epoch == _recoveryEpoch) {
+        setState(() {
+          _busy = _recovering = false;
+        });
+      }
     }
   }
 

@@ -9,11 +9,12 @@ import 'package:fls_for_android/services/panel_tasks_manager.dart';
 import 'package:fls_for_android/services/panel_global_env_manager.dart';
 import 'package:fls_for_android/services/panel_config_manager.dart';
 import 'package:fls_for_android/services/panel_proxy_manager.dart';
+import 'package:fls_for_android/services/panel_notify_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-const _revision = '254a57c9bfdc0783579f7f999a666a508db166e1';
+const _revision = '926ac5912328dac5cf702a3d35542f1b4183c3e1';
 
 void main() {
   final backend = Platform.environment['FLS_PAIR_ROOT'];
@@ -270,6 +271,73 @@ void main() {
           throwsA(isA<PanelApiException>()),
         );
         expect((await proxies.fetchPage()).items, isEmpty);
+        final notifications = PanelNotifyManager(api);
+        await expectLater(
+          notifications.submit({
+            'action': 'new',
+            'request_id': 'ac' * 16,
+            'settings': {
+              'name': 'private-notification',
+              'channel': 'webhook',
+              'enabled': true,
+            },
+            'credentials': {
+              'WEBHOOK_URL': {
+                'action': 'replace',
+                'value': 'https://private.example/notify',
+              },
+            },
+          }),
+          throwsA(isA<PanelApiException>()),
+        );
+        final originalNotification =
+            (await notifications.fetchPage()).items.single;
+        await expectLater(
+          notifications.submit({
+            'action': 'edit',
+            'request_id': 'ad' * 16,
+            'item_id': originalNotification.id,
+            'version': originalNotification.version,
+            'settings': {'name': 'private-notification-edited'},
+          }),
+          throwsA(isA<PanelApiException>()),
+        );
+        final defaults = await notifications.defaults();
+        await expectLater(
+          notifications.submit({
+            'action': 'default',
+            'request_id': 'ae' * 16,
+            'version': defaults.version,
+            'default_ids': [originalNotification.id],
+          }),
+          throwsA(isA<PanelApiException>()),
+        );
+        final editedNotification = await notifications.fetch(
+          originalNotification.id,
+        );
+        await expectLater(
+          notifications.submit({
+            'action': 'toggle',
+            'request_id': 'af' * 16,
+            'item_id': editedNotification.id,
+            'version': editedNotification.version,
+            'enabled': false,
+          }),
+          throwsA(isA<PanelApiException>()),
+        );
+        final disabledNotification = await notifications.fetch(
+          originalNotification.id,
+        );
+        await expectLater(
+          notifications.submit({
+            'action': 'delete',
+            'request_id': 'ca' * 16,
+            'item_id': disabledNotification.id,
+            'version': disabledNotification.version,
+          }),
+          throwsA(isA<PanelApiException>()),
+        );
+        expect((await notifications.fetchPage()).items, isEmpty);
         final beforeRecovery = await http.get(
           Uri.parse(fixture['evidence_url'] as String),
         );
@@ -287,7 +355,7 @@ void main() {
           const SharedPanelActionStore(),
         );
         final records = await manager.load();
-        expect(records, hasLength(17));
+        expect(records, hasLength(22));
         for (final record in records) {
           final result = await manager.query(record);
           expect(result.saved, record.kind == 'proxy_check' ? isNull : isTrue);
@@ -327,6 +395,29 @@ void main() {
             );
             expect(result.results.single.targetId, originalProxy.id);
             expect(result.results.single.status, 'succeeded');
+          } else if (record.kind == 'notify_config') {
+            expect(
+              result.action,
+              {
+                'ac': 'new',
+                'ad': 'edit',
+                'ae': 'default',
+                'af': 'toggle',
+                'ca': 'delete',
+              }[record.requestId.substring(0, 2)],
+            );
+            if (result.action == 'default') {
+              expect(result.results, isEmpty);
+            } else {
+              expect(result.results.single.targetId, originalNotification.id);
+              expect(result.results.single.status, 'succeeded');
+            }
+            final historical = await PanelNotifyManager(
+              api,
+            ).status(record.requestId);
+            expect(historical.historicalOnly, true);
+            expect(historical.saved, true);
+            expect(historical.retryAllowed, false);
           } else {
             expect(result.results.single.status, 'succeeded');
           }
@@ -344,6 +435,10 @@ void main() {
         expect(local, isNot(contains('admin_token')));
         expect(local, isNot(contains(originalProxy.id)));
         expect(local, isNot(contains(originalProxy.version)));
+        expect(local, isNot(contains(originalNotification.id)));
+        expect(local, isNot(contains(originalNotification.version)));
+        expect(local, isNot(contains('WEBHOOK_URL')));
+        expect(local, isNot(contains('default_ids')));
         final evidence =
             jsonDecode(
                   (await http.get(
@@ -363,6 +458,9 @@ void main() {
         expect(evidence['check_files_unchanged'], isTrue);
         expect(evidence['check_launches'], ['9' * 32, '0' * 32, 'ab' * 16]);
         expect(evidence['check_probes'], hasLength(7));
+        expect(evidence['notify_deleted'], true);
+        expect(evidence['notify_files_unchanged'], true);
+        expect(evidence['notify_sends'], isEmpty);
         expect(evidence['receipt_bytes_unchanged'], isTrue);
         final mutations = (evidence['requests'] as List)
             .cast<Map>()
@@ -388,6 +486,7 @@ void main() {
           '/api/proxy/checks',
           '/api/proxy/checks/${'9' * 32}/retry',
           ...List.filled(2, '/api/proxy/settings'),
+          ...List.filled(5, '/api/notify/settings'),
         ]);
         expect(
           (await manager.load()).map((record) => record.requestId),
@@ -409,6 +508,11 @@ void main() {
             '9' * 32,
             '0' * 32,
             'ab' * 16,
+            'ac' * 16,
+            'ad' * 16,
+            'ae' * 16,
+            'af' * 16,
+            'ca' * 16,
           ]),
         );
       } finally {

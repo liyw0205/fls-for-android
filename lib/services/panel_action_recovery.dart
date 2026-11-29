@@ -53,7 +53,12 @@ class PanelActionReceipt {
         !row.containsKey('saved') ||
         (row['saved'] != null && row['saved'] is! bool) ||
         row['results'] is! List ||
-        (!{'global_env', 'config_save', 'config_apply'}.contains(record.kind) &&
+        (!{
+              'global_env',
+              'config_save',
+              'config_apply',
+              'notify_config',
+            }.contains(record.kind) &&
             (row['results'] as List).isEmpty) ||
         (row['results'] as List).length > 10000 ||
         (row.containsKey('reload_required') &&
@@ -110,10 +115,33 @@ class PanelActionReceipt {
                 : row['apply_status'] != 'unknown'))) {
       throw const FormatException('原应用配置结论无效');
     }
+    if (record.kind == 'notify_config' &&
+        (!{
+              'request_id',
+              'kind',
+              'action',
+              'state',
+              'saved',
+              'results',
+            }.containsAll(row.keys) ||
+            !{
+              'new',
+              'edit',
+              'toggle',
+              'delete',
+              'default',
+            }.contains(row['action']) ||
+            (row['state'] == 'recorded'
+                ? row['saved'] != true
+                : row['saved'] != null))) {
+      throw const FormatException('原通知配置结论无效');
+    }
     final results = <({String targetId, String status})>[];
     final ids = <String>{};
     for (final item in row['results'] as List) {
       if (item is! Map<String, dynamic> ||
+          (record.kind == 'notify_config' &&
+              !{'target_id', 'status'}.containsAll(item.keys)) ||
           item['target_id'] is! String ||
           (item['target_id'] as String).isEmpty ||
           (item['target_id'] as String).contains('\u0000') ||
@@ -154,11 +182,27 @@ class PanelActionReceipt {
                       results.single.status != 'unknown'))) {
       throw const FormatException('原代理操作结论无效');
     }
+    if (record.kind == 'notify_config' &&
+        (row['action'] == 'default'
+            ? results.isNotEmpty
+            : results.length != 1 ||
+                  results.single.targetId.length > 200 ||
+                  RegExp(r'[\x00-\x1f]').hasMatch(results.single.targetId) ||
+                  results.single.status !=
+                      (row['state'] == 'recorded' ? 'succeeded' : 'unknown'))) {
+      throw const FormatException('原通知配置目标无效');
+    }
     return PanelActionReceipt(
       record: record,
       state: row['state'] as String,
       saved: row['saved'] as bool?,
-      action: {'task', 'global_env', 'proxy_config'}.contains(record.kind)
+      action:
+          {
+            'task',
+            'global_env',
+            'proxy_config',
+            'notify_config',
+          }.contains(record.kind)
           ? row['action'] as String
           : null,
       changedCount: record.kind == 'global_env'
@@ -203,6 +247,7 @@ class PanelActionRecoveryManager {
       'config_apply' => '/api/config/action-requests/apply/${record.requestId}',
       'proxy_config' => '/api/proxy/action-requests/${record.requestId}',
       'proxy_check' => '/api/proxy/check-requests/${record.requestId}',
+      'notify_config' => '/api/notify/action-requests/${record.requestId}',
       'collection_save' => '/api/collection/requests/save/${record.requestId}',
       _ => '/api/collection/requests/delete/${record.requestId}',
     };

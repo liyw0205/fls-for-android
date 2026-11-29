@@ -45,7 +45,13 @@ def main():
         config.parent.mkdir(parents=True, exist_ok=True)
         config.write_text('private=original\n', encoding='utf-8')
         calls, originals = [], {}
-        launches, probes = [], []
+        launches, probes, sends = [], [], []
+
+        def unexpected_send(*args, **kwargs):
+            sends.append('unexpected')
+            raise AssertionError('Configuration recovery must never send a notification')
+
+        overrides.enter_context(patch('fls_manager.notify.send_one', side_effect=unexpected_send))
 
         def probe(_proxy, item):
             probes.append(item['mode'])
@@ -65,8 +71,8 @@ def main():
 
         @app.after_request
         def lose_reply(response):
-            if request.method == 'POST' and request.path.startswith(('/api/task/', '/api/collection/', '/api/tasks/', '/api/env/mutate', '/api/config/settings', '/api/config/apply', '/api/proxy/settings', '/api/proxy/checks')):
-                for directory in ('task_bulk_requests', 'collection_save_requests', 'collection_delete_requests', 'global_env_requests', 'config_requests', 'proxy_requests', 'proxy_checks'):
+            if request.method == 'POST' and request.path.startswith(('/api/task/', '/api/collection/', '/api/tasks/', '/api/env/mutate', '/api/config/settings', '/api/config/apply', '/api/proxy/settings', '/api/proxy/checks', '/api/notify/settings')):
+                for directory in ('task_bulk_requests', 'collection_save_requests', 'collection_delete_requests', 'global_env_requests', 'config_requests', 'proxy_requests', 'proxy_checks', 'notify_requests'):
                     for path in (base / 'data' / directory).glob('*.json'):
                         originals.setdefault(str(path), path.read_bytes())
                 for path in (base / '.task_config_requests').glob('*.json'):
@@ -84,6 +90,7 @@ def main():
         settings_snapshot = {}
         proxy_snapshot = {}
         check_snapshot = {}
+        notify_snapshot = {}
 
         @control.get('/evidence')
         def evidence():
@@ -102,6 +109,9 @@ def main():
             check_files = {str(path): path.read_bytes() for path in (base / 'data/proxy_checks').glob('*.json')}
             if not check_snapshot:
                 check_snapshot.update(check_files)
+            notify_files = {str(path): path.read_bytes() for path in (base / 'data/notify_requests').glob('*.json')}
+            if not notify_snapshot:
+                notify_snapshot.update(notify_files)
             return jsonify(requests=list(calls), pinned=models.get_task('task-a').get('pinned'),
                 config_saved=config.read_text(encoding='utf-8') == 'private=config-saved\n',
                 env_saved=models.load_global_env() == {'PRIVATE_KEY': 'private-later'},
@@ -113,6 +123,8 @@ def main():
                 proxy_files_unchanged=proxy_files == proxy_snapshot,
                 check_files_unchanged=check_files == check_snapshot,
                 check_launches=list(launches), check_probes=list(probes),
+                notify_deleted=load_config().get('notify_items') == [] and load_config().get('notify_default_ids') == [],
+                notify_files_unchanged=notify_files == notify_snapshot, notify_sends=list(sends),
                 receipt_bytes_unchanged=all(Path(path).read_bytes() == raw for path, raw in originals.items()))
 
         server = make_server('127.0.0.1', 0, DispatcherMiddleware(control, {'/action-pair': app}), request_handler=QuietHandler)

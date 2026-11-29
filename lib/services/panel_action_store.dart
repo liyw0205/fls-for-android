@@ -26,6 +26,7 @@ class PanelActionRecord {
     'config_apply',
     'proxy_config',
     'proxy_check',
+    'notify_config',
     'collection_save',
     'collection_delete',
   };

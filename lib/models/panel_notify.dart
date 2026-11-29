@@ -206,11 +206,13 @@ class NotifyResult {
     this.saved,
     this.currentMatches,
     this.confirmRequired,
-    this.retryAllowed,
-  );
+    this.retryAllowed, {
+    this.historicalOnly = false,
+  });
   final String requestId;
   final bool? saved;
   final bool currentMatches, confirmRequired, retryAllowed;
+  final bool historicalOnly;
 
   factory NotifyResult.parse(Object? raw, String id, {bool query = false}) {
     final row = _object(raw);

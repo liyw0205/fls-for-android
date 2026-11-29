@@ -40,6 +40,18 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
   }
 
   @override
+  void didUpdateWidget(covariant PanelActionRecoveryView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.manager != widget.manager) {
+      _generation++;
+      _records = null;
+      _results.clear();
+      _errors.clear();
+      unawaited(_load());
+    }
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _active = state == AppLifecycleState.resumed;
     _generation++;
@@ -137,6 +149,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
     'config_apply' => '应用已保存配置',
     'proxy_config' => '代理配置操作',
     'proxy_check' => '代理检测',
+    'notify_config' => '通知配置操作',
     _ => '任务操作',
   };
 
@@ -320,6 +333,17 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                               _ => '代理操作',
                             }),
                             const Text('原回执不代表当前代理配置'),
+                          ],
+                          if (record.kind == 'notify_config') ...[
+                            Text(switch (receipt.action) {
+                              'new' => '新增通知渠道',
+                              'edit' => '编辑通知渠道',
+                              'toggle' => '切换通知启用状态',
+                              'delete' => '删除通知渠道',
+                              'default' => '保存默认通知渠道选择',
+                              _ => '通知配置操作',
+                            }),
+                            const Text('原回执不代表当前通知配置'),
                           ],
                           if (record.kind == 'config_apply')
                             const Text('本次仅应用此前已保存的配置')
