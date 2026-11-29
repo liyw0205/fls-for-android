@@ -288,17 +288,6 @@ void main() {
         await focusScriptField(tester, name);
         await tester.enterText(name, 'renamed.py');
         await captureScriptLayout(tester, key, '$prefix-rename-keyboard');
-        final nameRender = tester
-            .state<EditableTextState>(
-              find.descendant(of: name, matching: find.byType(EditableText)),
-            )
-            .renderEditable;
-        debugPrint(
-          '$prefix rename before settling: '
-          'scroll=${nameRender.offset.pixels}, '
-          'viewport=${nameRender.size}, '
-          'boxes=${nameRender.getBoxesForSelection(const TextSelection(baseOffset: 0, extentOffset: 10))}',
-        );
         await tester.pumpAndSettle();
         expectScriptFieldTextVisible(tester, name, 'renamed.py');
         await captureScriptLayout(tester, key, '$prefix-rename-settled');

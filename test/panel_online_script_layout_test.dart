@@ -70,7 +70,7 @@ void main() {
         expect(reads.last.queryParameters['page'], '1');
         await captureScriptLayout(tester, key, '$prefix-catalog-keyboard');
         await tapScriptControl(tester, find.text(_script));
-        await pumpUntilFound(tester, find.text('每日归档结果。'));
+        await _loaded(tester);
         _hideKeyboard(tester);
         await tester.pumpAndSettle();
         await revealScriptControl(tester, find.text('每日归档结果。'));
@@ -491,6 +491,7 @@ void main() {
           await tapScriptControl(tester, find.byTooltip('选择文件'));
           await pumpUntilFound(tester, find.text(filename));
           final name = find.byType(TextField);
+          await captureScriptLayout(tester, key, '$prefix-import-before-focus');
           await focusScriptField(tester, name);
           await _keyboard(tester, size);
           await focusScriptField(tester, name);

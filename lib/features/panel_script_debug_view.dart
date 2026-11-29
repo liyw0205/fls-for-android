@@ -417,27 +417,35 @@ class _PanelScriptDebugViewState extends State<PanelScriptDebugView> {
             ),
         ],
       ),
-      body: Column(
-        children: [
-          if (_loading || _starting)
-            const LinearProgressIndicator(minHeight: 2),
-          if (_error != null)
-            MaterialBanner(
-              content: Text(_error!),
-              actions: [
-                TextButton(
-                  onPressed: _busy || _polling ? null : _refresh,
-                  child: const Text('查询原记录'),
-                ),
+      body: CustomScrollView(
+        controller: _logScroll,
+        slivers: [
+          SliverToBoxAdapter(
+            child: Column(
+              children: [
+                if (_loading || _starting)
+                  const LinearProgressIndicator(minHeight: 2),
+                if (_error != null)
+                  MaterialBanner(
+                    content: Text(_error!),
+                    actions: [
+                      TextButton(
+                        onPressed: _busy || _polling ? null : _refresh,
+                        child: const Text('查询原记录'),
+                      ),
+                    ],
+                  ),
+                if (_pendingRequestId != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                    child: SelectableText('原提交：$_pendingRequestId'),
+                  ),
               ],
             ),
-          if (_pendingRequestId != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-              child: SelectableText('原提交：$_pendingRequestId'),
-            ),
+          ),
           if (detail == null)
-            Expanded(
+            SliverFillRemaining(
+              hasScrollBody: false,
               child: Center(
                 child: _loading || _starting
                     ? const Column(
@@ -456,112 +464,103 @@ class _PanelScriptDebugViewState extends State<PanelScriptDebugView> {
               ),
             )
           else ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        _statusIcon(run!.status),
-                        color: run.status == 'failed'
-                            ? Theme.of(context).colorScheme.error
-                            : Theme.of(context).colorScheme.primary,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _statusLabel(run.status),
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                      ),
-                      if (!run.isActive && run.status != 'unknown')
-                        TextButton.icon(
-                          onPressed: !_trusted || _busy || _polling
-                              ? null
-                              : () => _start(newRun: true),
-                          icon: const Icon(Icons.replay),
-                          label: const Text('重新运行'),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  SelectableText(run.path),
-                  if (run.returnCode != null) Text('退出码：${run.returnCode}'),
-                  if (run.status == 'unknown')
-                    const Padding(
-                      padding: EdgeInsets.only(top: 6),
-                      child: Text('面板无法确认进程结果。请检查日志和系统进程后再决定是否重新运行。'),
-                    ),
-                  if (run.error.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: SelectableText(
-                        run.error,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            Expanded(
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
-                    child: Row(
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        const Expanded(child: Text('运行日志')),
-                        IconButton(
-                          tooltip: _followLog ? '暂停自动滚动' : '恢复自动滚动',
-                          onPressed: () =>
-                              setState(() => _followLog = !_followLog),
-                          icon: Icon(
-                            _followLog
-                                ? Icons.vertical_align_bottom
-                                : Icons.pause,
+                        Icon(
+                          _statusIcon(run!.status),
+                          color: run.status == 'failed'
+                              ? Theme.of(context).colorScheme.error
+                              : Theme.of(context).colorScheme.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _statusLabel(run.status),
+                            style: Theme.of(context).textTheme.titleMedium,
                           ),
                         ),
-                        IconButton(
-                          tooltip: '复制日志',
-                          onPressed: detail.log.isEmpty ? null : _copyLog,
-                          icon: const Icon(Icons.copy),
-                        ),
+                        if (!run.isActive && run.status != 'unknown')
+                          TextButton.icon(
+                            onPressed: !_trusted || _busy || _polling
+                                ? null
+                                : () => _start(newRun: true),
+                            icon: const Icon(Icons.replay),
+                            label: const Text('重新运行'),
+                          ),
                       ],
                     ),
-                  ),
-                  Expanded(
-                    child: Container(
-                      width: double.infinity,
-                      margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(6),
+                    const SizedBox(height: 4),
+                    SelectableText(run.path),
+                    if (run.returnCode != null) Text('退出码：${run.returnCode}'),
+                    if (run.status == 'unknown')
+                      const Padding(
+                        padding: EdgeInsets.only(top: 6),
+                        child: Text('面板无法确认进程结果。请检查日志和系统进程后再决定是否重新运行。'),
                       ),
-                      child: detail.log.isEmpty
-                          ? const Center(child: Text('暂无日志'))
-                          : SingleChildScrollView(
-                              controller: _logScroll,
-                              child: SelectionArea(
-                                child: Text(
-                                  detail.log,
-                                  style: const TextStyle(
-                                    fontFamily: 'monospace',
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ),
-                            ),
+                    if (run.error.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: SelectableText(
+                          run.error,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SliverToBoxAdapter(child: Divider(height: 1)),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+                child: Row(
+                  children: [
+                    const Expanded(child: Text('运行日志')),
+                    IconButton(
+                      tooltip: _followLog ? '暂停自动滚动' : '恢复自动滚动',
+                      onPressed: () => setState(() => _followLog = !_followLog),
+                      icon: Icon(
+                        _followLog ? Icons.vertical_align_bottom : Icons.pause,
+                      ),
                     ),
-                  ),
-                ],
+                    IconButton(
+                      tooltip: '复制日志',
+                      onPressed: detail.log.isEmpty ? null : _copyLog,
+                      icon: const Icon(Icons.copy),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Container(
+                width: double.infinity,
+                margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: detail.log.isEmpty
+                    ? const Center(child: Text('暂无日志'))
+                    : SelectionArea(
+                        child: Text(
+                          detail.log,
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
               ),
             ),
           ],
@@ -666,6 +665,7 @@ class _PanelScriptDebugHistoryViewState
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
+          scrollable: true,
           title: const Text('查询原调试提交'),
           content: TextField(
             autofocus: true,

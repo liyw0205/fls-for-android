@@ -144,7 +144,7 @@ Future<void> focusScriptField(WidgetTester tester, Finder field) async {
       );
     }
   }
-  expect(visible.width, greaterThanOrEqualTo(32));
+  expect(visible.width, greaterThanOrEqualTo(32), reason: geometry.join('; '));
   expect(visible.height, greaterThanOrEqualTo(32), reason: geometry.join('; '));
   expect(
     tester.hitTestOnBinding(visible.center).path.map((entry) => entry.target),

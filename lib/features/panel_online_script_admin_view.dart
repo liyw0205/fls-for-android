@@ -183,104 +183,126 @@ class _RefreshTabState extends State<_RefreshTab> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      if (_error != null)
-        MaterialBanner(
-          content: Text(_error!),
-          actions: [TextButton(onPressed: _load, child: const Text('重试'))],
-        ),
-      if (_loading) const LinearProgressIndicator(minHeight: 2),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+  Widget build(BuildContext context) => CustomScrollView(
+    slivers: [
+      SliverToBoxAdapter(
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (_proxies.isNotEmpty)
-              DropdownButtonFormField<String>(
-                initialValue: _proxyId,
-                decoration: const InputDecoration(labelText: '刷新代理'),
-                items: _proxies
-                    .map(
-                      (proxy) => DropdownMenuItem(
-                        value: '${proxy['id'] ?? ''}',
-                        child: Text(
-                          '${proxy['name'] ?? '未命名代理'}${proxy['type'] == null || proxy['type'] == '' ? '' : ' · ${proxy['type']}'}',
-                        ),
-                      ),
+            if (_error != null)
+              MaterialBanner(
+                content: Text(_error!),
+                actions: [
+                  TextButton(onPressed: _load, child: const Text('重试')),
+                ],
+              ),
+            if (_loading) const LinearProgressIndicator(minHeight: 2),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_proxies.isNotEmpty)
+                    DropdownButtonFormField<String>(
+                      initialValue: _proxyId,
+                      isExpanded: true,
+                      itemHeight: null,
+                      decoration: const InputDecoration(labelText: '刷新代理'),
+                      selectedItemBuilder: (_) => _proxies
+                          .map(
+                            (proxy) => Text(
+                              '${proxy['name'] ?? '未命名代理'}${proxy['type'] == null || proxy['type'] == '' ? '' : ' · ${proxy['type']}'}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          )
+                          .toList(),
+                      items: _proxies
+                          .map(
+                            (proxy) => DropdownMenuItem(
+                              value: '${proxy['id'] ?? ''}',
+                              child: Text(
+                                '${proxy['name'] ?? '未命名代理'}${proxy['type'] == null || proxy['type'] == '' ? '' : ' · ${proxy['type']}'}',
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) =>
+                          setState(() => _proxyId = value ?? ''),
                     )
-                    .toList(),
-                onChanged: (value) => setState(() => _proxyId = value ?? ''),
-              )
-            else
-              const Text('未配置启用的代理，将使用直连。'),
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: _loading || _submitting ? null : _start,
-              icon: _submitting
-                  ? const SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.sync),
-              label: Text(_submitting ? '正在提交' : '同步脚本源'),
+                  else
+                    const Text('未配置启用的代理，将使用直连。'),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: _loading || _submitting ? null : _start,
+                    icon: _submitting
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.sync),
+                    label: Text(_submitting ? '正在提交' : '同步脚本源'),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '最近同步',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '刷新历史',
+                    onPressed: _loading ? null : _load,
+                    icon: const Icon(Icons.refresh),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
       ),
-      const Divider(height: 1),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                '最近同步',
-                style: Theme.of(context).textTheme.titleMedium,
+      if (_history.isEmpty)
+        const SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(child: Text('暂无同步记录')),
+          ),
+        )
+      else
+        SliverList.separated(
+          itemCount: _history.length,
+          separatorBuilder: (_, _) => const Divider(height: 1),
+          itemBuilder: (context, index) {
+            final item = _history[index];
+            final status = item['status']?.toString() ?? '未知';
+            final running = item['running'] == true;
+            return ListTile(
+              leading: Icon(
+                running ? Icons.sync : Icons.history,
+                color: running ? Theme.of(context).colorScheme.primary : null,
               ),
-            ),
-            IconButton(
-              tooltip: '刷新历史',
-              onPressed: _loading ? null : _load,
-              icon: const Icon(Icons.refresh),
-            ),
-          ],
+              title: Text(status),
+              subtitle: Text(
+                [
+                  item['updated_at']?.toString() ?? '',
+                  PanelOnlineScriptsManager.sanitizeDiagnostic(
+                    item['error']?.toString() ?? '',
+                  ),
+                ].where((value) => value.isNotEmpty).join('\n'),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _open(item),
+            );
+          },
         ),
-      ),
-      Expanded(
-        child: _history.isEmpty
-            ? const Center(child: Text('暂无同步记录'))
-            : ListView.separated(
-                itemCount: _history.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (context, index) {
-                  final item = _history[index];
-                  final status = item['status']?.toString() ?? '未知';
-                  final running = item['running'] == true;
-                  return ListTile(
-                    leading: Icon(
-                      running ? Icons.sync : Icons.history,
-                      color: running
-                          ? Theme.of(context).colorScheme.primary
-                          : null,
-                    ),
-                    title: Text(status),
-                    subtitle: Text(
-                      [
-                        item['updated_at']?.toString() ?? '',
-                        PanelOnlineScriptsManager.sanitizeDiagnostic(
-                          item['error']?.toString() ?? '',
-                        ),
-                      ].where((value) => value.isNotEmpty).join('\n'),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => _open(item),
-                  );
-                },
-              ),
-      ),
     ],
   );
 
@@ -850,12 +872,9 @@ class _PanelOnlineScriptSourceEditorViewState
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('服务器当前缓存'),
-        content: SizedBox(
-          width: double.maxFinite,
-          height: 360,
-          child: SingleChildScrollView(child: SelectableText(current)),
-        ),
+        content: SelectableText(current),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
@@ -919,85 +938,92 @@ class _PanelOnlineScriptSourceEditorViewState
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      if (_error != null)
-        MaterialBanner(
-          content: Text(_error!),
-          actions: [
-            if (_conflictRevision != null)
-              TextButton(onPressed: _showCurrent, child: const Text('查看当前')),
-            if (_currentText != null && _controller.text != _currentText)
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => ListView(
+      children: [
+        if (_error != null)
+          MaterialBanner(
+            content: Text(_error!),
+            actions: [
+              if (_conflictRevision != null)
+                TextButton(onPressed: _showCurrent, child: const Text('查看当前')),
+              if (_currentText != null && _controller.text != _currentText)
+                TextButton(
+                  onPressed: _adoptCurrent,
+                  child: const Text('使用服务器版本'),
+                ),
+              if (_currentText != null && _controller.text != _currentText)
+                TextButton(
+                  onPressed: _continueWithDraft,
+                  child: const Text('保留草稿并继续'),
+                ),
               TextButton(
-                onPressed: _adoptCurrent,
-                child: const Text('使用服务器版本'),
+                onPressed: () => _load(
+                  replaceDraft: _conflictRevision == null ? true : false,
+                ),
+                child: const Text('重新读取'),
               ),
-            if (_currentText != null && _controller.text != _currentText)
-              TextButton(
-                onPressed: _continueWithDraft,
-                child: const Text('保留草稿并继续'),
+            ],
+          ),
+        if (_loading) const LinearProgressIndicator(minHeight: 2),
+        SizedBox(
+          height: (constraints.maxHeight - 100).clamp(
+            MediaQuery.textScalerOf(context).scale(160),
+            double.infinity,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: TextField(
+              controller: _controller,
+              enabled: !_loading && !_saving,
+              expands: true,
+              minLines: null,
+              maxLines: null,
+              textAlignVertical: TextAlignVertical.top,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+              decoration: const InputDecoration(
+                labelText: '在线脚本源 JSON',
+                alignLabelWithHint: true,
+                border: OutlineInputBorder(),
               ),
-            TextButton(
-              onPressed: () =>
-                  _load(replaceDraft: _conflictRevision == null ? true : false),
-              child: const Text('重新读取'),
-            ),
-          ],
-        ),
-      if (_loading) const LinearProgressIndicator(minHeight: 2),
-      Expanded(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: TextField(
-            controller: _controller,
-            enabled: !_loading && !_saving,
-            expands: true,
-            minLines: null,
-            maxLines: null,
-            textAlignVertical: TextAlignVertical.top,
-            style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-            decoration: const InputDecoration(
-              labelText: '在线脚本源 JSON',
-              alignLabelWithHint: true,
-              border: OutlineInputBorder(),
             ),
           ),
         ),
-      ),
-      SafeArea(
-        minimum: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-        child: Row(
-          children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: _loading || _saving ? null : _reloadSafely,
-                icon: const Icon(Icons.refresh),
-                label: const Text('重载'),
+        SafeArea(
+          minimum: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _loading || _saving ? null : _reloadSafely,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('重载'),
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: FilledButton.icon(
-                onPressed:
-                    _loading ||
-                        _saving ||
-                        _conflictRevision != null ||
-                        _revision.isEmpty
-                    ? null
-                    : _save,
-                icon: _saving
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.save),
-                label: Text(_saving ? '保存中' : '保存'),
+              const SizedBox(width: 12),
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed:
+                      _loading ||
+                          _saving ||
+                          _conflictRevision != null ||
+                          _revision.isEmpty
+                      ? null
+                      : _save,
+                  icon: _saving
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.save),
+                  label: Text(_saving ? '保存中' : '保存'),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
-    ],
+      ],
+    ),
   );
 }
 

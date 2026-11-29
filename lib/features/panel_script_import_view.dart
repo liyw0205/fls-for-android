@@ -497,12 +497,7 @@ class _PanelScriptImportViewState extends State<PanelScriptImportView> {
                   controller: _nameController,
                   enabled: !_submitting && _pendingRequestId == null,
                   textInputAction: TextInputAction.done,
-                  decoration: InputDecoration(
-                    labelText: '目標名称',
-                    prefixText: widget.currentPath.isEmpty
-                        ? 'scripts/'
-                        : 'scripts/${widget.currentPath}/',
-                  ),
+                  decoration: const InputDecoration(labelText: '目标名称'),
                 ),
                 if (source != null) ...[
                   const SizedBox(height: 4),

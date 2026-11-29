@@ -926,118 +926,151 @@ class _PanelOnlineScriptOptionsViewState
     final data = _data;
     return Scaffold(
       appBar: AppBar(title: Text(widget.importOnly ? '选择要导入的任务' : '安装选项')),
-      body: Column(
-        children: [
-          if (_error != null)
-            MaterialBanner(
-              content: Text(_error!),
-              actions: [TextButton(onPressed: _load, child: const Text('重试'))],
-            ),
-          if (data != null && data.proxies.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: DropdownButtonFormField<String>(
-                initialValue: data.proxies.any((proxy) => proxy.id == _proxyId)
-                    ? _proxyId
-                    : data.proxies.first.id,
-                decoration: const InputDecoration(labelText: '下载代理'),
-                items: data.proxies
-                    .map(
-                      (proxy) => DropdownMenuItem(
-                        value: proxy.id,
-                        child: Text(
-                          '${proxy.name}${proxy.type.isEmpty ? '' : ' · ${proxy.type}'}',
-                        ),
+      body: CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Column(
+              children: [
+                if (_error != null)
+                  MaterialBanner(
+                    content: Text(_error!),
+                    actions: [
+                      TextButton(onPressed: _load, child: const Text('重试')),
+                    ],
+                  ),
+                if (data != null && data.proxies.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: DropdownButtonFormField<String>(
+                      initialValue:
+                          data.proxies.any((proxy) => proxy.id == _proxyId)
+                          ? _proxyId
+                          : data.proxies.first.id,
+                      isExpanded: true,
+                      itemHeight: null,
+                      decoration: const InputDecoration(labelText: '下载代理'),
+                      selectedItemBuilder: (_) => data.proxies
+                          .map(
+                            (proxy) => Text(
+                              '${proxy.name}${proxy.type.isEmpty ? '' : ' · ${proxy.type}'}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          )
+                          .toList(),
+                      items: data.proxies
+                          .map(
+                            (proxy) => DropdownMenuItem(
+                              value: proxy.id,
+                              child: Text(
+                                '${proxy.name}${proxy.type.isEmpty ? '' : ' · ${proxy.type}'}',
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) =>
+                          setState(() => _proxyId = value ?? ''),
+                    ),
+                  ),
+                if (!widget.importOnly)
+                  SwitchListTile(
+                    value: _importTasks,
+                    onChanged: widget.script.hasTasks
+                        ? (value) => setState(() {
+                            _importTasks = value;
+                            if (!value) _enableTasks = false;
+                          })
+                        : null,
+                    title: const Text('导入附带任务'),
+                  ),
+                SwitchListTile(
+                  value: _enableTasks,
+                  onChanged: _importTasks
+                      ? (value) => setState(() => _enableTasks = value)
+                      : null,
+                  title: const Text('导入后启用任务'),
+                ),
+                if (_importTasks)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 8, 8),
+                    child: TextField(
+                      controller: _queryController,
+                      textInputAction: TextInputAction.search,
+                      onSubmitted: _submitSearch,
+                      decoration: InputDecoration(
+                        prefixIcon: const Icon(Icons.search),
+                        hintText: '筛选任务',
+                        suffixIcon: _query.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: '清除搜索',
+                                onPressed: () {
+                                  _queryController.clear();
+                                  _submitSearch('');
+                                },
+                                icon: const Icon(Icons.close),
+                              ),
                       ),
-                    )
-                    .toList(),
-                onChanged: (value) => setState(() => _proxyId = value ?? ''),
-              ),
+                    ),
+                  ),
+                if (_loading) const LinearProgressIndicator(minHeight: 2),
+              ],
             ),
-          if (!widget.importOnly)
-            SwitchListTile(
-              value: _importTasks,
-              onChanged: widget.script.hasTasks
-                  ? (value) => setState(() {
-                      _importTasks = value;
-                      if (!value) _enableTasks = false;
-                    })
-                  : null,
-              title: const Text('导入附带任务'),
-            ),
-          SwitchListTile(
-            value: _enableTasks,
-            onChanged: _importTasks
-                ? (value) => setState(() => _enableTasks = value)
-                : null,
-            title: const Text('导入后启用任务'),
           ),
-          if (_importTasks)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 8, 8),
-              child: TextField(
-                controller: _queryController,
-                textInputAction: TextInputAction.search,
-                onSubmitted: _submitSearch,
-                decoration: InputDecoration(
-                  prefixIcon: const Icon(Icons.search),
-                  hintText: '筛选任务',
-                  suffixIcon: _query.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: '清除搜索',
-                          onPressed: () {
-                            _queryController.clear();
-                            _submitSearch('');
-                          },
-                          icon: const Icon(Icons.close),
-                        ),
+          if (!_importTasks || data == null || data.tasks.isEmpty)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Center(
+                  child: Text(
+                    !_importTasks
+                        ? '默认不导入任何任务'
+                        : data == null
+                        ? '正在读取任务选项'
+                        : '没有可选任务',
+                  ),
                 ),
               ),
-            ),
-          if (_loading) const LinearProgressIndicator(minHeight: 2),
-          Expanded(
-            child: !_importTasks
-                ? const Center(child: Text('默认不导入任何任务'))
-                : data == null || data.tasks.isEmpty
-                ? Center(child: Text(data == null ? '正在读取任务选项' : '没有可选任务'))
-                : ListView.builder(
-                    itemCount: data.tasks.length,
-                    itemBuilder: (context, index) {
-                      final task = data.tasks[index];
-                      return CheckboxListTile(
-                        value: _selected.contains(task.index),
-                        onChanged: task.valid
-                            ? (checked) => setState(() {
-                                if (checked == true) {
-                                  _selected.add(task.index);
-                                } else {
-                                  _selected.remove(task.index);
-                                }
-                              })
-                            : null,
-                        title: Text(task.name),
-                        subtitle: Text(
-                          [
-                            if (task.cron.isNotEmpty) task.cron,
-                            if (task.command.isNotEmpty) task.command,
-                            if (task.variableNames.isNotEmpty)
-                              '变量：${task.variableNames.join(', ')}',
-                            if (!task.valid) task.validationError,
-                          ].join('\n'),
-                          maxLines: 4,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        controlAffinity: ListTileControlAffinity.leading,
-                      );
-                    },
+            )
+          else
+            SliverList.builder(
+              itemCount: data.tasks.length,
+              itemBuilder: (context, index) {
+                final task = data.tasks[index];
+                return CheckboxListTile(
+                  value: _selected.contains(task.index),
+                  onChanged: task.valid
+                      ? (checked) => setState(() {
+                          if (checked == true) {
+                            _selected.add(task.index);
+                          } else {
+                            _selected.remove(task.index);
+                          }
+                        })
+                      : null,
+                  title: Text(task.name),
+                  subtitle: Text(
+                    [
+                      if (task.cron.isNotEmpty) task.cron,
+                      if (task.command.isNotEmpty) task.command,
+                      if (task.variableNames.isNotEmpty)
+                        '变量：${task.variableNames.join(', ')}',
+                      if (!task.valid) task.validationError,
+                    ].join('\n'),
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
                   ),
-          ),
+                  controlAffinity: ListTileControlAffinity.leading,
+                );
+              },
+            ),
           if (_importTasks && data != null && data.pages > 1)
-            _PageControls(
-              page: data.page,
-              pages: data.pages,
-              onPage: (page) => _load(page: page),
+            SliverToBoxAdapter(
+              child: _PageControls(
+                page: data.page,
+                pages: data.pages,
+                onPage: (page) => _load(page: page),
+              ),
             ),
         ],
       ),
