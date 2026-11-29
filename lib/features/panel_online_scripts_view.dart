@@ -1551,7 +1551,13 @@ class _PanelOnlineTaskOperationViewState
               content: Text(_error!),
               actions: [TextButton(onPressed: _poll, child: const Text('重试'))],
             ),
-          Text(status, style: Theme.of(context).textTheme.titleLarge),
+          Text(
+            panelOnlineScriptStatusLabel(
+              status,
+              archived: state?['archived'] == true,
+            ),
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
           if (message != null && message.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(message),

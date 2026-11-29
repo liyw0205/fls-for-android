@@ -380,7 +380,7 @@ void main() {
         await tapScriptControl(tester, find.text('$_proxy · github').last);
         await tester.pumpAndSettle();
         await tapScriptControl(tester, find.text('结果未知'));
-        await pumpUntilFound(tester, find.text('unknown'));
+        await pumpUntilFound(tester, find.text('结果未知'));
         await revealScriptControl(tester, find.textContaining('GET https://'));
         await captureScriptLayout(tester, key, '$prefix-refresh-history');
         expect(find.textContaining('fixture-secret'), findsNothing);
@@ -450,12 +450,17 @@ void main() {
         );
         await _loaded(tester);
         await captureScriptLayout(tester, key, '$prefix-task-history');
+        expect(find.textContaining('unknown'), findsNothing);
+        expect(find.textContaining('结果未知'), findsOneWidget);
+        expect(find.byIcon(Icons.help_outline), findsOneWidget);
+        expect(find.byIcon(Icons.check_circle_outline), findsNothing);
         expectScriptSingleLineLabel(tester, find.text('任务导入'));
         expectScriptSingleLineLabel(tester, find.text('外部任务同步'));
         await tapScriptControl(tester, find.text('外部任务同步'));
         await _loaded(tester);
         await tapScriptControl(tester, find.text(_script));
         await pumpUntilFound(tester, find.text('外部任务同步记录'));
+        await pumpUntilFound(tester, find.text('结果未知'));
         await revealScriptControl(tester, find.text('归档记录'));
         await captureScriptLayout(tester, key, '$prefix-task-unknown');
         expect(find.textContaining('fixture-secret'), findsNothing);

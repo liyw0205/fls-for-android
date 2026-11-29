@@ -354,7 +354,7 @@ void main() {
         await tester.tap(find.byTooltip('刷新状态'));
         await pumpUntil(tester, () => reads == 2);
         await tester.tap(find.text('核对原请求'));
-        await pumpUntilFound(tester, find.text('completed'));
+        await pumpUntilFound(tester, find.text('已完成'));
         expect(reads, 3);
         expect(writes, 1);
         oldResponse.complete();
@@ -362,7 +362,7 @@ void main() {
           await Future<void>.delayed(const Duration(milliseconds: 50));
         });
         await tester.pump();
-        expect(find.text('completed'), findsOneWidget);
+        expect(find.text('已完成'), findsOneWidget);
         expect(unauthorized, 0);
         expect(writes, 1);
         await tester.pumpWidget(const SizedBox.shrink());

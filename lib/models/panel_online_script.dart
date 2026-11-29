@@ -1,3 +1,16 @@
+String panelOnlineScriptStatusLabel(String value, {bool archived = false}) {
+  final label = switch (value) {
+    'prepared' => '已准备，结果待确认',
+    'running' => '处理中',
+    'completed' || 'succeeded' => '已完成',
+    'failed' => '操作失败',
+    'unknown' || '' => '结果未知',
+    'scheduler_pending' => '已保存，调度器待恢复',
+    _ => value,
+  };
+  return archived ? '已归档 · $label' : label;
+}
+
 class PanelOnlineScript {
   const PanelOnlineScript({
     required this.id,

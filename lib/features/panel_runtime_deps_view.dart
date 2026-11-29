@@ -331,36 +331,39 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
                 children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                    child: SegmentedButton<_EnvironmentSection>(
-                      segments: const [
-                        ButtonSegment(
-                          value: _EnvironmentSection.dependencies,
-                          label: Text('依赖'),
-                          icon: Icon(Icons.extension_outlined),
-                        ),
-                        ButtonSegment(
-                          value: _EnvironmentSection.runtimes,
-                          label: Text('运行器'),
-                          icon: Icon(Icons.terminal_outlined),
-                        ),
-                        ButtonSegment(
-                          value: _EnvironmentSection.history,
-                          label: Text('历史'),
-                          icon: Icon(Icons.history),
-                        ),
-                      ],
-                      selected: {_section},
-                      onSelectionChanged: (selection) {
-                        setState(() => _section = selection.single);
-                        switch (selection.single) {
-                          case _EnvironmentSection.dependencies:
-                            unawaited(_loadPackages());
-                          case _EnvironmentSection.runtimes:
-                            unawaited(_loadRuntimes());
-                          case _EnvironmentSection.history:
-                            unawaited(_loadHistory());
-                        }
-                      },
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: SegmentedButton<_EnvironmentSection>(
+                        segments: const [
+                          ButtonSegment(
+                            value: _EnvironmentSection.dependencies,
+                            label: Text('依赖'),
+                            icon: Icon(Icons.extension_outlined),
+                          ),
+                          ButtonSegment(
+                            value: _EnvironmentSection.runtimes,
+                            label: Text('运行器'),
+                            icon: Icon(Icons.terminal_outlined),
+                          ),
+                          ButtonSegment(
+                            value: _EnvironmentSection.history,
+                            label: Text('历史'),
+                            icon: Icon(Icons.history),
+                          ),
+                        ],
+                        selected: {_section},
+                        onSelectionChanged: (selection) {
+                          setState(() => _section = selection.single);
+                          switch (selection.single) {
+                            case _EnvironmentSection.dependencies:
+                              unawaited(_loadPackages());
+                            case _EnvironmentSection.runtimes:
+                              unawaited(_loadRuntimes());
+                            case _EnvironmentSection.history:
+                              unawaited(_loadHistory());
+                          }
+                        },
+                      ),
                     ),
                   ),
                   if (_error != null)
@@ -617,16 +620,21 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
           };
           return ListTile(
             title: Text(runtime.name),
-            subtitle: Text(
-              [
-                runtime.suffix,
-                if (available && runtime.version.isNotEmpty) runtime.version,
-                if (!available && runtime.detail.isNotEmpty) runtime.detail,
-                if (!runtime.installable && runtime.installError.isNotEmpty)
-                  runtime.installError,
-              ].join(' · '),
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(statusLabel),
+                Text(
+                  [
+                    runtime.suffix,
+                    if (available && runtime.version.isNotEmpty)
+                      runtime.version,
+                    if (!available && runtime.detail.isNotEmpty) runtime.detail,
+                    if (!runtime.installable && runtime.installError.isNotEmpty)
+                      runtime.installError,
+                  ].join(' · '),
+                ),
+              ],
             ),
             leading: Icon(
               available ? Icons.check_circle_outline : Icons.terminal,
@@ -635,7 +643,7 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
                   : Theme.of(context).colorScheme.onSurfaceVariant,
             ),
             trailing: available
-                ? Text(statusLabel)
+                ? null
                 : runtime.installable
                 ? IconButton(
                     tooltip: '安装${runtime.name}',
@@ -657,17 +665,20 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
       SliverToBoxAdapter(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-          child: SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: '', label: Text('全部')),
-              ButtonSegment(value: 'dependency', label: Text('依赖')),
-              ButtonSegment(value: 'runtime', label: Text('运行器')),
-            ],
-            selected: {_historyKind},
-            onSelectionChanged: (values) {
-              setState(() => _historyKind = values.single);
-              unawaited(_loadHistory());
-            },
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: '', label: Text('全部')),
+                ButtonSegment(value: 'dependency', label: Text('依赖')),
+                ButtonSegment(value: 'runtime', label: Text('运行器')),
+              ],
+              selected: {_historyKind},
+              onSelectionChanged: (values) {
+                setState(() => _historyKind = values.single);
+                unawaited(_loadHistory());
+              },
+            ),
           ),
         ),
       ),

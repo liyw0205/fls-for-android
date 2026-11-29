@@ -356,7 +356,7 @@ void main() {
     addTearDown(api.close);
     await openRefresh(tester, api);
     await tester.tap(find.byTooltip('重试此任务源'));
-    await pumpUntilFound(tester, find.text('completed'));
+    await pumpUntilFound(tester, find.text('已完成'));
     expect(writes, 1);
     expect(taskReads, 1);
     await tester.pumpWidget(const SizedBox.shrink());

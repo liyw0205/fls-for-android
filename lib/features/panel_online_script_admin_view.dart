@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../models/panel_online_script.dart';
 import '../services/panel_api_client.dart';
 import '../services/panel_online_scripts_manager.dart';
 
@@ -289,7 +290,7 @@ class _RefreshTabState extends State<_RefreshTab> {
                 running ? Icons.sync : Icons.history,
                 color: running ? Theme.of(context).colorScheme.primary : null,
               ),
-              title: Text(status),
+              title: Text(panelOnlineScriptStatusLabel(status)),
               subtitle: Text(
                 [
                   item['updated_at']?.toString() ?? '',
@@ -614,7 +615,9 @@ class _RefreshJobViewState extends State<_RefreshJobView> {
               ],
             ),
           Text(
-            state?['status']?.toString() ?? '正在读取状态',
+            panelOnlineScriptStatusLabel(
+              state?['status']?.toString() ?? '正在读取状态',
+            ),
             style: Theme.of(context).textTheme.titleLarge,
           ),
           if (state?['message'] != null)
@@ -1126,21 +1129,24 @@ class _PanelOnlineScriptTaskHistoryViewState
         child: Row(
           children: [
             Expanded(
-              child: SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'import', label: Text('任务导入')),
-                  ButtonSegment(value: 'link', label: Text('外部任务同步')),
-                ],
-                selected: {_kind},
-                onSelectionChanged: (selected) {
-                  setState(() {
-                    _kind = selected.first;
-                    _items = const [];
-                    _offset = 0;
-                    _hasMore = false;
-                  });
-                  unawaited(_load());
-                },
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'import', label: Text('任务导入')),
+                    ButtonSegment(value: 'link', label: Text('外部任务同步')),
+                  ],
+                  selected: {_kind},
+                  onSelectionChanged: (selected) {
+                    setState(() {
+                      _kind = selected.first;
+                      _items = const [];
+                      _offset = 0;
+                      _hasMore = false;
+                    });
+                    unawaited(_load());
+                  },
+                ),
               ),
             ),
             IconButton(
@@ -1167,9 +1173,15 @@ class _PanelOnlineScriptTaskHistoryViewState
                   final item = _items[index];
                   return ListTile(
                     leading: Icon(
-                      item['active'] == true || item['retry_allowed'] == true
+                      item['active'] == true
                           ? Icons.pending_actions
-                          : Icons.check_circle_outline,
+                          : switch (item['state']) {
+                              'completed' => Icons.check_circle_outline,
+                              'failed' => Icons.error_outline,
+                              'unknown' => Icons.help_outline,
+                              'scheduler_pending' => Icons.schedule,
+                              _ => Icons.pending_actions,
+                            },
                     ),
                     title: Text(
                       item['script_name']?.toString() ??
@@ -1177,7 +1189,7 @@ class _PanelOnlineScriptTaskHistoryViewState
                           '脚本任务',
                     ),
                     subtitle: Text(
-                      '${item['state'] ?? '未知'} · ${item['updated_at'] ?? ''}',
+                      '${panelOnlineScriptStatusLabel(item['state']?.toString() ?? '', archived: item['archived'] == true)} · ${item['updated_at'] ?? ''}',
                     ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => _open(item),
@@ -1390,7 +1402,13 @@ class _TaskHistoryOperationViewState extends State<_TaskHistoryOperationView> {
                 ),
               ],
             ),
-          Text(status, style: Theme.of(context).textTheme.titleLarge),
+          Text(
+            panelOnlineScriptStatusLabel(
+              status,
+              archived: record?['archived'] == true,
+            ),
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
           const SizedBox(height: 8),
           if (record?['message'] != null || record?['error'] != null)
             Text(
