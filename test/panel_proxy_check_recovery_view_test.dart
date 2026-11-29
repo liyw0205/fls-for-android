@@ -316,7 +316,7 @@ void main() {
               return late.future;
             }
             reads++;
-            expect(request.url.path, '/api/proxy/checks/$id');
+            expectSync(request.url.path, '/api/proxy/checks/$id');
             return fresh.future;
           }),
         );
@@ -412,7 +412,7 @@ void main() {
               return late.future;
             }
             reads++;
-            expect(request.url.path, '/api/proxy/checks/$requestId');
+            expectSync(request.url.path, '/api/proxy/checks/$requestId');
             return fresh.future;
           }),
         );
