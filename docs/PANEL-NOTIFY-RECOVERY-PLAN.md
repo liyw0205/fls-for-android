@@ -1,8 +1,92 @@
 # 通知跨 APP 进程恢复
 
-本文件是代理检测恢复之后的 M5 接续方案，尚未实现。既有通知渠道、发送确认、
+本文件是代理检测恢复之后的 M5 接续方案。配置原回执的前后端已实现并通过完整
+配对 CI/APK；投递原请求持久恢复尚未实现。既有通知渠道、发送确认、
 历史与正文页面已经交付，见 [通知规格](PANEL-NOTIFY-PLAN.md)；不重复实现这些页面。
 两个仓库仅开发 develop，不发送真实通知，不因本批完成合并 main 或正式发布。
+
+## 2026-11-30 后端检查点
+
+- FLS `926ac5912328dac5cf702a3d35542f1b4183c3e1` / `20261130.1`（206）已推送
+  `develop`。新增 `GET /api/notify/action-requests/<request_id>`，kind 为
+  `notify_config`；只返回原 action、state、saved 和 results。default 的 results
+  为空，其他动作返回一个原目标 ID。completed 才确认保存，prepared/failed 保持未知。
+- 提取 `validate_notify_receipt`，原 reader 与新安全 reader 共用原 schema/HMAC
+  校验；新端点复用 1 MiB 上限、重复字段、文件/目录及安装身份和恢复占用保护。
+  不读取当前通知配置、任务引用或旧查询，不变更配置或发送通知；旧 Web/查询保持兼容。
+- 新测试的 Red 阶段五动作均因接口不存在返回 404。实现后通知相关五文件本机
+  63 项测试、124 个子用例通过；本机不提供硬链接，1 项跳过，双平台门禁继续覆盖。
+  跨类别安全回执/fixture 七文件扩展回归另有 49 项测试、187 个子用例通过，
+  6 项硬链接用例因本机能力跳过；两组测试有重叠，不将通过数量相加。
+- Native [46284669207](https://github.com/liyw0205/fls/actions/runs/46284669207)
+  全 17 jobs 成功。Linux storage-busy 335 项/607 子用例，Windows 329 项/6 跳过/
+  607 子用例；主 Linux 回归 1253 项/1 跳过/1222 子用例。各组有重叠不相加。
+  Module `46284669183`、Desktop `46284669153`、EXE `46284669147` 成功，
+  正式 Release 步骤均跳过。
+- APP 实现 `7e8e080` / `0.1.128+142` 的首轮 Android `46287003912` 在分析阶段
+  因新增 editor 测试三处缺少代码块而失败，尚未运行测试、没有 APK。`c972104` 补齐
+  代码块，格式后全仓 `dart analyze --fatal-infos` 明确无问题；修正提交
+  `c972104668d698abeba45c1de38efbfab980ac8c` 的
+  [Android 46287255378](https://github.com/liyw0205/fls-for-android/actions/runs/46287255378)
+  已通过格式/分析及代理门禁，但通知门禁为 85 通过/2 失败、没有 APK。两项为
+  list-manager 更换后新列表 HTTP 尚未完成时直接 pumpAndSettle 超时；测试补充等待
+  替代连接的 Alpha 行实际渲染，再检查旧 200/401 和原索引，保留所有业务断言。
+  修正提交 `e1dda9cdca111d8dd16043f13068309c211302d4` 的
+  [Android 46287564613](https://github.com/liyw0205/fls-for-android/actions/runs/46287564613)
+  已通过格式/分析、51 项代理门禁及本批全部 87 项通知门禁；完整测试最终为
+  1344 通过/1 失败，没有 APK。唯一失败是实际 action HTTP 配对的通知列表 503。
+  隔离 HTTP 可在首次读取时复现；`notification_config` 已校验缺省列表为空，却未
+  将缺省字段放入返回对象，导致列表/默认选择 KeyError。不能通过预填 fixture 或先
+  打开 Web 通知页掩盖首次使用缺陷。
+- FLS `0b57b31228a93289934c389803f9a1ab7f157f52` / `20261130.2`（207）在
+  内存返回已校验的缺省空列表，不写回配置、不发送通知，显式损坏仍拒绝读取。
+  新增首次使用、部分缺省和首次创建回归，修复前失败；相关六文件本机 65 项/
+  124 子用例通过、1 项硬链接能力跳过，原配置字节及零保存/发送断言保留。
+  [Native 46288787295](https://github.com/liyw0205/fls/actions/runs/46288787295)
+  全 17 jobs 成功；Module `46288787303`、Desktop `46288787289`、EXE `46288787248`
+  成功，正式 Release 均跳过。Linux storage-busy 337 项/610 子用例，Windows
+  331 项/6 跳过/610 子用例；Linux 主回归 1253 项/1 跳过/1222 子用例通过，
+  2 项既有 tar 警告；各组重叠不相加。
+  APP `877dc69b21c2ba98e5adb2ee79b620bda1fb337b` / `0.1.129+143` 的
+  [Android 46288860868](https://github.com/liyw0205/fls-for-android/actions/runs/46288860868)
+  已完整成功：格式/分析、51 项代理门禁、87 项通知门禁、全部 1345 项测试、
+  arm64 APK 构建和上传均通过，正式发布跳过。七组真实 HTTP 同步新 SHA，
+  旧版兼容仍固定 `ec318d8`；22 业务 POST 的实际 action HTTP 配对通过。
+  本机 201 文件格式及完整分析通过；最新成功包为 `.129+143`。
+- APP 增加五字段 `notify_config` 索引和严格白名单 DTO；有记录时只查询新原回执，
+  不伪造当前匹配或重试权限。默认选择无目标，保存历史与当前列表分开；重复 ID、
+  索引损坏、身份变化、后台或存储失败均阻止延迟派发。恢复页及通知页拒收后台、
+  销毁或 manager 更换后的旧 200/401。新增 54 项 manager/DTO 和 33 项 Widget 场景，
+  配对扩至 22 次业务 POST，配置五动作均丢回复、后续删渠道/默认改变后重建查询，
+  断言零发送及原回执字节不变；完整执行结果以上述 Android 工作流为准。
+- 本机最终 201 文件格式和全仓分析通过，Python 隔离 HTTP fixture 启动/退出成功。
+  Termux 不支持 Flutter tester，APP 测试以 Actions 为准。配置配对、APK 及
+  本批有限截图核验已完成，接投递恢复，不重复既有通知页面。
+
+## 开发 APK
+
+- [artifact 15321177963](https://github.com/liyw0205/fls-for-android/actions/runs/46288860868/artifacts/15321177963)，
+  到期 `2026-12-13T17:27:47Z`。本机 `.ai-memory/20261130/apk-877dc69/app-release.apk`，
+  已下载、未安装，11,845,453 bytes；SHA-256
+  `eb7ac8c2dc90b9d35e62918cbf51c78f5b7de086dd9f98c56709e0ae2b34d7a1`。
+- `aapt` 确认包 `top.fls.fls_for_android`、`0.1.129`/143、minSdk24/target35。
+  `apksigner verify` 成功、v2；公开证书为 Android Debug，SHA-256
+  `4172d13e1463b6691d5b32b5701c1dae99105aa3956e8510e6d402f9c6fe9b42`。
+  与 `.127` 证书不同，不承诺覆盖安装；M7 固定签名及升级保留数据验收仍开放，
+  未读取、生成或上传签名密钥，不做 ADB。
+
+## 本批界面证据
+
+APP `877dc69` 的 [UI artifact 15321218862](https://github.com/liyw0205/fls-for-android/actions/runs/46288860868/artifacts/15321218862)
+到期 `2026-12-13T17:23:56Z`。只提取通知恢复 32 帧：default/edit、浅深色、
+320×640/360×640/900×360/1280×720、结果和移除确认，均为双倍字号；集合、
+尺寸及非空像素基础检查通过，生成 16 张双帧联系图。
+
+实际审阅 6 张联系图共 12 个独立画面：default-light-320、edit-dark-320、
+default-dark-900、edit-light-360、default-dark-1280、edit-light-900；另复核
+320 确认和 900 结果原图。选中画面未见文字与操作相互遮挡，默认选择无假目标，
+未知和历史保存文案分开，移除确认说明保留后端记录。这只是本批有限审阅，
+不证明全量页面、全部字号/设备或用户手动视觉验收已完成。
 
 ## 实码核对
 
@@ -22,15 +106,16 @@
   重新检测的新历史行不同，后续attempt不改变原请求结论。prepared/running未知；
   completed仍可能是unknown，不能将“有最终回执”等同“接收端已收到”。
 - APP `PanelNotifyManager.submit/sendTest/retryDelivery`已统一经PanelApiClient派发；
-  当前PanelActionRecord索引未包含通知类别。status/deliveryStatus仍使用旧DTO，
-  接入时须区分当前详情和历史结论，不能伪造currentMatches或重试权限。
+  本批已接 `notify_config` 索引与历史配置 DTO；`notify_delivery` 尚未接入，
+  deliveryStatus 仍使用旧 DTO。配置恢复不伪造 currentMatches 或重试权限。
 
 ## 第一批：配置原回执
 
-1. 先增加失败回归，再实现独立request-only端点和notify_config类别；具体路径在
-   实施时固定并更新配对测试，保留旧Web及旧原生契约。复用有界字节、重复字段、
-   文件/目录身份、安装身份及storage busy保护，提取并保留原schema/HMAC校验。
-2. completed才确认原配置保存，prepared/failed保持未知；不读当前配置或任务引用，
+1. 后端已先增加失败回归并实现独立 `GET /api/notify/action-requests/<id>` 和
+   `notify_config` 类别，APP 配对已固定新 SHA，完整结果见上方。保留旧 Web 及旧原生契约；
+   复用有界字节、重复字段、文件/目录身份、安装身份及 storage busy 保护，
+   提取并保留原 schema/HMAC 校验，准确终态见上方检查点。
+2. 后端已实现 completed 才确认原配置保存，prepared/failed 保持未知；不读当前配置或任务引用，
    不调用mutate/sender，不返回地址、接收端、凭据、before/after/intent/签名。
    default单独表达默认渠道选择保存，不为了复用单target DTO制造虚构目标ID。
 3. APP在五种动作POST前写入同样五字段索引；重复ID、存储失败及代次变化阻止派发。
@@ -59,4 +144,5 @@
 各批完成双方版本递增、确切提交配对、Linux/Windows及完整APP工作流、真实HTTP
 零重放和窄屏/大字/浅深主题审阅。测试只覆盖注入sender，真实通知由用户在专用
 接收端手动验收。随后继续文件/日志/备份/维护等域恢复和全量矩阵、视觉与M7；
-本方案不能作为通知恢复已实现或整个Goal完成的证据。
+配置恢复已由本文件所列确切配对验证；投递恢复仍是计划，不能据此认为通知全域
+恢复或整个 Goal 已完成。
