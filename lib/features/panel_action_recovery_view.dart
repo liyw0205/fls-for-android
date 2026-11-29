@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../models/panel_proxy_check.dart';
+import '../models/panel_notify_delivery.dart';
 import '../services/panel_action_recovery.dart';
 import '../services/panel_action_store.dart';
 import '../services/panel_api_client.dart';
@@ -150,6 +151,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
     'proxy_config' => '代理配置操作',
     'proxy_check' => '代理检测',
     'notify_config' => '通知配置操作',
+    'notify_delivery' => '通知投递',
     _ => '任务操作',
   };
 
@@ -279,6 +281,15 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                             ),
                           ),
                         if (receipt != null) ...[
+                          if (receipt.notifyDelivery case final delivery?) ...[
+                            Text(
+                              '${delivery.action == 'test' ? '测试通知' : '重新投递'} · 第 ${delivery.attempt} 次',
+                            ),
+                            SelectableText('投递：${delivery.deliveryId}'),
+                            Text(notifyDeliveryLabel(delivery.status)),
+                            Text(notifyDeliveryMessage(delivery.code)),
+                            const Text('仅表示原次尝试，不代表当前投递状态'),
+                          ],
                           if (receipt.proxyCheck case final check?) ...[
                             Text(
                               '${check.kind == 'test' ? '连接检测' : '质量检测'} · ${proxyCheckStateLabel(check.status)}',

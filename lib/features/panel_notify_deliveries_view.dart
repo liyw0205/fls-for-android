@@ -22,23 +22,69 @@ class PanelNotifyDeliveriesView extends StatefulWidget {
       _PanelNotifyDeliveriesViewState();
 }
 
-class _PanelNotifyDeliveriesViewState extends State<PanelNotifyDeliveriesView> {
+class _PanelNotifyDeliveriesViewState extends State<PanelNotifyDeliveriesView>
+    with WidgetsBindingObserver {
   NotifyDeliveryPage? _page;
   List<NotifyChannel> _channels = const [];
   String _status = '', _channel = '';
   String? _error;
   bool _loading = false;
+  bool _foreground = true, _expired = false;
   int _generation = 0;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
   }
+
+  @override
+  void dispose() {
+    _generation++;
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant PanelNotifyDeliveriesView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.manager != widget.manager ||
+        oldWidget.recovery != widget.recovery) {
+      _generation++;
+      _page = null;
+      _channels = const [];
+      _status = _channel = '';
+      _loading = _expired = false;
+      _error = null;
+      if (_foreground) unawaited(_load());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _generation++;
+    setState(() {
+      _foreground = state == AppLifecycleState.resumed;
+      _page = null;
+      _error = null;
+      _loading = false;
+    });
+    if (_foreground && !_expired) unawaited(_load());
+  }
+
+  bool _current(int generation, PanelNotifyManager manager) =>
+      mounted &&
+      _foreground &&
+      !_expired &&
+      generation == _generation &&
+      identical(manager, widget.manager);
 
   Future<void> _failure(Object error) async {
     if (!mounted) return;
     if (error is PanelApiException && error.statusCode == 401) {
+      _expired = true;
+      setState(() => _page = null);
       await widget.onUnauthorized(error);
       return;
     }
@@ -48,27 +94,28 @@ class _PanelNotifyDeliveriesViewState extends State<PanelNotifyDeliveriesView> {
   }
 
   Future<void> _load([int page = 1]) async {
+    if (!_foreground || _expired) return;
     final generation = ++_generation;
+    final manager = widget.manager;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final channels = _channels.isEmpty
-          ? await widget.manager.schema()
-          : _channels;
-      final result = await widget.manager.deliveryHistory(
+      final channels = _channels.isEmpty ? await manager.schema() : _channels;
+      if (!_current(generation, manager)) return;
+      final result = await manager.deliveryHistory(
         page: page,
         status: _status,
         channel: _channel,
       );
-      if (!mounted || generation != _generation) return;
+      if (!_current(generation, manager)) return;
       setState(() {
         _channels = channels;
         _page = result;
       });
     } catch (error) {
-      if (generation == _generation) await _failure(error);
+      if (_current(generation, manager)) await _failure(error);
     } finally {
       if (mounted && generation == _generation) {
         setState(() => _loading = false);
@@ -77,6 +124,8 @@ class _PanelNotifyDeliveriesViewState extends State<PanelNotifyDeliveriesView> {
   }
 
   Future<void> _open({String? deliveryId, String? requestId}) async {
+    final generation = _generation;
+    final manager = widget.manager;
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => PanelNotifyDeliveryView(
@@ -88,7 +137,7 @@ class _PanelNotifyDeliveriesViewState extends State<PanelNotifyDeliveriesView> {
         ),
       ),
     );
-    if (mounted) await _load(_page?.page ?? 1);
+    if (_current(generation, manager)) await _load(_page?.page ?? 1);
   }
 
   @override
@@ -104,119 +153,129 @@ class _PanelNotifyDeliveriesViewState extends State<PanelNotifyDeliveriesView> {
       ],
     ),
     body: SafeArea(
-      child: ListView(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
+      child: !_foreground
+          ? const SizedBox()
+          : ListView(
               children: [
-                DropdownButtonFormField<String>(
-                  initialValue: _status,
-                  isExpanded: true,
-                  isDense: false,
-                  itemHeight: null,
-                  decoration: const InputDecoration(labelText: '投递状态'),
-                  items: [
-                    const DropdownMenuItem(value: '', child: Text('全部状态')),
-                    for (final status in notifyDeliveryStates)
-                      DropdownMenuItem(
-                        value: status,
-                        child: Text(notifyDeliveryLabel(status)),
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    children: [
+                      DropdownButtonFormField<String>(
+                        initialValue: _status,
+                        isExpanded: true,
+                        isDense: false,
+                        itemHeight: null,
+                        decoration: const InputDecoration(labelText: '投递状态'),
+                        items: [
+                          const DropdownMenuItem(
+                            value: '',
+                            child: Text('全部状态'),
+                          ),
+                          for (final status in notifyDeliveryStates)
+                            DropdownMenuItem(
+                              value: status,
+                              child: Text(notifyDeliveryLabel(status)),
+                            ),
+                        ],
+                        onChanged: _loading
+                            ? null
+                            : (value) {
+                                setState(() => _status = value!);
+                                _load();
+                              },
                       ),
-                  ],
-                  onChanged: _loading
-                      ? null
-                      : (value) {
-                          setState(() => _status = value!);
-                          _load();
-                        },
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: _channel,
-                  isExpanded: true,
-                  isDense: false,
-                  itemHeight: null,
-                  decoration: const InputDecoration(labelText: '渠道类型'),
-                  items: [
-                    const DropdownMenuItem(value: '', child: Text('全部渠道')),
-                    for (final channel in _channels)
-                      DropdownMenuItem(
-                        value: channel.id,
-                        child: Text(channel.name),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        initialValue: _channel,
+                        isExpanded: true,
+                        isDense: false,
+                        itemHeight: null,
+                        decoration: const InputDecoration(labelText: '渠道类型'),
+                        items: [
+                          const DropdownMenuItem(
+                            value: '',
+                            child: Text('全部渠道'),
+                          ),
+                          for (final channel in _channels)
+                            DropdownMenuItem(
+                              value: channel.id,
+                              child: Text(channel.name),
+                            ),
+                        ],
+                        onChanged: _loading
+                            ? null
+                            : (value) {
+                                setState(() => _channel = value!);
+                                _load();
+                              },
                       ),
-                  ],
-                  onChanged: _loading
-                      ? null
-                      : (value) {
-                          setState(() => _channel = value!);
-                          _load();
-                        },
+                    ],
+                  ),
                 ),
-              ],
-            ),
-          ),
-          if (_loading) const LinearProgressIndicator(),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: SelectableText(_error!),
-            ),
-          if (widget.recovery.deliveryRequests.isNotEmpty)
-            ExpansionTile(
-              title: Text('原投递请求 (${widget.recovery.deliveryRequests.length})'),
-              initiallyExpanded: true,
-              children: [
-                for (final id in widget.recovery.deliveryRequests)
+                if (_loading) const LinearProgressIndicator(),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: SelectableText(_error!),
+                  ),
+                if (widget.recovery.deliveryRequests.isNotEmpty)
+                  ExpansionTile(
+                    title: Text(
+                      '原投递请求 (${widget.recovery.deliveryRequests.length})',
+                    ),
+                    initiallyExpanded: true,
+                    children: [
+                      for (final id in widget.recovery.deliveryRequests)
+                        ListTile(
+                          title: const Text('查询原投递'),
+                          subtitle: Text(id, overflow: TextOverflow.ellipsis),
+                          trailing: const Icon(Icons.sync),
+                          onTap: () => _open(requestId: id),
+                        ),
+                    ],
+                  ),
+                if (_page?.items.isEmpty == true)
+                  const ListTile(title: Text('暂无投递记录')),
+                for (final item in _page?.items ?? <NotifyDelivery>[]) ...[
                   ListTile(
-                    title: const Text('查询原投递'),
-                    subtitle: Text(id, overflow: TextOverflow.ellipsis),
-                    trailing: const Icon(Icons.sync),
-                    onTap: () => _open(requestId: id),
+                    title: Text(item.name.isEmpty ? item.channel : item.name),
+                    subtitle: Text(
+                      '${notifyDeliveryLabel(item.status)} · 第 ${item.attempt} 次\n${item.updatedAt}${item.truncated ? '\n正文已截断' : ''}',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _open(deliveryId: item.id),
+                  ),
+                  const Divider(height: 1),
+                ],
+                if (_page != null)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      IconButton(
+                        tooltip: '上一页',
+                        onPressed: _loading || _page!.page <= 1
+                            ? null
+                            : () => _load(_page!.page - 1),
+                        icon: const Icon(Icons.chevron_left),
+                      ),
+                      Expanded(
+                        child: Text(
+                          '${_page!.page} / ${_page!.pages} · ${_page!.total} 条',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '下一页',
+                        onPressed: _loading || _page!.page >= _page!.pages
+                            ? null
+                            : () => _load(_page!.page + 1),
+                        icon: const Icon(Icons.chevron_right),
+                      ),
+                    ],
                   ),
               ],
             ),
-          if (_page?.items.isEmpty == true)
-            const ListTile(title: Text('暂无投递记录')),
-          for (final item in _page?.items ?? <NotifyDelivery>[]) ...[
-            ListTile(
-              title: Text(item.name.isEmpty ? item.channel : item.name),
-              subtitle: Text(
-                '${notifyDeliveryLabel(item.status)} · 第 ${item.attempt} 次\n${item.updatedAt}${item.truncated ? '\n正文已截断' : ''}',
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => _open(deliveryId: item.id),
-            ),
-            const Divider(height: 1),
-          ],
-          if (_page != null)
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                IconButton(
-                  tooltip: '上一页',
-                  onPressed: _loading || _page!.page <= 1
-                      ? null
-                      : () => _load(_page!.page - 1),
-                  icon: const Icon(Icons.chevron_left),
-                ),
-                Expanded(
-                  child: Text(
-                    '${_page!.page} / ${_page!.pages} · ${_page!.total} 条',
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-                IconButton(
-                  tooltip: '下一页',
-                  onPressed: _loading || _page!.page >= _page!.pages
-                      ? null
-                      : () => _load(_page!.page + 1),
-                  icon: const Icon(Icons.chevron_right),
-                ),
-              ],
-            ),
-        ],
-      ),
     ),
   );
 }
@@ -267,6 +326,32 @@ class _PanelNotifyDeliveryViewState extends State<PanelNotifyDeliveryView>
   }
 
   @override
+  void didUpdateWidget(covariant PanelNotifyDeliveryView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.manager != widget.manager ||
+        oldWidget.recovery != widget.recovery ||
+        oldWidget.requestId != widget.requestId ||
+        oldWidget.deliveryId != widget.deliveryId) {
+      _timer?.cancel();
+      _generation++;
+      _requestId = widget.requestId;
+      _deliveryId = widget.deliveryId;
+      _request = null;
+      _item = null;
+      _error = null;
+      _busy = _expired = false;
+      if (_foreground) unawaited(_load());
+    }
+  }
+
+  bool _current(int generation, PanelNotifyManager manager) =>
+      mounted &&
+      _foreground &&
+      !_expired &&
+      generation == _generation &&
+      identical(manager, widget.manager);
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _timer?.cancel();
     _generation++;
@@ -274,6 +359,9 @@ class _PanelNotifyDeliveryViewState extends State<PanelNotifyDeliveryView>
     setState(() {
       _foreground = state == AppLifecycleState.resumed;
       _item = null;
+      _request = null;
+      _error = null;
+      _busy = false;
     });
     if (_foreground && !_busy && !_expired) _load();
   }
@@ -297,6 +385,7 @@ class _PanelNotifyDeliveryViewState extends State<PanelNotifyDeliveryView>
   Future<void> _load({bool reveal = false}) async {
     if (_busy || _expired || !_foreground) return;
     final generation = ++_generation;
+    final manager = widget.manager;
     _timer?.cancel();
     setState(() {
       _busy = true;
@@ -305,9 +394,9 @@ class _PanelNotifyDeliveryViewState extends State<PanelNotifyDeliveryView>
     try {
       NotifyDeliveryRequest? receipt;
       if (_requestId != null) {
-        receipt = await widget.manager.deliveryStatus(_requestId!);
+        receipt = await manager.deliveryStatus(_requestId!);
       }
-      if (!mounted || !_foreground || _expired || generation != _generation) {
+      if (!_current(generation, manager)) {
         return;
       }
       if (receipt != null) {
@@ -319,19 +408,17 @@ class _PanelNotifyDeliveryViewState extends State<PanelNotifyDeliveryView>
       }
       final item = _deliveryId == null || receipt?.historyAvailable == false
           ? null
-          : await widget.manager.delivery(_deliveryId!, reveal: reveal);
-      if (!mounted || !_foreground || _expired || generation != _generation) {
+          : await manager.delivery(_deliveryId!, reveal: reveal);
+      if (!_current(generation, manager)) {
         return;
       }
       setState(() => _item = item);
     } catch (error) {
-      await _failure(error);
+      if (_current(generation, manager)) await _failure(error);
     } finally {
-      if (mounted) {
+      if (mounted && generation == _generation) {
         setState(() => _busy = false);
-        if (generation != _generation && _foreground && !_expired) {
-          unawaited(_load());
-        } else if (_foreground &&
+        if (_foreground &&
             !_expired &&
             _error == null &&
             (_request?.active == true || _item?.status == 'running')) {
@@ -345,13 +432,16 @@ class _PanelNotifyDeliveryViewState extends State<PanelNotifyDeliveryView>
     final original = _item;
     String? submittedId;
     if (_busy || original == null || !original.retryAllowed) return;
+    final generation = ++_generation;
+    final manager = widget.manager;
+    final recovery = widget.recovery;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      final current = await widget.manager.delivery(original.id);
-      if (!mounted || !_foreground) return;
+      final current = await manager.delivery(original.id);
+      if (!mounted || !_current(generation, manager)) return;
       if (!current.retryAllowed) {
         setState(() {
           _item = current;
@@ -362,47 +452,50 @@ class _PanelNotifyDeliveryViewState extends State<PanelNotifyDeliveryView>
       final channel = await showDialog<PanelNotifyItem>(
         context: context,
         builder: (_) => _ChannelPicker(
-          manager: widget.manager,
-          onUnauthorized: widget.onUnauthorized,
+          manager: manager,
+          onUnauthorized: (error) async {
+            if (_current(generation, manager)) await _failure(error);
+          },
         ),
       );
-      if (!mounted || !_foreground || channel == null) return;
+      if (!mounted || !_current(generation, manager) || channel == null) return;
       final confirmed = await _confirm(
         context,
         '重新投递？',
         '原记录第 ${current.attempt} 次：${notifyDeliveryLabel(current.status)}\n本次渠道：${channel.name}\n${current.truncated ? '保存的正文已截断，将只发送截断后的内容。\n' : ''}原通知可能已经送达。请先核对接收端，本次会增加一次投递尝试。',
         '确认重新投递',
       );
-      if (!confirmed || !mounted || !_foreground) return;
+      if (!confirmed || !_current(generation, manager)) return;
       final id = PanelNotifyManager.newRequestId();
       submittedId = id;
-      widget.recovery.deliveryRequests.add(id);
+      recovery.deliveryRequests.add(id);
       _requestId = id;
       _request = null;
       _item = null;
-      final receipt = await widget.manager.retryDelivery(
+      final receipt = await manager.retryDelivery(
         current,
         channel,
         id,
         confirmTruncated: current.truncated,
       );
-      if (!mounted) return;
+      if (!_current(generation, manager)) return;
       setState(() => _request = receipt);
     } catch (error) {
+      if (!_current(generation, manager)) return;
       if (error is PanelApiException &&
           error.statusCode != 401 &&
           error.data?['accepted'] == false &&
           submittedId != null) {
-        widget.recovery.deliveryRequests.remove(submittedId);
+        recovery.deliveryRequests.remove(submittedId);
         _requestId = null;
         _request = null;
         _item = original;
       }
       await _failure(error);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && generation == _generation) setState(() => _busy = false);
     }
-    if (mounted && !_expired && _error == null) await _load();
+    if (_current(generation, manager) && _error == null) await _load();
   }
 
   @override
@@ -437,7 +530,12 @@ class _PanelNotifyDeliveryViewState extends State<PanelNotifyDeliveryView>
                           ),
                           if (_request != null)
                             Text(notifyDeliveryMessage(_request!.code)),
-                          if (_request?.historyAvailable == false &&
+                          if (_request?.historicalOnly == true) ...[
+                            Text('原次尝试：第 ${_request!.attempt} 次'),
+                            const Text('仅表示原次尝试，不代表当前投递状态'),
+                          ],
+                          if (_request?.historicalOnly == false &&
+                              _request?.historyAvailable == false &&
                               _request?.historical == true)
                             const Text('原请求已结束，投递明细已清理。'),
                           if (_request != null &&

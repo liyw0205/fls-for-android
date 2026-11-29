@@ -1,4 +1,5 @@
 import '../models/panel_proxy_check.dart';
+import '../models/panel_notify_delivery.dart';
 import 'panel_action_store.dart';
 import 'panel_api_client.dart';
 
@@ -16,6 +17,7 @@ class PanelActionReceipt {
     this.applyStatus,
     this.reauthRequired = false,
     this.proxyCheck,
+    this.notifyDelivery,
   });
 
   final PanelActionRecord record;
@@ -29,6 +31,7 @@ class PanelActionReceipt {
   final String? applyStatus;
   final bool reauthRequired;
   final PanelProxyCheckReceipt? proxyCheck;
+  final PanelNotifyDeliveryReceipt? notifyDelivery;
   final List<({String targetId, String status})> results;
 
   factory PanelActionReceipt.fromJson(Object? value, PanelActionRecord record) {
@@ -36,6 +39,20 @@ class PanelActionReceipt {
       throw const FormatException('原操作查询响应无效');
     }
     final row = value['receipt'];
+    if (record.kind == 'notify_delivery') {
+      final delivery = PanelNotifyDeliveryReceipt.fromJson(
+        row,
+        record.requestId,
+      );
+      return PanelActionReceipt(
+        record: record,
+        state: delivery.state,
+        saved: null,
+        results: const [],
+        action: delivery.action,
+        notifyDelivery: delivery,
+      );
+    }
     if (record.kind == 'proxy_check') {
       final check = PanelProxyCheckReceipt.fromJson(row, record.requestId);
       return PanelActionReceipt(
@@ -248,6 +265,8 @@ class PanelActionRecoveryManager {
       'proxy_config' => '/api/proxy/action-requests/${record.requestId}',
       'proxy_check' => '/api/proxy/check-requests/${record.requestId}',
       'notify_config' => '/api/notify/action-requests/${record.requestId}',
+      'notify_delivery' =>
+        '/api/notify/delivery-action-requests/${record.requestId}',
       'collection_save' => '/api/collection/requests/save/${record.requestId}',
       _ => '/api/collection/requests/delete/${record.requestId}',
     };

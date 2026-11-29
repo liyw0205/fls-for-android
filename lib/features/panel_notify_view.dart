@@ -31,7 +31,7 @@ class _PanelNotifyViewState extends State<PanelNotifyView>
   bool _loading = false, _busy = false, _expired = false;
   int _generation = 0;
   int _recoveryEpoch = 0;
-  bool _foreground = true, _recovering = false;
+  bool _foreground = true, _recovering = false, _sending = false;
   NotifyDefaults? _defaults;
   bool _defaultConflict = false;
   final Set<String> _selected = {};
@@ -57,7 +57,7 @@ class _PanelNotifyViewState extends State<PanelNotifyView>
       _defaults = null;
       _selected.clear();
       _error = _notice = null;
-      _busy = _expired = _recovering = false;
+      _busy = _expired = _recovering = _sending = false;
       _load();
     }
   }
@@ -66,9 +66,9 @@ class _PanelNotifyViewState extends State<PanelNotifyView>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
     _recoveryEpoch++;
-    if (_recovering && mounted) {
+    if ((_recovering || _sending) && mounted) {
       setState(() {
-        _busy = _recovering = false;
+        _busy = _recovering = _sending = false;
       });
     }
   }
@@ -293,6 +293,15 @@ class _PanelNotifyViewState extends State<PanelNotifyView>
 
   Future<void> _test(PanelNotifyItem item) async {
     if (_locked || !item.enabled) return;
+    final epoch = ++_recoveryEpoch;
+    final manager = widget.manager;
+    final recovery = _recovery;
+    bool current() =>
+        mounted &&
+        _foreground &&
+        !_expired &&
+        epoch == _recoveryEpoch &&
+        identical(manager, widget.manager);
     if (!await _confirm(
       context,
       '发送测试通知？',
@@ -301,28 +310,31 @@ class _PanelNotifyViewState extends State<PanelNotifyView>
     )) {
       return;
     }
-    if (!mounted) return;
+    if (!current()) return;
     final id = PanelNotifyManager.newRequestId();
-    _recovery.deliveryRequests.add(id);
+    recovery.deliveryRequests.add(id);
     var rejected = false;
     setState(() {
-      _busy = true;
+      _busy = _sending = true;
       _error = null;
     });
     try {
-      await widget.manager.sendTest(item, id);
+      await manager.sendTest(item, id);
     } catch (error) {
+      if (!current()) return;
       if (error is PanelApiException &&
           error.statusCode != 401 &&
           error.data?['accepted'] == false) {
         rejected = true;
-        _recovery.deliveryRequests.remove(id);
+        recovery.deliveryRequests.remove(id);
       }
       await _failure(error);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && epoch == _recoveryEpoch) {
+        setState(() => _busy = _sending = false);
+      }
     }
-    if (mounted && !_expired && !rejected) await _deliveries(requestId: id);
+    if (current() && !rejected) await _deliveries(requestId: id);
   }
 
   Future<void> _editDefaults() async {

@@ -206,9 +206,35 @@ class PanelNotifyManager {
     );
   }
 
-  Future<NotifyDeliveryRequest> deliveryStatus(String id) {
+  Future<NotifyDeliveryRequest> deliveryStatus(String id) async {
     if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(id)) {
       throw ArgumentError('通知投递提交标识无效');
+    }
+    final store = _api.actionStore;
+    if (store != null) {
+      final records = await (() async {
+        try {
+          return await store.load(_api.panelId);
+        } catch (_) {
+          throw const PanelApiException('手机操作记录无法读取，未推断通知投递结果');
+        }
+      })();
+      final matches = records
+          .where(
+            (record) =>
+                record.kind == 'notify_delivery' && record.requestId == id,
+          )
+          .toList();
+      if (matches.length > 1) {
+        throw const PanelApiException('通知投递身份不唯一，请从原操作记录核对');
+      }
+      if (matches.isNotEmpty) {
+        final receipt = await PanelActionRecoveryManager(
+          _api,
+          store,
+        ).query(matches.single);
+        return receipt.notifyDelivery!.toRequest();
+      }
     }
     final path = '/api/notify/delivery-requests/$id';
     return _decode(

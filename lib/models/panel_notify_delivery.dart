@@ -32,6 +32,88 @@ String notifyDeliveryMessage(String code) => switch (code) {
   _ => '投递结果无法确认，请核对接收端后再决定是否重试',
 };
 
+class PanelNotifyDeliveryReceipt {
+  const PanelNotifyDeliveryReceipt({
+    required this.requestId,
+    required this.action,
+    required this.state,
+    required this.deliveryId,
+    required this.attempt,
+    required this.status,
+    required this.code,
+  });
+
+  final String requestId, action, state, deliveryId, status, code;
+  final int attempt;
+
+  factory PanelNotifyDeliveryReceipt.fromJson(Object? raw, String id) {
+    final row = _map(raw);
+    const fields = {
+      'request_id',
+      'kind',
+      'action',
+      'state',
+      'delivery_id',
+      'attempt',
+      'status',
+      'code',
+    };
+    if (row.length != fields.length ||
+        !fields.containsAll(row.keys) ||
+        !_requestId.hasMatch(id) ||
+        row['request_id'] != id ||
+        row['kind'] != 'notify_delivery' ||
+        !{'test', 'retry'}.contains(row['action']) ||
+        !{'recorded', 'unknown'}.contains(row['state']) ||
+        !_validAttempt(row['attempt']) ||
+        (row['action'] == 'test'
+            ? row['attempt'] != 1
+            : (row['attempt'] as int) < 2) ||
+        !{'succeeded', 'failed', 'unknown'}.contains(row['status']) ||
+        (row['status'] == 'succeeded' && row['code'] != 'accepted') ||
+        (row['status'] == 'failed' &&
+            !{'invalid_config', 'start_failed'}.contains(row['code'])) ||
+        (row['status'] == 'unknown' &&
+            !{
+              'upstream_rejected',
+              'invalid_response',
+              'network_error',
+              'timeout',
+              'response_limit',
+              'redirect',
+              'interrupted',
+            }.contains(row['code'])) ||
+        (row['state'] == 'unknown' &&
+            (row['status'] != 'unknown' || row['code'] != 'interrupted'))) {
+      throw const FormatException('原通知投递结论无效');
+    }
+    final deliveryId = _text(row['delivery_id'], 200);
+    if (deliveryId != deliveryId.trim()) {
+      throw const FormatException('原投递标识无效');
+    }
+    return PanelNotifyDeliveryReceipt(
+      requestId: id,
+      action: row['action'] as String,
+      state: row['state'] as String,
+      deliveryId: deliveryId,
+      attempt: row['attempt'] as int,
+      status: row['status'] as String,
+      code: row['code'] as String,
+    );
+  }
+
+  NotifyDeliveryRequest toRequest() => NotifyDeliveryRequest(
+    id: requestId,
+    status: status,
+    active: false,
+    historical: state == 'recorded',
+    historicalOnly: true,
+    deliveryId: deliveryId,
+    attempt: attempt,
+    code: code,
+  );
+}
+
 class NotifyDeliveryRequest {
   const NotifyDeliveryRequest({
     required this.id,
@@ -45,9 +127,11 @@ class NotifyDeliveryRequest {
     this.code = '',
     this.historyAvailable = false,
     this.currentMatches = false,
+    this.historicalOnly = false,
   });
   final String id, status, deliveryId, itemId, code;
   final bool active, historical, historyAvailable, currentMatches;
+  final bool historicalOnly;
   final int attempt;
   final int? currentAttempt;
   bool get unresolved => status == 'missing' || status == 'unknown';

@@ -261,6 +261,10 @@ class PanelApiClient {
     if (route == '/api/config/apply') return 'config_apply';
     if (route == '/api/proxy/settings') return 'proxy_config';
     if (route == '/api/notify/settings') return 'notify_config';
+    if (route == '/api/notify/deliveries/test' ||
+        RegExp(r'^/api/notify/deliveries/[^/]+/retry$').hasMatch(route)) {
+      return 'notify_delivery';
+    }
     if (route == '/api/proxy/checks' ||
         RegExp(r'^/api/proxy/checks/[^/]+/retry$').hasMatch(route)) {
       return 'proxy_check';

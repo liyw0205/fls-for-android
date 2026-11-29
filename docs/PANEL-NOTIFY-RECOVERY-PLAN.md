@@ -1,9 +1,29 @@
 # 通知跨 APP 进程恢复
 
 本文件是代理检测恢复之后的 M5 接续方案。配置原回执的前后端已实现并通过完整
-配对 CI/APK；投递原请求持久恢复尚未实现。既有通知渠道、发送确认、
+配对 CI/APK；投递原请求持久恢复候选已实现，完整 APP CI/APK 待验证。既有通知渠道、发送确认、
 历史与正文页面已经交付，见 [通知规格](PANEL-NOTIFY-PLAN.md)；不重复实现这些页面。
 两个仓库仅开发 develop，不发送真实通知，不因本批完成合并 main 或正式发布。
+
+## 投递恢复开发检查点
+
+- FLS `047ece6fe184d4cb92c616fe8df306101dd50159` / `20261130.3`（208）已推 develop，
+  新增 `GET /api/notify/delivery-action-requests/<id>`，kind `notify_delivery`。
+  只返回原 action/state/delivery_id/attempt/status/code，不返回渠道、正文或当前历史。
+  prepared/running 保持 unknown/interrupted，completed 可仍为 unknown；受理不代表已读。
+- 提取原 `validate_delivery_receipt` 保留 HMAC/schema，独立 reader 使用 16KiB 上限、
+  重复字段、软硬链接、目录/安装身份及 storage busy 保护；额外校验尝试身份、时间及
+  状态/code 一致性，不改变旧 Web/原生查询语义。
+- 新回归原结果在实现前返回 404；实现后五文件本机 52 项、207 子用例通过，3 项平台
+  能力跳过。一次测试夹具在首次请求后才注册 before_request，被 Flask 拒绝；已将注册
+  移到首次请求之前，保留身份和占用业务断言。三打包成功；Native `46293588853` 运行中。
+- APP `.130+144` 候选接入派发前五字段索引、严格独立 DTO、管理页/详情的原次尝试展示。
+  有持久记录只读新回执，身份歧义、损坏或缺失拒绝回落当前历史；历史结论不解锁重发。
+  列表、详情、测试发送处理后台/销毁/manager 替换的旧响应，短暂后台也使旧确认失效。
+- 新独立 HTTP fixture 固定该后端 SHA，注入 sender，原测试 timeout 后显式 retry accepted。
+  两次 POST 均丢回复，随后清历史、删渠道并禁止旧 live reader；本机实际 HTTP 已通过，
+  两份原结论和原字节不变，恰好两次注入发送，fixture 正常退出。原配置配对仍要求零发送。
+  APP 完整测试与截图/APK 以随后实际工作流结果为准，不能把本机 HTTP 当作 APP 已通过。
 
 ## 2026-11-30 后端检查点
 
@@ -106,8 +126,8 @@ default-dark-900、edit-light-360、default-dark-1280、edit-light-900；另复�
   重新检测的新历史行不同，后续attempt不改变原请求结论。prepared/running未知；
   completed仍可能是unknown，不能将“有最终回执”等同“接收端已收到”。
 - APP `PanelNotifyManager.submit/sendTest/retryDelivery`已统一经PanelApiClient派发；
-  本批已接 `notify_config` 索引与历史配置 DTO；`notify_delivery` 尚未接入，
-  deliveryStatus 仍使用旧 DTO。配置恢复不伪造 currentMatches 或重试权限。
+  已接 `notify_config`，本次候选增加 `notify_delivery` 索引与独立历史 DTO；
+  deliveryStatus 有记录只查原回执，无记录保留旧后端兼容。配置恢复不伪造 currentMatches 或重试权限。
 
 ## 第一批：配置原回执
 
@@ -144,5 +164,5 @@ default-dark-900、edit-light-360、default-dark-1280、edit-light-900；另复�
 各批完成双方版本递增、确切提交配对、Linux/Windows及完整APP工作流、真实HTTP
 零重放和窄屏/大字/浅深主题审阅。测试只覆盖注入sender，真实通知由用户在专用
 接收端手动验收。随后继续文件/日志/备份/维护等域恢复和全量矩阵、视觉与M7；
-配置恢复已由本文件所列确切配对验证；投递恢复仍是计划，不能据此认为通知全域
+配置恢复已由本文件所列确切配对验证；投递恢复候选仍待完整 APP CI/APK，不能据此认为通知全域
 恢复或整个 Goal 已完成。
