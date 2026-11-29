@@ -432,7 +432,7 @@ void main() {
           if (request.url.path == '/api/collections') {
             return _json({
               'ok': true,
-              'items': [if (saved != null) saved],
+              'items': [?saved],
               'page': 1,
               'pages': 1,
               'total': saved == null ? 0 : 1,
