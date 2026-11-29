@@ -146,6 +146,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
     'collection_delete' => '删除合集',
     'task_config' => '保存任务配置',
     'task_save' => '任务新建或编辑',
+    'script_file' => '文件新建、编辑或删除',
     'global_env' => '全局变量操作',
     'config_save' => '保存应用配置',
     'config_apply' => '应用已保存配置',
@@ -282,6 +283,11 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                             ),
                           ),
                         if (receipt != null) ...[
+                          if (receipt.scriptFile case final file?) ...[
+                            Text(file.actionLabel),
+                            Text(file.resultLabel),
+                            const Text('原回执不代表当前文件状态'),
+                          ],
                           if (receipt.taskSave case final save?) ...[
                             Text(
                               save.action == 'create' ? '原请求新建任务' : '原请求编辑任务',
@@ -372,7 +378,8 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                           ],
                           if (record.kind == 'config_apply')
                             const Text('本次仅应用此前已保存的配置')
-                          else if (receipt.saved != null)
+                          else if (receipt.saved != null &&
+                              receipt.scriptFile == null)
                             Text(receipt.saved! ? '原操作已保存' : '原操作未保存'),
                           if (receipt.applyStatus != null) ...[
                             Text(switch (receipt.applyStatus) {

@@ -269,6 +269,12 @@ class PanelApiClient {
 
   String? _actionKind(String method, String path, Object? body) {
     final route = Uri.parse(path).path;
+    if ({'POST', 'PUT', 'DELETE'}.contains(method) &&
+        route == '/api/scripts/file' &&
+        body is Map &&
+        body['record_result'] == true) {
+      return 'script_file';
+    }
     if (body is Map &&
         body['record_result'] == true &&
         (method == 'POST' && route == '/api/tasks' ||
@@ -310,8 +316,8 @@ class PanelApiClient {
     }
     final installation = await fetchInstallationIdentity();
     if (installation == null) {
-      if (kind == 'task_save') {
-        throw const PanelApiException('无法记录任务保存的面板身份，未提交操作');
+      if ({'task_save', 'script_file'}.contains(kind)) {
+        throw const PanelApiException('无法记录操作的面板身份，未提交操作');
       }
       return null;
     }
@@ -505,8 +511,11 @@ class PanelApiClient {
     void Function()? beforeSend,
   }) => _sendJson('PUT', path, body: body, beforeSend: beforeSend);
 
-  Future<Object?> deleteJson(String path, Object? body) =>
-      _sendJson('DELETE', path, body: body);
+  Future<Object?> deleteJson(
+    String path,
+    Object? body, {
+    void Function()? beforeSend,
+  }) => _sendJson('DELETE', path, body: body, beforeSend: beforeSend);
 
   Future<Object?> postMultipartFile(
     String path, {

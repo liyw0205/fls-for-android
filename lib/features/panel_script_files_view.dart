@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../models/panel_script_file.dart';
+import '../models/panel_script_file_receipt.dart';
 import '../services/panel_api_client.dart';
 import '../services/panel_script_files_manager.dart';
 import '../services/panel_script_import_manager.dart';
@@ -35,7 +36,8 @@ class PanelScriptFilesView extends StatefulWidget {
   State<PanelScriptFilesView> createState() => PanelScriptFilesViewState();
 }
 
-class PanelScriptFilesViewState extends State<PanelScriptFilesView> {
+class PanelScriptFilesViewState extends State<PanelScriptFilesView>
+    with WidgetsBindingObserver {
   final _searchController = TextEditingController();
   PanelScriptFilePage? _data;
   String _path = '';
@@ -43,17 +45,62 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView> {
   String? _error;
   bool _loading = true;
   int _request = 0;
+  int _epoch = 0;
+  bool _foreground = true;
+  bool _fileBusy = false;
+  ({String requestId, String action})? _filePending;
+  PanelScriptFileReceipt? _fileReceipt;
+  String? _fileError;
+
+  bool get _canWrite => _foreground && !_fileBusy && _filePending == null;
+  bool _current(int epoch, PanelScriptFilesManager manager) =>
+      mounted &&
+      _foreground &&
+      epoch == _epoch &&
+      identical(widget.manager, manager);
 
   Future<void> refresh() => _load(page: _data?.page ?? 1);
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_load());
   }
 
   @override
+  void didUpdateWidget(covariant PanelScriptFilesView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.manager, widget.manager)) {
+      _epoch++;
+      _request++;
+      _filePending = null;
+      _fileReceipt = null;
+      _fileError = null;
+      _fileBusy = false;
+      _data = null;
+      _path = '';
+      _query = '';
+      _searchController.clear();
+      if (_foreground) unawaited(_load());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _epoch++;
+    _request++;
+    setState(() {
+      _foreground = state == AppLifecycleState.resumed;
+      _fileBusy = false;
+    });
+    if (_foreground && _loading) unawaited(_load());
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _epoch++;
     _request++;
     _searchController.dispose();
     super.dispose();
@@ -99,18 +146,24 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView> {
       await _load();
       return;
     }
+    final manager = widget.manager;
+    final epoch = _epoch;
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => _PanelScriptFileEditorView(
           path: item.path,
-          manager: widget.manager,
+          manager: manager,
+          parentCurrent: () =>
+              mounted && _foreground && identical(widget.manager, manager),
           debugManager: widget.debugManager,
           closeFileListOnUnauthorized: !widget.embedded,
           onUnauthorized: widget.onUnauthorized,
         ),
       ),
     );
-    if (saved == true && mounted) await _load(page: _data?.page ?? 1);
+    if (saved == true && _current(epoch, manager)) {
+      await _load(page: _data?.page ?? 1);
+    }
   }
 
   Future<void> _openPull() async {
@@ -244,9 +297,12 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView> {
   }
 
   Future<void> _delete(PanelScriptFileItem item) async {
+    if (!_canWrite) return;
+    final epoch = ++_epoch;
+    final manager = widget.manager;
     try {
-      final preview = await widget.manager.previewDelete(item.path);
-      if (!mounted) return;
+      final preview = await manager.previewDelete(item.path);
+      if (!mounted || !_current(epoch, manager)) return;
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
@@ -299,22 +355,45 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView> {
           ],
         ),
       );
-      if (confirmed != true || !mounted) return;
+      if (confirmed != true || !_current(epoch, manager)) return;
+      final requestId = _newOperationId();
+      setState(() {
+        _fileBusy = true;
+        _fileError = null;
+        _fileReceipt = null;
+        _filePending = manager.hasFileRecovery
+            ? (requestId: requestId, action: 'delete')
+            : null;
+      });
 
       try {
-        await widget.manager.deleteFile(
+        await manager.deleteFile(
           path: preview.path,
           revision: preview.revision,
           confirmReferences: preview.references.isNotEmpty,
+          requestId: requestId,
+          beforeDispatch: () {
+            if (!_current(epoch, manager)) {
+              throw const PanelApiException('文件页面已变化，未提交删除');
+            }
+          },
         );
       } catch (error) {
+        if (!_current(epoch, manager)) return;
+        if (manager.usesFileReceipts(requestId) == false) {
+          setState(() => _filePending = null);
+        }
         if (error is PanelApiException && error.statusCode == 401) {
           await _handleUnauthorized(error, routesToClose: 1);
           return;
         }
+        if (_filePending != null) {
+          setState(() => _fileError = error.toString());
+          return;
+        }
         if (error is PanelApiException && error.statusCode == 409) {
           await _load(page: 1);
-          if (mounted) {
+          if (mounted && _current(epoch, manager)) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(content: Text('文件或任务引用已变化，请重新检查后再删除')),
             );
@@ -324,8 +403,10 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView> {
         if (error is PanelApiException &&
             (error.statusCode == null || error.statusCode! >= 500)) {
           try {
-            await widget.manager.previewDelete(preview.path);
+            await manager.previewDelete(preview.path);
+            if (!_current(epoch, manager)) return;
           } on PanelApiException catch (statusError) {
+            if (!_current(epoch, manager)) return;
             if (statusError.statusCode == 404) {
               if (mounted) {
                 ScaffoldMessenger.of(
@@ -340,9 +421,9 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView> {
               return;
             }
           }
-          if (mounted) {
+          if (mounted && _current(epoch, manager)) {
             await _load(page: 1);
-            if (mounted) {
+            if (mounted && _current(epoch, manager)) {
               ScaffoldMessenger.of(
                 context,
               ).showSnackBar(const SnackBar(content: Text('删除结果未知，已刷新目录确认状态')));
@@ -353,13 +434,14 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView> {
         rethrow;
       }
 
-      if (!mounted) return;
+      if (!mounted || !_current(epoch, manager)) return;
+      setState(() => _filePending = null);
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('已删除 ${preview.path}')));
       await _load(page: 1);
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || !_current(epoch, manager)) return;
       if (error is PanelApiException && error.statusCode == 401) {
         await _handleUnauthorized(error, routesToClose: 1);
         return;
@@ -367,6 +449,8 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
+      if (_current(epoch, manager)) setState(() => _fileBusy = false);
     }
   }
 
@@ -450,17 +534,40 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView> {
   }
 
   Future<void> _create() async {
+    if (!_canWrite) return;
+    final epoch = ++_epoch;
+    final manager = widget.manager;
+    final parent = _path;
     final created = await showDialog<_CreateScriptEntry>(
       context: context,
       builder: (_) => const _CreateScriptEntryDialog(),
     );
-    if (created == null || !mounted) return;
-    final path = _path.isEmpty ? created.name : '$_path/${created.name}';
+    if (created == null || !_current(epoch, manager) || parent != _path) return;
+    final path = parent.isEmpty ? created.name : '$parent/${created.name}';
+    final requestId = _newOperationId();
+    setState(() {
+      _fileBusy = true;
+      _fileReceipt = null;
+      _fileError = null;
+      _filePending = manager.hasFileRecovery
+          ? (requestId: requestId, action: 'create_${created.kind}')
+          : null;
+    });
     try {
-      await widget.manager.createFile(path: path, kind: created.kind);
-      if (!mounted) return;
+      await manager.createFile(
+        path: path,
+        kind: created.kind,
+        requestId: requestId,
+        beforeDispatch: () {
+          if (!_current(epoch, manager)) {
+            throw const PanelApiException('文件页面已变化，未提交新建');
+          }
+        },
+      );
+      if (!_current(epoch, manager)) return;
+      setState(() => _filePending = null);
       await _load(page: 1);
-      if (created.kind == 'file' && mounted) {
+      if (created.kind == 'file' && _current(epoch, manager)) {
         await _openFile(
           PanelScriptFileItem(
             name: created.name,
@@ -472,15 +579,62 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView> {
         );
       }
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || !_current(epoch, manager)) return;
+      if (manager.usesFileReceipts(requestId) == false) {
+        setState(() => _filePending = null);
+      }
       if (error is PanelApiException && error.statusCode == 401) {
         await _handleUnauthorized(error, routesToClose: 1);
+        return;
+      }
+      if (_filePending != null) {
+        setState(() => _fileError = error.toString());
         return;
       }
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
+      if (_current(epoch, manager)) setState(() => _fileBusy = false);
     }
+  }
+
+  Future<void> _queryFileAction() async {
+    final pending = _filePending;
+    if (pending == null || !_foreground || _fileBusy) return;
+    final epoch = ++_epoch;
+    final manager = widget.manager;
+    setState(() {
+      _fileBusy = true;
+      _fileError = null;
+    });
+    try {
+      final receipt = await manager.queryFileAction(pending.requestId);
+      if (!_current(epoch, manager)) return;
+      if (receipt.action != pending.action) {
+        throw const PanelApiException('原回执与当前文件请求不匹配');
+      }
+      setState(() => _fileReceipt = receipt);
+    } catch (error) {
+      if (!_current(epoch, manager)) return;
+      if (error is PanelApiException && error.statusCode == 401) {
+        await _handleUnauthorized(error, routesToClose: 1);
+        return;
+      }
+      setState(() => _fileError = error.toString());
+    } finally {
+      if (_current(epoch, manager)) setState(() => _fileBusy = false);
+    }
+  }
+
+  Future<void> _finishFileAction() async {
+    if (!_foreground || _fileBusy || _fileReceipt?.state != 'recorded') return;
+    setState(() {
+      _filePending = null;
+      _fileReceipt = null;
+      _fileError = null;
+    });
+    await _load(page: 1);
   }
 
   void _search(String value) {
@@ -493,7 +647,10 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView> {
     required int routesToClose,
   }) async {
     final navigator = Navigator.of(context);
+    final manager = widget.manager;
+    final epoch = _epoch;
     await widget.onUnauthorized(error);
+    if (!_current(epoch, manager)) return;
     final count = widget.embedded ? routesToClose - 1 : routesToClose;
     for (var index = 0; index < count && navigator.canPop(); index++) {
       navigator.pop();
@@ -515,7 +672,7 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView> {
     final actions = <Widget>[
       IconButton(
         tooltip: '新建文件或目录',
-        onPressed: _create,
+        onPressed: _canWrite ? _create : null,
         icon: const Icon(Icons.add),
       ),
       if (widget.importManager != null)
@@ -552,6 +709,15 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView> {
             SliverToBoxAdapter(
               child: Column(
                 children: [
+                  if (_filePending case final pending?)
+                    _FileActionRecovery(
+                      requestId: pending.requestId,
+                      receipt: _fileReceipt,
+                      error: _fileError,
+                      busy: _fileBusy,
+                      onQuery: _queryFileAction,
+                      onFinish: _finishFileAction,
+                    ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     child: Align(
@@ -645,8 +811,9 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView> {
                             ? '文件夹'
                             : '${_formatBytes(item.sizeBytes ?? 0)} · ${item.modifiedAt}',
                       ),
-                      onTap: () => _openFile(item),
+                      onTap: _canWrite ? () => _openFile(item) : null,
                       trailing: PopupMenuButton<String>(
+                        enabled: _canWrite,
                         tooltip: '文件操作',
                         onSelected: (action) {
                           if (action == 'rename') _rename(item);
@@ -996,10 +1163,70 @@ class _CreateScriptEntryDialogState extends State<_CreateScriptEntryDialog> {
   );
 }
 
+class _FileActionRecovery extends StatelessWidget {
+  const _FileActionRecovery({
+    required this.requestId,
+    required this.receipt,
+    required this.error,
+    required this.busy,
+    required this.onQuery,
+    required this.onFinish,
+  });
+
+  final String requestId;
+  final PanelScriptFileReceipt? receipt;
+  final String? error;
+  final bool busy;
+  final VoidCallback onQuery;
+  final VoidCallback onFinish;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          receipt?.actionLabel ?? '文件操作待核对',
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        const SizedBox(height: 8),
+        Text(receipt?.resultLabel ?? '提交结果尚未确认'),
+        SelectableText(requestId),
+        if (receipt != null) const Text('原回执不代表当前文件状态'),
+        if (error != null)
+          Text(
+            error!,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        if (busy) const LinearProgressIndicator(minHeight: 2),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: busy ? null : onQuery,
+              icon: const Icon(Icons.sync),
+              label: const Text('查询原请求'),
+            ),
+            if (receipt?.state == 'recorded')
+              TextButton(
+                onPressed: busy ? null : onFinish,
+                child: Text(receipt?.saved == true ? '返回目录' : '重新读取'),
+              ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
 class _PanelScriptFileEditorView extends StatefulWidget {
   const _PanelScriptFileEditorView({
     required this.path,
     required this.manager,
+    required this.parentCurrent,
     this.debugManager,
     this.closeFileListOnUnauthorized = true,
     required this.onUnauthorized,
@@ -1007,6 +1234,7 @@ class _PanelScriptFileEditorView extends StatefulWidget {
 
   final String path;
   final PanelScriptFilesManager manager;
+  final bool Function() parentCurrent;
   final PanelScriptDebugManager? debugManager;
   final bool closeFileListOnUnauthorized;
   final Future<void> Function(Object error) onUnauthorized;
@@ -1016,8 +1244,8 @@ class _PanelScriptFileEditorView extends StatefulWidget {
       _PanelScriptFileEditorViewState();
 }
 
-class _PanelScriptFileEditorViewState
-    extends State<_PanelScriptFileEditorView> {
+class _PanelScriptFileEditorViewState extends State<_PanelScriptFileEditorView>
+    with WidgetsBindingObserver {
   final _controller = TextEditingController();
   PanelScriptFileSnapshot? _snapshot;
   PanelScriptFileSnapshot? _conflict;
@@ -1025,6 +1253,18 @@ class _PanelScriptFileEditorViewState
   bool _loading = true;
   bool _saving = false;
   int _request = 0;
+  int _epoch = 0;
+  bool _foreground = true;
+  bool _pendingSave = false;
+  String _requestId = _newOperationId();
+  PanelScriptFileReceipt? _saveReceipt;
+
+  bool _current(int epoch, PanelScriptFilesManager manager) =>
+      mounted &&
+      _foreground &&
+      epoch == _epoch &&
+      identical(widget.manager, manager) &&
+      widget.parentCurrent();
 
   Future<void> _debug() async {
     final manager = widget.debugManager;
@@ -1044,25 +1284,42 @@ class _PanelScriptFileEditorViewState
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_load());
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _epoch++;
+    _request++;
+    setState(() {
+      _foreground = state == AppLifecycleState.resumed;
+      _saving = false;
+    });
+    if (_foreground && _loading && widget.parentCurrent()) unawaited(_load());
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _epoch++;
     _request++;
     _controller.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
+    if (!_foreground || _pendingSave || !widget.parentCurrent()) return;
     final request = ++_request;
+    final epoch = _epoch;
+    final manager = widget.manager;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final snapshot = await widget.manager.fetchFile(widget.path);
-      if (!mounted || request != _request) return;
+      final snapshot = await manager.fetchFile(widget.path);
+      if (!_current(epoch, manager) || request != _request) return;
       _controller.text = snapshot.content;
       setState(() {
         _snapshot = snapshot;
@@ -1070,7 +1327,7 @@ class _PanelScriptFileEditorViewState
         _loading = false;
       });
     } catch (error) {
-      if (!mounted || request != _request) return;
+      if (!_current(epoch, manager) || request != _request) return;
       if (error is PanelApiException && error.statusCode == 401) {
         await _handleUnauthorized(error, routesToClose: 2);
         return;
@@ -1084,18 +1341,35 @@ class _PanelScriptFileEditorViewState
 
   Future<void> _save() async {
     final snapshot = _snapshot;
-    if (snapshot == null || _saving) return;
+    if (snapshot == null ||
+        _saving ||
+        _pendingSave ||
+        !_foreground ||
+        !widget.parentCurrent()) {
+      return;
+    }
+    final epoch = ++_epoch;
+    final manager = widget.manager;
+    final content = _controller.text;
     setState(() {
       _saving = true;
       _error = null;
+      _pendingSave = manager.hasFileRecovery;
     });
     try {
-      final saved = await widget.manager.saveFile(
+      final saved = await manager.saveFile(
         path: widget.path,
-        content: _controller.text,
+        content: content,
         revision: snapshot.revision,
+        requestId: _requestId,
+        beforeDispatch: () {
+          if (!_current(epoch, manager) ||
+              ModalRoute.of(context)?.isCurrent != true) {
+            throw const PanelApiException('文件页面已变化，未提交保存');
+          }
+        },
       );
-      if (!mounted) return;
+      if (!mounted || !_current(epoch, manager)) return;
       setState(() {
         _snapshot = saved;
         _conflict = null;
@@ -1103,16 +1377,26 @@ class _PanelScriptFileEditorViewState
       });
       Navigator.of(context).pop(true);
     } catch (error) {
-      if (!mounted) return;
+      if (!_current(epoch, manager)) return;
+      if (manager.usesFileReceipts(_requestId) == false) {
+        setState(() => _pendingSave = false);
+      }
       if (error is PanelApiException && error.statusCode == 401) {
         await _handleUnauthorized(error, routesToClose: 2);
+        return;
+      }
+      if (_pendingSave) {
+        setState(() {
+          _error = error.toString();
+          _saving = false;
+        });
         return;
       }
       if (error is PanelApiException &&
           (error.statusCode == null || error.statusCode! >= 500)) {
         try {
-          final current = await widget.manager.fetchFile(widget.path);
-          if (!mounted) return;
+          final current = await manager.fetchFile(widget.path);
+          if (!mounted || !_current(epoch, manager)) return;
           if (current.content == _controller.text) {
             setState(() {
               _snapshot = current;
@@ -1127,7 +1411,7 @@ class _PanelScriptFileEditorViewState
             return;
           }
         } catch (verifyError) {
-          if (!mounted) return;
+          if (!_current(epoch, manager)) return;
           if (verifyError is PanelApiException &&
               verifyError.statusCode == 401) {
             await _handleUnauthorized(verifyError, routesToClose: 2);
@@ -1161,6 +1445,56 @@ class _PanelScriptFileEditorViewState
     }
   }
 
+  Future<void> _querySave() async {
+    if (!_foreground || _saving || !_pendingSave || !widget.parentCurrent()) {
+      return;
+    }
+    final epoch = ++_epoch;
+    final manager = widget.manager;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final receipt = await manager.queryFileAction(_requestId);
+      if (!_current(epoch, manager)) return;
+      if (receipt.action != 'edit') {
+        throw const PanelApiException('原回执与当前保存请求不匹配');
+      }
+      setState(() => _saveReceipt = receipt);
+    } catch (error) {
+      if (!_current(epoch, manager)) return;
+      if (error is PanelApiException && error.statusCode == 401) {
+        await _handleUnauthorized(error, routesToClose: 2);
+        return;
+      }
+      setState(() => _error = error.toString());
+    } finally {
+      if (_current(epoch, manager)) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _finishSave() async {
+    if (!_foreground ||
+        _saving ||
+        _saveReceipt?.state != 'recorded' ||
+        !widget.parentCurrent()) {
+      return;
+    }
+    if (_saveReceipt?.saved == true) {
+      Navigator.of(context).pop(true);
+      return;
+    }
+    setState(() {
+      _pendingSave = false;
+      _saveReceipt = null;
+      _error = null;
+      _requestId = _newOperationId();
+      _snapshot = null;
+    });
+    await _load();
+  }
+
   Future<void> _showConflict(PanelScriptFileSnapshot current) async {
     if (!mounted) return;
     setState(() {
@@ -1171,6 +1505,8 @@ class _PanelScriptFileEditorViewState
   }
 
   Future<void> _resolveConflict(PanelScriptFileSnapshot current) async {
+    final epoch = _epoch;
+    final manager = widget.manager;
     final choice = await showDialog<_ConflictChoice>(
       context: context,
       barrierDismissible: false,
@@ -1179,7 +1515,7 @@ class _PanelScriptFileEditorViewState
         current: current.content,
       ),
     );
-    if (!mounted || choice == null) return;
+    if (!mounted || !_current(epoch, manager) || choice == null) return;
     setState(() {
       _snapshot = current;
       _conflict = null;
@@ -1199,7 +1535,10 @@ class _PanelScriptFileEditorViewState
     required int routesToClose,
   }) async {
     final navigator = Navigator.of(context);
+    final epoch = _epoch;
+    final manager = widget.manager;
     await widget.onUnauthorized(error);
+    if (!_current(epoch, manager)) return;
     final count = widget.closeFileListOnUnauthorized
         ? routesToClose
         : routesToClose - 1;
@@ -1220,17 +1559,33 @@ class _PanelScriptFileEditorViewState
         if (widget.debugManager != null)
           IconButton(
             tooltip: '调试运行',
-            onPressed: _loading || _saving || _snapshot == null ? null : _debug,
+            onPressed:
+                !_foreground ||
+                    _loading ||
+                    _saving ||
+                    _pendingSave ||
+                    _snapshot == null
+                ? null
+                : _debug,
             icon: const Icon(Icons.play_arrow),
           ),
         IconButton(
           tooltip: '重新读取',
-          onPressed: _loading || _saving ? null : _load,
+          onPressed: !_foreground || _loading || _saving || _pendingSave
+              ? null
+              : _load,
           icon: const Icon(Icons.refresh),
         ),
         IconButton(
           tooltip: '保存文件',
-          onPressed: _loading || _saving || _snapshot == null ? null : _save,
+          onPressed:
+              !_foreground ||
+                  _loading ||
+                  _saving ||
+                  _pendingSave ||
+                  _snapshot == null
+              ? null
+              : _save,
           icon: _saving
               ? const SizedBox.square(
                   dimension: 18,
@@ -1240,65 +1595,91 @@ class _PanelScriptFileEditorViewState
         ),
       ],
     ),
-    body: Column(
-      children: [
-        if (_loading) const LinearProgressIndicator(minHeight: 2),
-        if (_error != null)
-          MaterialBanner(
-            content: Text(_error!),
-            actions: [TextButton(onPressed: _load, child: const Text('重试'))],
-          ),
-        if (_conflict != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: Row(
-              children: [
-                const Icon(Icons.warning_amber_outlined),
-                const SizedBox(width: 8),
-                const Expanded(child: Text('文件已在其他位置修改，草稿仍保留。')),
-                TextButton(
-                  onPressed: () => _resolveConflict(_conflict!),
-                  child: const Text('对照版本'),
+    body: !_foreground
+        ? const SizedBox.shrink()
+        : _pendingSave
+        ? ListView(
+            children: [
+              _FileActionRecovery(
+                requestId: _requestId,
+                receipt: _saveReceipt,
+                error: _error,
+                busy: _saving,
+                onQuery: _querySave,
+                onFinish: _finishSave,
+              ),
+            ],
+          )
+        : Column(
+            children: [
+              if (_loading) const LinearProgressIndicator(minHeight: 2),
+              if (_error != null)
+                MaterialBanner(
+                  content: Text(_error!),
+                  actions: [
+                    TextButton(onPressed: _load, child: const Text('重试')),
+                  ],
                 ),
-              ],
-            ),
-          ),
-        if (_snapshot != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '${_formatBytes(_snapshot!.sizeBytes)} · ${_snapshot!.modifiedAt}',
+              if (_conflict != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 4,
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.warning_amber_outlined),
+                      const SizedBox(width: 8),
+                      const Expanded(child: Text('文件已在其他位置修改，草稿仍保留。')),
+                      TextButton(
+                        onPressed: () => _resolveConflict(_conflict!),
+                        child: const Text('对照版本'),
+                      ),
+                    ],
                   ),
                 ),
-              ],
-            ),
-          ),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-            child: TextField(
-              controller: _controller,
-              enabled: !_loading && _snapshot != null,
-              expands: true,
-              maxLines: null,
-              minLines: null,
-              textAlignVertical: TextAlignVertical.top,
-              keyboardType: TextInputType.multiline,
-              autocorrect: false,
-              enableSuggestions: false,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-              decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-                alignLabelWithHint: true,
+              if (_snapshot != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${_formatBytes(_snapshot!.sizeBytes)} · ${_snapshot!.modifiedAt}',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  child: TextField(
+                    controller: _controller,
+                    enabled: !_loading && _snapshot != null,
+                    expands: true,
+                    maxLines: null,
+                    minLines: null,
+                    textAlignVertical: TextAlignVertical.top,
+                    keyboardType: TextInputType.multiline,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 13,
+                    ),
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                      alignLabelWithHint: true,
+                    ),
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
-        ),
-      ],
-    ),
   );
 }
 

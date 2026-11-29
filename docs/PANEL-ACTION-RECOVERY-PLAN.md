@@ -5,7 +5,9 @@ FLS `094ebb5` / `.5`、APP `77ace1a` / `.133+147` 已完整配对通过：
 Android `46305511976`全部1490项/APK、69项任务保存门禁与新旧HTTP，
 Native `46303332968`全17 jobs及三打包成功。APK `15327804106`及准确失败修正链、
 16帧基础检查和8帧有限审阅见[任务保存恢复规格](PANEL-TASK-SAVE-RECOVERY-PLAN.md)。
-之后按[文件与脚本作业恢复方案](PANEL-FILE-RECOVERY-PLAN.md)继续，文件现值/改名 actual
+文件写操作接续FLS`c0816e0`/`.6`：Native全19 jobs及三打包成功；APP`.134+148`
+已接七字段原回执/五字段索引/文件页和统一记录，完整Actions/APK待验证。
+准确边界见[文件与脚本作业恢复方案](PANEL-FILE-RECOVERY-PLAN.md)，文件现值/改名 actual
 以及拉取加载时的现值推断均不能替代独立原回执。
 
 前批M5通知投递恢复配对：FLS `047ece6` / `20261130.3`，APP `191ad89` / `.130+144`。

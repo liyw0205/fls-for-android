@@ -10,7 +10,7 @@ import 'package:fls_for_android/services/panel_credential_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
-const _backendRevision = '094ebb5e6c75fbfeaed438fb9241787b21cbf74b';
+const _backendRevision = 'c0816e0d791b50d60f7bd25a86387f3c8c207a4c';
 const _legacyRevision = 'ec318d8659fad6c9fd75b97e18fe6978c735e8a1';
 const _token = 'bulk-workflow-token';
 

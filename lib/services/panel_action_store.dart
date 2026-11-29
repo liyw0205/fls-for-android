@@ -22,6 +22,7 @@ class PanelActionRecord {
     'task',
     'task_config',
     'task_save',
+    'script_file',
     'global_env',
     'config_save',
     'config_apply',

@@ -1,10 +1,110 @@
 import '../models/panel_script_file.dart';
+import '../models/panel_script_file_receipt.dart';
+import 'panel_action_recovery.dart';
+import 'panel_action_store.dart';
 import 'panel_api_client.dart';
 
 class PanelScriptFilesManager {
-  const PanelScriptFilesManager(this._api);
+  PanelScriptFilesManager(this._api);
 
   final PanelApiClient _api;
+  ({String requestId, bool recorded})? _lastFileProtocol;
+
+  bool get hasFileRecovery => _api.actionStore != null;
+  bool? usesFileReceipts(String requestId) =>
+      _lastFileProtocol?.requestId == requestId
+      ? _lastFileProtocol?.recorded
+      : null;
+
+  Future<PanelScriptFileReceipt> queryFileAction(String requestId) async {
+    final store = _api.actionStore;
+    if (store == null || !PanelActionRecord.validId(requestId)) {
+      throw const PanelApiException('未找到可核对的文件操作记录');
+    }
+    final rows = (await store.load(_api.panelId))
+        .where((row) => row.kind == 'script_file' && row.requestId == requestId)
+        .toList();
+    if (rows.length != 1) {
+      throw const PanelApiException('原文件记录缺失或身份不明确，结果仍未知');
+    }
+    return (await PanelActionRecoveryManager(
+      _api,
+      store,
+    ).query(rows.single)).scriptFile!;
+  }
+
+  Future<Object?> _mutateFile(
+    String method,
+    Map<String, Object?> body, {
+    String? requestId,
+    void Function()? beforeDispatch,
+  }) async {
+    final guard = _api.captureMutationDispatch();
+    void check() {
+      guard();
+      beforeDispatch?.call();
+    }
+
+    check();
+    var recorded = false;
+    if (hasFileRecovery) {
+      if (requestId == null || !PanelActionRecord.validId(requestId)) {
+        throw const PanelApiException('文件操作标识无效，未提交操作');
+      }
+      Object? capability;
+      try {
+        capability = await _api.getJson(
+          '/api/script-file-actions/capabilities',
+        );
+        recorded = true;
+      } on PanelApiException catch (error) {
+        if (error.statusCode != 404) rethrow;
+      }
+      if (recorded &&
+          (capability is! Map<String, dynamic> ||
+              capability['ok'] != true ||
+              capability['script_file_receipts'] is! int ||
+              capability['script_file_receipts'] != 1)) {
+        throw const PanelApiException('文件操作能力响应无效，未提交操作');
+      }
+    }
+    if (requestId != null) {
+      _lastFileProtocol = (requestId: requestId, recorded: recorded);
+    }
+    check();
+    final input = {
+      ...body,
+      if (recorded) 'request_id': requestId,
+      if (recorded) 'record_result': true,
+    };
+    const path = '/api/scripts/file';
+    final payload = await switch (method) {
+      'POST' => _api.postJson(path, input, beforeSend: check),
+      'PUT' => _api.putJson(path, input, beforeSend: check),
+      _ => _api.deleteJson(path, input, beforeSend: check),
+    };
+    if (recorded) {
+      try {
+        final receipt = PanelScriptFileReceipt.fromJson(
+          payload is Map<String, dynamic> ? payload['receipt'] : null,
+          requestId!,
+        );
+        final action = method == 'POST'
+            ? 'create_${body['kind']}'
+            : method == 'PUT'
+            ? 'edit'
+            : 'delete';
+        if (receipt.action != action ||
+            receipt.state != 'recorded' ||
+            receipt.saved != true) {
+          throw const FormatException('文件操作响应与原请求不匹配');
+        }
+      } on FormatException catch (error) {
+        throw PanelApiException(error.message, path: path);
+      }
+    }
+    return payload;
+  }
 
   Future<PanelScriptFilePage> fetchTree({
     String path = '',
@@ -50,13 +150,16 @@ class PanelScriptFilesManager {
     required String path,
     required String content,
     required String revision,
+    String? requestId,
+    void Function()? beforeDispatch,
   }) async {
     _requireRelativePath(path);
-    final payload = await _api.putJson('/api/scripts/file', {
-      'path': path,
-      'content': content,
-      'revision': revision,
-    });
+    final payload = await _mutateFile(
+      'PUT',
+      {'path': path, 'content': content, 'revision': revision},
+      requestId: requestId,
+      beforeDispatch: beforeDispatch,
+    );
     try {
       if (payload is! Map<String, dynamic> || payload['ok'] != true) {
         throw const FormatException('脚本保存响应格式无效');
@@ -71,16 +174,19 @@ class PanelScriptFilesManager {
     required String path,
     required String kind,
     String content = '',
+    String? requestId,
+    void Function()? beforeDispatch,
   }) async {
     _requireRelativePath(path);
     if (!const {'file', 'directory'}.contains(kind)) {
       throw ArgumentError.value(kind, 'kind');
     }
-    final payload = await _api.postJson('/api/scripts/file', {
-      'path': path,
-      'kind': kind,
-      'content': content,
-    });
+    final payload = await _mutateFile(
+      'POST',
+      {'path': path, 'kind': kind, 'content': content},
+      requestId: requestId,
+      beforeDispatch: beforeDispatch,
+    );
     if (payload is! Map<String, dynamic> ||
         payload['ok'] != true ||
         payload['path'] != path ||
@@ -113,16 +219,23 @@ class PanelScriptFilesManager {
     required String path,
     required String revision,
     required bool confirmReferences,
+    String? requestId,
+    void Function()? beforeDispatch,
   }) async {
     _requireRelativePath(path);
     if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(revision)) {
       throw ArgumentError('脚本删除确认版本无效');
     }
-    final payload = await _api.deleteJson('/api/scripts/file', {
-      'path': path,
-      'revision': revision,
-      'confirm_references': confirmReferences,
-    });
+    final payload = await _mutateFile(
+      'DELETE',
+      {
+        'path': path,
+        'revision': revision,
+        'confirm_references': confirmReferences,
+      },
+      requestId: requestId,
+      beforeDispatch: beforeDispatch,
+    );
     if (payload is! Map<String, dynamic> ||
         payload['ok'] != true ||
         payload['deleted'] != true ||
