@@ -110,7 +110,7 @@ void main() {
             ),
           ),
         );
-        await pumpUntilFound(tester, find.text(_title));
+        await _loaded(tester);
         await tester.pumpAndSettle();
         await _capture(tester, key, '$prefix-history');
         await _tap(tester, find.byTooltip('下一页'), PanelRecordsView);
@@ -118,6 +118,7 @@ void main() {
           tester,
           () => requests.last.url.queryParameters['page'] == '2',
         );
+        await _loaded(tester);
         await tester.pumpAndSettle();
         final field = find.byType(TextField);
         await _focus(tester, field);
@@ -130,6 +131,7 @@ void main() {
           tester,
           () => requests.last.url.queryParameters['q'] == 'archive',
         );
+        await _loaded(tester);
         expect(requests.last.url.queryParameters['page'], '1');
         await _capture(tester, key, '$prefix-history-keyboard');
         FocusManager.instance.primaryFocus?.unfocus();
@@ -142,6 +144,7 @@ void main() {
           tester,
           () => requests.last.url.queryParameters['status'] == 'failed',
         );
+        await _loaded(tester);
         await tester.pumpAndSettle();
         await _tap(tester, find.byTooltip('导出筛选结果 CSV'), PanelRecordsView);
         await pumpUntilFound(tester, find.text('历史记录已导出'));
@@ -330,7 +333,7 @@ void main() {
             ),
           ),
         );
-        await pumpUntilFound(tester, find.text('暂无运行历史'));
+        await _loaded(tester);
         await _tap(tester, find.text('日志文件'), PanelRecordsView);
         await pumpUntilFound(tester, find.text('worker0.log'));
         await _tap(tester, find.byTooltip('日志清理记录'), PanelRecordsView);
@@ -420,8 +423,13 @@ Future<void> _tap(WidgetTester tester, Finder target, Type page) async {
   await _reveal(tester, target, page);
   expect(target.hitTestable(), findsOneWidget);
   await tester.tap(target);
-  await tester.pumpAndSettle();
+  await tester.pump();
 }
+
+Future<void> _loaded(WidgetTester tester) => pumpUntil(
+  tester,
+  () => find.byType(LinearProgressIndicator).evaluate().isEmpty,
+);
 
 Future<void> _focus(WidgetTester tester, Finder field) async {
   final editable = find.descendant(

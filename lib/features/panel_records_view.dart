@@ -404,181 +404,233 @@ class PanelRecordsViewState extends State<PanelRecordsView>
     final total = isHistory ? history?.total : logs?.total;
     final pageNumber = isHistory ? history?.page : logs?.page;
     final pages = isHistory ? history?.pages : logs?.pages;
-    final items = isHistory
-        ? history?.items.length ?? 0
-        : logs?.items.length ?? 0;
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: SegmentedButton<String>(
-                      showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(
-                          value: 'history',
-                          icon: Icon(Icons.history),
-                          label: Text('运行历史'),
+    return RefreshIndicator(
+      onRefresh: refresh,
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+                  child: Column(
+                    children: [
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 520),
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              final compact =
+                                  constraints.maxWidth <
+                                  MediaQuery.textScalerOf(context).scale(260);
+                              return SegmentedButton<String>(
+                                expandedInsets: EdgeInsets.zero,
+                                showSelectedIcon: false,
+                                segments: [
+                                  ButtonSegment(
+                                    value: 'history',
+                                    icon: compact
+                                        ? null
+                                        : const Icon(Icons.history),
+                                    label: const Text('运行历史', maxLines: 1),
+                                  ),
+                                  ButtonSegment(
+                                    value: 'logs',
+                                    icon: compact
+                                        ? null
+                                        : const Icon(Icons.article_outlined),
+                                    label: const Text('日志文件', maxLines: 1),
+                                  ),
+                                ],
+                                selected: {_view},
+                                onSelectionChanged: (selection) =>
+                                    _selectView(selection.first),
+                              );
+                            },
+                          ),
                         ),
-                        ButtonSegment(
-                          value: 'logs',
-                          icon: Icon(Icons.article_outlined),
-                          label: Text('日志文件'),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: _searchController,
+                        textInputAction: TextInputAction.search,
+                        onSubmitted: _submitSearch,
+                        decoration: InputDecoration(
+                          prefixIcon: const Icon(Icons.search),
+                          hintText: isHistory ? '搜索任务名、命令或说明' : '搜索日志文件或任务名',
+                          suffixIcon: _searchController.text.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: '清除搜索',
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    _submitSearch('');
+                                  },
+                                  icon: const Icon(Icons.close),
+                                ),
+                        ),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                      if (isHistory) ...[
+                        const SizedBox(height: 8),
+                        DropdownButtonFormField<String>(
+                          initialValue: _status,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: '运行状态',
+                            prefixIcon: Icon(Icons.filter_list),
+                          ),
+                          items: const [
+                            DropdownMenuItem(value: '', child: Text('全部状态')),
+                            DropdownMenuItem(
+                              value: 'success',
+                              child: Text('成功'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'failed',
+                              child: Text('失败'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'timeout',
+                              child: Text('超时'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'start_failed',
+                              child: Text('启动失败'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'stopped',
+                              child: Text('手动停止'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'running',
+                              child: Text('运行中'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'starting',
+                              child: Text('启动中'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'delaying',
+                              child: Text('延迟中'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'unknown',
+                              child: Text('结果未知'),
+                            ),
+                          ],
+                          onChanged: (value) {
+                            setState(() => _status = value ?? '');
+                            unawaited(_load());
+                          },
                         ),
                       ],
-                      selected: {_view},
-                      onSelectionChanged: (selection) =>
-                          _selectView(selection.first),
-                    ),
-                  ),
-                  if (isHistory)
-                    IconButton(
-                      tooltip: '导出筛选结果 CSV',
-                      onPressed: _saving ? null : _exportHistory,
-                      icon: _saving
-                          ? const SizedBox.square(
-                              dimension: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.download_outlined),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _searchController,
-                textInputAction: TextInputAction.search,
-                onSubmitted: _submitSearch,
-                decoration: InputDecoration(
-                  prefixIcon: const Icon(Icons.search),
-                  hintText: isHistory ? '搜索任务名、命令或说明' : '搜索日志文件或任务名',
-                  suffixIcon: _searchController.text.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: '清除搜索',
-                          onPressed: () {
-                            _searchController.clear();
-                            _submitSearch('');
-                          },
-                          icon: const Icon(Icons.close),
+                      if (!isHistory && widget.cleanupManager != null) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            IconButton(
+                              tooltip: _selecting ? '取消选择日志' : '选择清理日志',
+                              onPressed: _checkingCleanup
+                                  ? null
+                                  : _startSelection,
+                              icon: Icon(
+                                _selecting ? Icons.close : Icons.checklist,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: '日志清理记录',
+                              onPressed: _openCleanupHistory,
+                              icon: const Icon(Icons.manage_history),
+                            ),
+                            if (_selecting) ...[
+                              SegmentedButton<bool>(
+                                showSelectedIcon: false,
+                                segments: const [
+                                  ButtonSegment(
+                                    value: false,
+                                    label: Text('文件'),
+                                  ),
+                                  ButtonSegment(value: true, label: Text('分组')),
+                                ],
+                                selected: {_groupsMode},
+                                onSelectionChanged: (value) => setState(() {
+                                  _groupsMode = value.first;
+                                  _selectedFiles.clear();
+                                  _selectedGroups.clear();
+                                }),
+                              ),
+                              Text(
+                                '已选 ${_groupsMode ? _selectedGroups.length : _selectedFiles.length}',
+                              ),
+                              IconButton(
+                                tooltip: '预检查清理日志',
+                                onPressed:
+                                    _selectedFiles.isEmpty &&
+                                        _selectedGroups.isEmpty
+                                    ? null
+                                    : () => _openCleanup(),
+                                icon: const Icon(Icons.delete_sweep_outlined),
+                              ),
+                            ],
+                          ],
                         ),
-                ),
-                onChanged: (_) => setState(() {}),
-              ),
-              if (isHistory) ...[
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  initialValue: _status,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: '运行状态',
-                    prefixIcon: Icon(Icons.filter_list),
-                  ),
-                  items: const [
-                    DropdownMenuItem(value: '', child: Text('全部状态')),
-                    DropdownMenuItem(value: 'success', child: Text('成功')),
-                    DropdownMenuItem(value: 'failed', child: Text('失败')),
-                    DropdownMenuItem(value: 'timeout', child: Text('超时')),
-                    DropdownMenuItem(
-                      value: 'start_failed',
-                      child: Text('启动失败'),
-                    ),
-                    DropdownMenuItem(value: 'stopped', child: Text('手动停止')),
-                    DropdownMenuItem(value: 'running', child: Text('运行中')),
-                    DropdownMenuItem(value: 'starting', child: Text('启动中')),
-                    DropdownMenuItem(value: 'delaying', child: Text('延迟中')),
-                    DropdownMenuItem(value: 'unknown', child: Text('结果未知')),
-                  ],
-                  onChanged: (value) {
-                    setState(() => _status = value ?? '');
-                    unawaited(_load());
-                  },
-                ),
-              ],
-              if (!isHistory && widget.cleanupManager != null) ...[
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    IconButton(
-                      tooltip: _selecting ? '取消选择日志' : '选择清理日志',
-                      onPressed: _checkingCleanup ? null : _startSelection,
-                      icon: Icon(_selecting ? Icons.close : Icons.checklist),
-                    ),
-                    IconButton(
-                      tooltip: '日志清理记录',
-                      onPressed: _openCleanupHistory,
-                      icon: const Icon(Icons.manage_history),
-                    ),
-                    if (_selecting) ...[
-                      SegmentedButton<bool>(
-                        showSelectedIcon: false,
-                        segments: const [
-                          ButtonSegment(value: false, label: Text('文件')),
-                          ButtonSegment(value: true, label: Text('分组')),
-                        ],
-                        selected: {_groupsMode},
-                        onSelectionChanged: (value) => setState(() {
-                          _groupsMode = value.first;
-                          _selectedFiles.clear();
-                          _selectedGroups.clear();
-                        }),
-                      ),
-                      Text(
-                        '已选 ${_groupsMode ? _selectedGroups.length : _selectedFiles.length}',
-                      ),
-                      IconButton(
-                        tooltip: '预检查清理日志',
-                        onPressed:
-                            _selectedFiles.isEmpty && _selectedGroups.isEmpty
-                            ? null
-                            : () => _openCleanup(),
-                        icon: const Icon(Icons.delete_sweep_outlined),
-                      ),
+                      ],
                     ],
-                  ],
+                  ),
+                ),
+                if (_error != null)
+                  MaterialBanner(
+                    content: Text(_error!),
+                    actions: [
+                      TextButton(onPressed: refresh, child: const Text('重试')),
+                    ],
+                  ),
+                if (_loading) const LinearProgressIndicator(minHeight: 2),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text(total == null ? '' : '$total 条记录')),
+                      if (isHistory)
+                        IconButton(
+                          tooltip: '导出筛选结果 CSV',
+                          onPressed: _saving ? null : _exportHistory,
+                          icon: _saving
+                              ? const SizedBox.square(
+                                  dimension: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.download_outlined),
+                        ),
+                    ],
+                  ),
                 ),
               ],
-            ],
-          ),
-        ),
-        if (_error != null)
-          MaterialBanner(
-            content: Text(_error!),
-            actions: [TextButton(onPressed: refresh, child: const Text('重试'))],
-          ),
-        if (_loading) const LinearProgressIndicator(minHeight: 2),
-        if (total != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text('$total 条记录'),
             ),
           ),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: refresh,
-            child: !isHistory ? _logList(logs) : _historyList(history, items),
-          ),
-        ),
-        if (pageNumber != null && pages != null && pages > 1)
-          _RecordsPageControls(
-            page: pageNumber,
-            pages: pages,
-            onPage: (next) => _load(page: next),
-          ),
-      ],
+          !isHistory ? _logList(logs) : _historyList(history),
+          if (pageNumber != null && pages != null && pages > 1)
+            SliverToBoxAdapter(
+              child: _RecordsPageControls(
+                page: pageNumber,
+                pages: pages,
+                onPage: (next) => _load(page: next),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
-  Widget _historyList(PanelHistoryPage? data, int itemCount) {
+  Widget _historyList(PanelHistoryPage? data) {
     final items = data?.items ?? const <PanelHistoryItem>[];
     if (items.isEmpty) {
       return _emptyList(
@@ -586,38 +638,39 @@ class PanelRecordsViewState extends State<PanelRecordsView>
         Icons.history,
       );
     }
-    return ListView.separated(
-      physics: const AlwaysScrollableScrollPhysics(),
+    return SliverPadding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      itemCount: itemCount,
-      separatorBuilder: (_, _) => const Divider(height: 1),
-      itemBuilder: (context, index) {
-        final item = items[index];
-        final color = _historyColor(context, item.status);
-        return ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: Icon(_historyIcon(item.status), color: color),
-          title: Text(
-            item.taskName.isEmpty ? item.taskId : item.taskName,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          subtitle: Text(
-            [
-              if (item.startAt.isNotEmpty) item.startAt,
-              _historyStatus(item.status),
-              '${item.durationSeconds} 秒',
-              if (item.returnCode != null) '退出码 ${item.returnCode}',
-              if (item.message.isNotEmpty) item.message,
-            ].join(' · '),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          isThreeLine: true,
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _showHistoryDetail(item),
-        );
-      },
+      sliver: SliverList.separated(
+        itemCount: items.length,
+        separatorBuilder: (_, _) => const Divider(height: 1),
+        itemBuilder: (context, index) {
+          final item = items[index];
+          final color = _historyColor(context, item.status);
+          return ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(_historyIcon(item.status), color: color),
+            title: Text(
+              item.taskName.isEmpty ? item.taskId : item.taskName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              [
+                if (item.startAt.isNotEmpty) item.startAt,
+                _historyStatus(item.status),
+                '${item.durationSeconds} 秒',
+                if (item.returnCode != null) '退出码 ${item.returnCode}',
+                if (item.message.isNotEmpty) item.message,
+              ].join(' · '),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            isThreeLine: true,
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _showHistoryDetail(item),
+          );
+        },
+      ),
     );
   }
 
@@ -664,50 +717,52 @@ class PanelRecordsViewState extends State<PanelRecordsView>
         Icons.article_outlined,
       );
     }
-    return ListView.separated(
-      physics: const AlwaysScrollableScrollPhysics(),
+    return SliverPadding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      itemCount: items.length,
-      separatorBuilder: (_, _) => const Divider(height: 1),
-      itemBuilder: (context, index) {
-        final file = items[index];
-        return ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: _selecting
-              ? Checkbox(
-                  value: _groupsMode
-                      ? _selectedGroups.contains(file.group)
-                      : _selectedFiles.containsKey(file.filename),
-                  onChanged: !_groupsMode && file.version == null
-                      ? null
-                      : (_) => _toggleLog(file),
-                )
-              : const Icon(Icons.description_outlined),
-          title: Text(
-            file.filename,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          subtitle: Text(
-            '${file.group} · ${_formatBytes(file.sizeBytes)} · ${file.modifiedAt}${file.busy == true ? ' · 正在使用' : ''}',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _selecting ? _toggleLog(file) : _openLog(file),
-        );
-      },
+      sliver: SliverList.separated(
+        itemCount: items.length,
+        separatorBuilder: (_, _) => const Divider(height: 1),
+        itemBuilder: (context, index) {
+          final file = items[index];
+          return ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: _selecting
+                ? Checkbox(
+                    value: _groupsMode
+                        ? _selectedGroups.contains(file.group)
+                        : _selectedFiles.containsKey(file.filename),
+                    onChanged: !_groupsMode && file.version == null
+                        ? null
+                        : (_) => _toggleLog(file),
+                  )
+                : const Icon(Icons.description_outlined),
+            title: Text(
+              file.filename,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              '${file.group} · ${_formatBytes(file.sizeBytes)} · ${file.modifiedAt}${file.busy == true ? ' · 正在使用' : ''}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _selecting ? _toggleLog(file) : _openLog(file),
+          );
+        },
+      ),
     );
   }
 
-  Widget _emptyList(String message, IconData icon) => ListView(
-    physics: const AlwaysScrollableScrollPhysics(),
-    children: [
-      const SizedBox(height: 72),
-      Icon(icon, size: 36, color: Theme.of(context).colorScheme.outline),
-      const SizedBox(height: 12),
-      Center(child: Text(message)),
-    ],
+  Widget _emptyList(String message, IconData icon) => SliverToBoxAdapter(
+    child: Column(
+      children: [
+        const SizedBox(height: 72),
+        Icon(icon, size: 36, color: Theme.of(context).colorScheme.outline),
+        const SizedBox(height: 12),
+        Center(child: Text(message)),
+      ],
+    ),
   );
 
   Widget _detailRow(String label, String value) => Padding(
@@ -919,120 +974,131 @@ class _PanelLogFileViewState extends State<PanelLogFileView>
       ),
       body: _background || !_authorized
           ? Center(child: Text(!_authorized ? '面板会话不可用，请重新连接' : '日志信息已隐藏'))
-          : Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          : CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                SliverToBoxAdapter(
                   child: Column(
                     children: [
-                      TextField(
-                        controller: _searchController,
-                        onChanged: (_) => setState(() {}),
-                        decoration: InputDecoration(
-                          prefixIcon: const Icon(Icons.search),
-                          hintText: '搜索日志内容',
-                          suffixIcon: _searchController.text.isEmpty
-                              ? null
-                              : IconButton(
-                                  tooltip: '清除搜索',
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    setState(() {});
-                                  },
-                                  icon: const Icon(Icons.close),
-                                ),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: FilledButton.tonalIcon(
-                          onPressed: _saving ? null : _download,
-                          icon: _saving
-                              ? const SizedBox.square(
-                                  dimension: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.download_outlined),
-                          label: const Text('保存日志文件'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (content != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        query.isEmpty
-                            ? '${content.lines} 行 · 最多读取最近 5000 行'
-                            : '${lines.length} 行匹配',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
-                  ),
-                if (_error != null)
-                  MaterialBanner(
-                    content: Text(_error!),
-                    actions: [
-                      TextButton(onPressed: _load, child: const Text('重试')),
-                    ],
-                  ),
-                if (_loading) const LinearProgressIndicator(minHeight: 2),
-                Expanded(
-                  child: content == null
-                      ? ListView(
-                          physics: const AlwaysScrollableScrollPhysics(),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                        child: Column(
                           children: [
-                            const SizedBox(height: 100),
-                            Center(
-                              child: Text(_error == null ? '正在读取日志' : '无法读取日志'),
+                            TextField(
+                              controller: _searchController,
+                              onChanged: (_) => setState(() {}),
+                              decoration: InputDecoration(
+                                prefixIcon: const Icon(Icons.search),
+                                hintText: '搜索日志内容',
+                                suffixIcon: _searchController.text.isEmpty
+                                    ? null
+                                    : IconButton(
+                                        tooltip: '清除搜索',
+                                        onPressed: () {
+                                          _searchController.clear();
+                                          setState(() {});
+                                        },
+                                        icon: const Icon(Icons.close),
+                                      ),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: FilledButton.tonalIcon(
+                                onPressed: _saving ? null : _download,
+                                icon: _saving
+                                    ? const SizedBox.square(
+                                        dimension: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(Icons.download_outlined),
+                                label: const Text('保存日志文件'),
+                              ),
                             ),
                           ],
-                        )
-                      : lines.isEmpty
-                      ? ListView(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          children: const [
-                            SizedBox(height: 80),
-                            Center(child: Text('没有匹配的日志内容')),
-                          ],
-                        )
-                      : ListView.builder(
-                          itemCount: lines.length,
-                          padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
-                          itemBuilder: (context, index) {
-                            final row = lines[index];
-                            return Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 2),
-                              child: SelectableText.rich(
-                                TextSpan(
-                                  children: [
-                                    TextSpan(
-                                      text: '${row.$1.toString().padLeft(4)}  ',
-                                      style: TextStyle(
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.outline,
-                                      ),
-                                    ),
-                                    TextSpan(
-                                      text: row.$2,
-                                      style: const TextStyle(
-                                        fontFamily: 'monospace',
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
                         ),
+                      ),
+                      if (content != null)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              query.isEmpty
+                                  ? '${content.lines} 行 · 最多读取最近 5000 行'
+                                  : '${lines.length} 行匹配',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                        ),
+                      if (_error != null)
+                        MaterialBanner(
+                          content: Text(_error!),
+                          actions: [
+                            TextButton(
+                              onPressed: _load,
+                              child: const Text('重试'),
+                            ),
+                          ],
+                        ),
+                      if (_loading) const LinearProgressIndicator(minHeight: 2),
+                    ],
+                  ),
                 ),
+                if (content == null || lines.isEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 80,
+                      ),
+                      child: Center(
+                        child: Text(
+                          content != null
+                              ? '没有匹配的日志内容'
+                              : _error == null
+                              ? '正在读取日志'
+                              : '无法读取日志',
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+                    sliver: SliverList.builder(
+                      itemCount: lines.length,
+                      itemBuilder: (context, index) {
+                        final row = lines[index];
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: SelectableText.rich(
+                            TextSpan(
+                              children: [
+                                TextSpan(
+                                  text: '${row.$1.toString().padLeft(4)}  ',
+                                  style: TextStyle(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.outline,
+                                  ),
+                                ),
+                                TextSpan(
+                                  text: row.$2,
+                                  style: const TextStyle(
+                                    fontFamily: 'monospace',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
               ],
             ),
     );
