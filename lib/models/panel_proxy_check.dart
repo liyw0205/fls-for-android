@@ -162,6 +162,134 @@ class PanelProxyCheckItem {
   }
 }
 
+class PanelProxyCheckReceipt {
+  const PanelProxyCheckReceipt({
+    required this.kind,
+    required this.source,
+    required this.status,
+    required this.errorCode,
+    required this.retryOf,
+    required this.completed,
+    required this.items,
+  });
+
+  final String kind, source, status, errorCode, retryOf;
+  final int completed;
+  final List<PanelProxyCheckItem> items;
+
+  factory PanelProxyCheckReceipt.fromJson(Object? value, String requestId) {
+    final row = _object(value, {
+      'request_id',
+      'kind',
+      'state',
+      'check_kind',
+      'source',
+      'status',
+      'error_code',
+      'retry_of',
+      'completed',
+      'total',
+      'items',
+    });
+    final status = row['status'];
+    final terminal = {'succeeded', 'partial', 'failed'}.contains(status);
+    final retryOf = row['retry_of'];
+    final rawItems = row['items'];
+    if (row['request_id'] != requestId ||
+        row['kind'] != 'proxy_check' ||
+        !{'test', 'quality'}.contains(row['check_kind']) ||
+        !{'saved', 'draft'}.contains(row['source']) ||
+        !{'succeeded', 'partial', 'failed', 'unknown'}.contains(status) ||
+        row['state'] != (terminal ? 'recorded' : 'unknown') ||
+        !{'', 'start_failed', 'interrupted'}.contains(row['error_code']) ||
+        retryOf is! String ||
+        retryOf == requestId ||
+        retryOf.isNotEmpty && !validProxyCheckId(retryOf) ||
+        rawItems is! List ||
+        rawItems.isEmpty ||
+        rawItems.length > 5 ||
+        row['total'] is! int ||
+        row['total'] != rawItems.length) {
+      throw const FormatException('原代理检测回执无效');
+    }
+    final items = <PanelProxyCheckItem>[];
+    for (var index = 0; index < rawItems.length; index++) {
+      final raw = _object(rawItems[index], {
+        'index',
+        'mode',
+        'status',
+        'error_code',
+        'reachable',
+        'http_success',
+        'status_code',
+        'elapsed_ms',
+      });
+      if (raw.length != 8 ||
+          raw['index'] is! int ||
+          raw['index'] != index + 1 ||
+          !{'succeeded', 'failed', 'unknown'}.contains(raw['status'])) {
+        throw const FormatException('原代理检测分项无效');
+      }
+      final item = PanelProxyCheckItem.fromJson({
+        for (final entry in raw.entries)
+          if (entry.key != 'index') entry.key: entry.value,
+        'target': '历史目标已隐藏',
+      });
+      if (item.statusCode != null &&
+              (item.mode == 'github_git' ||
+                  item.reachable != true ||
+                  item.httpSuccess !=
+                      (item.statusCode! >= 200 && item.statusCode! < 300)) ||
+          item.statusCode == null && item.httpSuccess != null ||
+          item.status == 'succeeded' &&
+              (item.reachable != true || item.errorCode.isNotEmpty) ||
+          item.status == 'failed' &&
+              (item.reachable == null || item.errorCode.isEmpty) ||
+          item.status != 'unknown' && item.elapsedMs == null) {
+        throw const FormatException('原代理检测观测结论矛盾');
+      }
+      items.add(item);
+    }
+    final completed = items.where((item) => item.status != 'unknown').length;
+    final succeeded = items.where((item) => item.status == 'succeeded').length;
+    final startFailed = row['error_code'] == 'start_failed';
+    if (row['completed'] is! int ||
+        row['completed'] != completed ||
+        startFailed &&
+            (status != 'failed' ||
+                completed != 0 ||
+                items.any(
+                  (item) =>
+                      item.reachable != null ||
+                      item.httpSuccess != null ||
+                      item.statusCode != null ||
+                      item.elapsedMs != null ||
+                      item.errorCode.isNotEmpty,
+                )) ||
+        terminal &&
+            !startFailed &&
+            (completed != items.length ||
+                row['error_code'] != '' ||
+                status !=
+                    (succeeded == items.length
+                        ? 'succeeded'
+                        : succeeded > 0
+                        ? 'partial'
+                        : 'failed'))) {
+      throw const FormatException('原代理检测整体结论矛盾');
+    }
+    return PanelProxyCheckReceipt(
+      kind: row['check_kind'] as String,
+      source: row['source'] as String,
+      status: status as String,
+      errorCode: row['error_code'] as String,
+      retryOf: retryOf,
+      completed: completed,
+      items: List.unmodifiable(items),
+    );
+  }
+}
+
 class PanelProxyCheck {
   const PanelProxyCheck({
     required this.id,

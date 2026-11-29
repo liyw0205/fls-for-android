@@ -1,11 +1,13 @@
 """Serve pinned action recovery routes with isolated data and lost POST replies."""
 
 import argparse
+from contextlib import ExitStack
 import json
 from pathlib import Path
 import subprocess
 import sys
 import threading
+from unittest.mock import patch
 
 
 def main():
@@ -31,9 +33,10 @@ def main():
         def log(self, kind, message, *values):
             pass
 
-    with isolated_fls_env(token=None) as base:
+    with isolated_fls_env(token=None) as base, ExitStack() as overrides:
         app = load_app()
         from fls_manager import models
+        from fls_manager import proxy_checks
         from fls_manager.config import load_config, save_config
         save_config({'admin_token': 'recovery-fixture-token'})
         models.save_tasks([sample_task('task-a', env={'PRIVATE': 'must-not-return'}, config_path='conf/recovery.yml')])
@@ -42,6 +45,19 @@ def main():
         config.parent.mkdir(parents=True, exist_ok=True)
         config.write_text('private=original\n', encoding='utf-8')
         calls, originals = [], {}
+        launches, probes = [], []
+
+        def probe(_proxy, item):
+            probes.append(item['mode'])
+            return dict(status='succeeded', reachable=True, http_success=True,
+                status_code=200, elapsed_ms=3, error_code='')
+
+        def launch(check_id, proxy, key):
+            launches.append(check_id)
+            proxy_checks._run(check_id, proxy, key)
+
+        overrides.enter_context(patch.object(proxy_checks, '_probe', side_effect=probe))
+        overrides.enter_context(patch.object(proxy_checks, '_launch', side_effect=launch))
 
         @app.before_request
         def record():
@@ -49,8 +65,8 @@ def main():
 
         @app.after_request
         def lose_reply(response):
-            if request.method == 'POST' and request.path.startswith(('/api/task/', '/api/collection/', '/api/tasks/', '/api/env/mutate', '/api/config/settings', '/api/config/apply', '/api/proxy/settings')):
-                for directory in ('task_bulk_requests', 'collection_save_requests', 'collection_delete_requests', 'global_env_requests', 'config_requests', 'proxy_requests'):
+            if request.method == 'POST' and request.path.startswith(('/api/task/', '/api/collection/', '/api/tasks/', '/api/env/mutate', '/api/config/settings', '/api/config/apply', '/api/proxy/settings', '/api/proxy/checks')):
+                for directory in ('task_bulk_requests', 'collection_save_requests', 'collection_delete_requests', 'global_env_requests', 'config_requests', 'proxy_requests', 'proxy_checks'):
                     for path in (base / 'data' / directory).glob('*.json'):
                         originals.setdefault(str(path), path.read_bytes())
                 for path in (base / '.task_config_requests').glob('*.json'):
@@ -67,6 +83,7 @@ def main():
         env_snapshot = {}
         settings_snapshot = {}
         proxy_snapshot = {}
+        check_snapshot = {}
 
         @control.get('/evidence')
         def evidence():
@@ -82,6 +99,9 @@ def main():
                            if path.is_file() and (path.name == 'proxies.json' or path.parent.name == 'proxy_requests')}
             if not proxy_snapshot:
                 proxy_snapshot.update(proxy_files)
+            check_files = {str(path): path.read_bytes() for path in (base / 'data/proxy_checks').glob('*.json')}
+            if not check_snapshot:
+                check_snapshot.update(check_files)
             return jsonify(requests=list(calls), pinned=models.get_task('task-a').get('pinned'),
                 config_saved=config.read_text(encoding='utf-8') == 'private=config-saved\n',
                 env_saved=models.load_global_env() == {'PRIVATE_KEY': 'private-later'},
@@ -91,6 +111,8 @@ def main():
                 settings_files_unchanged=settings_files == settings_snapshot,
                 proxies_deleted=models.load_proxies() == [],
                 proxy_files_unchanged=proxy_files == proxy_snapshot,
+                check_files_unchanged=check_files == check_snapshot,
+                check_launches=list(launches), check_probes=list(probes),
                 receipt_bytes_unchanged=all(Path(path).read_bytes() == raw for path, raw in originals.items()))
 
         server = make_server('127.0.0.1', 0, DispatcherMiddleware(control, {'/action-pair': app}), request_handler=QuietHandler)

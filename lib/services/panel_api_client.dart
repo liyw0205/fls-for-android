@@ -260,6 +260,10 @@ class PanelApiClient {
     if (route == '/api/config/settings') return 'config_save';
     if (route == '/api/config/apply') return 'config_apply';
     if (route == '/api/proxy/settings') return 'proxy_config';
+    if (route == '/api/proxy/checks' ||
+        RegExp(r'^/api/proxy/checks/[^/]+/retry$').hasMatch(route)) {
+      return 'proxy_check';
+    }
     if (route == '/api/task/bulk-action' ||
         route.startsWith('/api/task/action/') ||
         route.startsWith('/api/collection/add-task/')) {

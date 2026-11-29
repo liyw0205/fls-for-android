@@ -13,7 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-const _revision = 'aaef4b09a4c79e84de717e0980909f20c6578716';
+const _revision = '254a57c9bfdc0783579f7f999a666a508db166e1';
 
 void main() {
   final backend = Platform.environment['FLS_PAIR_ROOT'];
@@ -213,6 +213,43 @@ void main() {
         );
         final editedProxy = await proxies.fetch(originalProxy.id);
         await expectLater(
+          proxies.startCheck({
+            'request_id': '9' * 32,
+            'kind': 'quality',
+            'proxy_id': editedProxy.id,
+            'version': editedProxy.version,
+          }),
+          throwsA(isA<PanelApiException>()),
+        );
+        await expectLater(
+          proxies.startCheck({
+            'request_id': '0' * 32,
+            'kind': 'test',
+            'draft': {
+              'settings': {
+                'name': 'private-check-draft',
+                'type': 'http',
+                'host': 'private-draft.example',
+                'port': '8080',
+                'enabled': true,
+              },
+              'credentials': {
+                'password_action': 'replace',
+                'password': 'private-draft-password',
+              },
+            },
+          }),
+          throwsA(isA<PanelApiException>()),
+        );
+        await expectLater(
+          proxies.retryCheck(
+            '9' * 32,
+            requestId: 'ab' * 16,
+            version: editedProxy.version,
+          ),
+          throwsA(isA<PanelApiException>()),
+        );
+        await expectLater(
           proxies.submit({
             'action': 'toggle',
             'request_id': '7' * 32,
@@ -250,12 +287,27 @@ void main() {
           const SharedPanelActionStore(),
         );
         final records = await manager.load();
-        expect(records, hasLength(14));
+        expect(records, hasLength(17));
         for (final record in records) {
           final result = await manager.query(record);
-          expect(result.saved, isTrue);
+          expect(result.saved, record.kind == 'proxy_check' ? isNull : isTrue);
           expect(result.state, 'recorded');
-          if (record.kind == 'global_env') {
+          if (record.kind == 'proxy_check') {
+            expect(result.proxyCheck!.status, 'succeeded');
+            expect(
+              result.proxyCheck!.completed,
+              result.proxyCheck!.items.length,
+            );
+            expect(
+              result.proxyCheck!.source,
+              record.requestId == '0' * 32 ? 'draft' : 'saved',
+            );
+            expect(
+              result.proxyCheck!.retryOf,
+              record.requestId == 'ab' * 16 ? '9' * 32 : '',
+            );
+            expect(result.results, isEmpty);
+          } else if (record.kind == 'global_env') {
             expect(result.action, 'edit');
             expect(result.changedCount, 1);
             expect(result.results, isEmpty);
@@ -308,6 +360,9 @@ void main() {
         expect(evidence['settings_files_unchanged'], isTrue);
         expect(evidence['proxies_deleted'], isTrue);
         expect(evidence['proxy_files_unchanged'], isTrue);
+        expect(evidence['check_files_unchanged'], isTrue);
+        expect(evidence['check_launches'], ['9' * 32, '0' * 32, 'ab' * 16]);
+        expect(evidence['check_probes'], hasLength(7));
         expect(evidence['receipt_bytes_unchanged'], isTrue);
         final mutations = (evidence['requests'] as List)
             .cast<Map>()
@@ -328,7 +383,11 @@ void main() {
           '/api/config/settings',
           '/api/config/settings',
           '/api/config/apply',
-          ...List.filled(4, '/api/proxy/settings'),
+          ...List.filled(2, '/api/proxy/settings'),
+          '/api/proxy/checks',
+          '/api/proxy/checks',
+          '/api/proxy/checks/${'9' * 32}/retry',
+          ...List.filled(2, '/api/proxy/settings'),
         ]);
         expect(
           (await manager.load()).map((record) => record.requestId),
@@ -347,6 +406,9 @@ void main() {
             '6' * 32,
             '7' * 32,
             '8' * 32,
+            '9' * 32,
+            '0' * 32,
+            'ab' * 16,
           ]),
         );
       } finally {

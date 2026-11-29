@@ -359,6 +359,10 @@ class _PanelProxyCheckViewState extends State<PanelProxyCheckView>
   String? _error;
   bool _busy = false, _foreground = true, _closed = false, _rejected = false;
   int _polls = 0;
+  int _generation = 0;
+
+  bool _current(int generation) =>
+      mounted && !_closed && _foreground && generation == _generation;
   @override
   void initState() {
     super.initState();
@@ -373,6 +377,7 @@ class _PanelProxyCheckViewState extends State<PanelProxyCheckView>
   @override
   void dispose() {
     _closed = true;
+    _generation++;
     _timer?.cancel();
     widget.submission?.clear();
     WidgetsBinding.instance.removeObserver(this);
@@ -382,6 +387,7 @@ class _PanelProxyCheckViewState extends State<PanelProxyCheckView>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
+    _generation++;
     _timer?.cancel();
     if (_foreground && !_busy) {
       _polls = 0;
@@ -394,8 +400,8 @@ class _PanelProxyCheckViewState extends State<PanelProxyCheckView>
     widget.recovery.checkIds.remove(widget.id);
   }
 
-  Future<void> _handle(PanelApiException error) async {
-    if (!mounted || _closed) return;
+  Future<void> _handle(PanelApiException error, int generation) async {
+    if (!_current(generation)) return;
     if (error.statusCode == 401) {
       widget.submission?.clear();
       _timer?.cancel();
@@ -411,6 +417,7 @@ class _PanelProxyCheckViewState extends State<PanelProxyCheckView>
   }
 
   Future<void> _start() async {
+    final generation = _generation;
     widget.recovery.checkIds.add(widget.id);
     setState(() => _busy = true);
     try {
@@ -421,26 +428,31 @@ class _PanelProxyCheckViewState extends State<PanelProxyCheckView>
               requestId: widget.id,
               version: widget.submission!['version'] as String,
             );
-      if (mounted && !_closed) setState(() => _accept(check));
+      if (_current(generation)) setState(() => _accept(check));
     } on PanelApiException catch (error) {
-      if (error.data?['accepted'] == false) {
+      if (_current(generation) && error.data?['accepted'] == false) {
         widget.recovery.checkIds.remove(widget.id);
         _rejected = true;
       }
-      await _handle(error);
+      await _handle(error, generation);
     } catch (_) {
-      if (mounted && !_closed) setState(() => _error = '检测受理结果未知，请查询原检测');
+      if (_current(generation)) setState(() => _error = '检测受理结果未知，请查询原检测');
     } finally {
       widget.submission?.clear();
       if (mounted && !_closed) {
         setState(() => _busy = false);
-        _schedule();
+        if (generation == _generation) {
+          _schedule();
+        } else if (_foreground) {
+          unawaited(_read());
+        }
       }
     }
   }
 
   Future<void> _read() async {
-    if (_busy || _closed) return;
+    if (_busy || _closed || !_foreground) return;
+    final generation = _generation;
     _timer?.cancel();
     setState(() {
       _busy = true;
@@ -448,15 +460,19 @@ class _PanelProxyCheckViewState extends State<PanelProxyCheckView>
     });
     try {
       final check = await widget.manager.check(widget.id);
-      if (mounted && !_closed) setState(() => _accept(check));
+      if (_current(generation)) setState(() => _accept(check));
     } on PanelApiException catch (error) {
-      await _handle(error);
+      await _handle(error, generation);
     } catch (_) {
-      if (mounted && !_closed) setState(() => _error = '检测状态读取失败');
+      if (_current(generation)) setState(() => _error = '检测状态读取失败');
     } finally {
       if (mounted && !_closed) {
         setState(() => _busy = false);
-        _schedule();
+        if (generation == _generation) {
+          _schedule();
+        } else if (_foreground) {
+          unawaited(_read());
+        }
       }
     }
   }
@@ -473,10 +489,12 @@ class _PanelProxyCheckViewState extends State<PanelProxyCheckView>
   }
 
   Future<void> _retry() async {
+    final generation = _generation;
     final check = _check;
     if (check == null ||
         !check.retryAllowed ||
         _busy ||
+        !_foreground ||
         widget.recovery.checkIds.isNotEmpty) {
       return;
     }
@@ -486,7 +504,7 @@ class _PanelProxyCheckViewState extends State<PanelProxyCheckView>
     });
     try {
       final current = await widget.manager.fetch(check.proxyId);
-      if (!mounted || _closed) return;
+      if (!mounted || !_current(generation)) return;
       final confirm = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
@@ -509,7 +527,7 @@ class _PanelProxyCheckViewState extends State<PanelProxyCheckView>
           ],
         ),
       );
-      if (confirm != true || !mounted || _closed) return;
+      if (confirm != true || !mounted || !_current(generation)) return;
       final id = PanelProxyManager.newRequestId();
       await Navigator.of(context).push<void>(
         MaterialPageRoute(
@@ -524,9 +542,9 @@ class _PanelProxyCheckViewState extends State<PanelProxyCheckView>
         ),
       );
     } on PanelApiException catch (error) {
-      await _handle(error);
+      await _handle(error, generation);
     } catch (_) {
-      if (mounted && !_closed) setState(() => _error = '当前代理读取失败');
+      if (_current(generation)) setState(() => _error = '当前代理读取失败');
     } finally {
       if (mounted && !_closed) setState(() => _busy = false);
     }
@@ -660,6 +678,8 @@ class _PanelProxyBatchCheckViewState extends State<PanelProxyBatchCheckView>
   Timer? _timer;
   int _polls = 0;
   int _accepted = 0;
+  int _generation = 0;
+  bool _submitting = true;
   @override
   void initState() {
     super.initState();
@@ -670,6 +690,7 @@ class _PanelProxyBatchCheckViewState extends State<PanelProxyBatchCheckView>
   @override
   void dispose() {
     _closed = true;
+    _generation++;
     _timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -678,6 +699,7 @@ class _PanelProxyBatchCheckViewState extends State<PanelProxyBatchCheckView>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
+    _generation++;
     _timer?.cancel();
     if (_foreground) {
       _polls = 0;
@@ -686,9 +708,10 @@ class _PanelProxyBatchCheckViewState extends State<PanelProxyBatchCheckView>
   }
 
   Future<void> _start() async {
+    final generation = _generation;
     // Submit in order; the server bounds concurrent probes and queued work.
     for (final proxy in widget.proxies) {
-      if (_closed) break;
+      if (_closed || !_foreground || generation != _generation) break;
       final id = PanelProxyManager.newRequestId();
       _ids[proxy.id] = id;
       widget.recovery.checkIds.add(id);
@@ -701,14 +724,17 @@ class _PanelProxyBatchCheckViewState extends State<PanelProxyBatchCheckView>
           if (proxy.type != 'github' && widget.options.targets != null)
             'targets': widget.options.targets,
         });
-        widget.recovery.checkIds.remove(id);
-        if (mounted) {
+        if (mounted && !_closed && _foreground && generation == _generation) {
+          widget.recovery.checkIds.remove(id);
           setState(() {
             _results[proxy.id] = check;
             _accepted++;
           });
         }
       } on PanelApiException catch (error) {
+        if (!mounted || _closed || !_foreground || generation != _generation) {
+          break;
+        }
         if (error.data?['accepted'] == false) {
           widget.recovery.checkIds.remove(id);
           _rejected.add(proxy.id);
@@ -726,7 +752,7 @@ class _PanelProxyBatchCheckViewState extends State<PanelProxyBatchCheckView>
           });
         }
       } catch (_) {
-        if (mounted) {
+        if (mounted && !_closed && _foreground && generation == _generation) {
           setState(() {
             _errors[proxy.id] = '受理结果未知';
             _accepted++;
@@ -734,6 +760,7 @@ class _PanelProxyBatchCheckViewState extends State<PanelProxyBatchCheckView>
         }
       }
     }
+    if (mounted) setState(() => _submitting = false);
     _schedule();
   }
 
@@ -749,17 +776,24 @@ class _PanelProxyBatchCheckViewState extends State<PanelProxyBatchCheckView>
 
   Future<void> _poll() async {
     if (_closed || _polling) return;
+    final generation = _generation;
     _timer?.cancel();
     _polling = true;
     try {
       for (final entry in _ids.entries.toList()) {
-        if (_closed || !_foreground) break;
+        if (_closed || !_foreground || generation != _generation) break;
         if (_rejected.contains(entry.key) ||
             _results[entry.key]?.active == false) {
           continue;
         }
         try {
           final check = await widget.manager.check(entry.value);
+          if (!mounted ||
+              _closed ||
+              !_foreground ||
+              generation != _generation) {
+            break;
+          }
           widget.recovery.checkIds.remove(entry.value);
           if (mounted) {
             setState(() {
@@ -768,6 +802,12 @@ class _PanelProxyBatchCheckViewState extends State<PanelProxyBatchCheckView>
             });
           }
         } on PanelApiException catch (error) {
+          if (!mounted ||
+              _closed ||
+              !_foreground ||
+              generation != _generation) {
+            break;
+          }
           if (error.statusCode == 401) {
             if (!mounted || _closed) return;
             _closed = true;
@@ -776,7 +816,9 @@ class _PanelProxyBatchCheckViewState extends State<PanelProxyBatchCheckView>
           }
           if (mounted) setState(() => _errors[entry.key] = error.message);
         } catch (_) {
-          if (mounted) setState(() => _errors[entry.key] = '检测状态读取失败');
+          if (mounted && !_closed && _foreground && generation == _generation) {
+            setState(() => _errors[entry.key] = '检测状态读取失败');
+          }
         }
       }
     } finally {
@@ -786,6 +828,7 @@ class _PanelProxyBatchCheckViewState extends State<PanelProxyBatchCheckView>
   }
 
   Future<void> _open(PanelProxy proxy) async {
+    final generation = _generation;
     final id = _ids[proxy.id];
     if (id == null) return;
     await Navigator.of(context).push<void>(
@@ -801,13 +844,16 @@ class _PanelProxyBatchCheckViewState extends State<PanelProxyBatchCheckView>
     if (!mounted) return;
     try {
       final check = await widget.manager.check(id);
-      if (mounted) {
+      if (mounted && !_closed && _foreground && generation == _generation) {
         setState(() {
           _results[proxy.id] = check;
           _errors.remove(proxy.id);
         });
       }
     } on PanelApiException catch (error) {
+      if (!mounted || _closed || !_foreground || generation != _generation) {
+        return;
+      }
       if (error.statusCode == 401) {
         if (!mounted || _closed) return;
         await widget.onUnauthorized(error);
@@ -815,7 +861,9 @@ class _PanelProxyBatchCheckViewState extends State<PanelProxyBatchCheckView>
       }
       if (mounted) setState(() => _errors[proxy.id] = error.message);
     } catch (_) {
-      if (mounted) setState(() => _errors[proxy.id] = '检测状态读取失败');
+      if (mounted && !_closed && _foreground && generation == _generation) {
+        setState(() => _errors[proxy.id] = '检测状态读取失败');
+      }
     }
   }
 
@@ -846,7 +894,11 @@ class _PanelProxyBatchCheckViewState extends State<PanelProxyBatchCheckView>
             subtitle: Text(
               _errors[proxy.id] ??
                   (_results[proxy.id] == null
-                      ? '等待提交'
+                      ? _ids.containsKey(proxy.id)
+                            ? '受理结果待核对'
+                            : _submitting
+                            ? '等待提交'
+                            : '未提交'
                       : '${proxyCheckStateLabel(_results[proxy.id]!.status)} · ${_results[proxy.id]!.completed}/${_results[proxy.id]!.total}'),
             ),
             trailing: _ids[proxy.id] == null || _rejected.contains(proxy.id)

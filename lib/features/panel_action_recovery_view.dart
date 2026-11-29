@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../models/panel_proxy_check.dart';
 import '../services/panel_action_recovery.dart';
 import '../services/panel_action_store.dart';
 import '../services/panel_api_client.dart';
@@ -135,6 +136,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
     'config_save' => '保存应用配置',
     'config_apply' => '应用已保存配置',
     'proxy_config' => '代理配置操作',
+    'proxy_check' => '代理检测',
     _ => '任务操作',
   };
 
@@ -264,6 +266,51 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                             ),
                           ),
                         if (receipt != null) ...[
+                          if (receipt.proxyCheck case final check?) ...[
+                            Text(
+                              '${check.kind == 'test' ? '连接检测' : '质量检测'} · ${proxyCheckStateLabel(check.status)}',
+                            ),
+                            Text(
+                              check.source == 'draft'
+                                  ? '原检测使用未保存草稿'
+                                  : '原检测使用已保存代理',
+                            ),
+                            const Text('原检测结果不代表当前代理质量'),
+                            Text(
+                              '已记录 ${check.completed} / ${check.items.length} 项结果',
+                            ),
+                            if (check.retryOf.isNotEmpty)
+                              SelectableText('原检测：${check.retryOf}'),
+                            if (check.errorCode.isNotEmpty)
+                              Text(proxyCheckErrorLabel(check.errorCode)),
+                            for (var i = 0; i < check.items.length; i++) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                '检测项 ${i + 1} · ${switch (check.items[i].mode) {
+                                  'github_git' => 'Git 仓库',
+                                  'github_raw' => 'GitHub 文件',
+                                  'github_ping' => '代理服务',
+                                  _ => 'HTTP 目标',
+                                }}',
+                              ),
+                              Text(_status(check.items[i].status)),
+                              if (check.items[i].reachable
+                                  case final reachable?)
+                                Text(reachable ? '网络可达' : '网络不可达'),
+                              if (check.items[i].statusCode case final code?)
+                                Text(
+                                  'HTTP $code · ${check.items[i].httpSuccess == true ? '目标响应成功' : '目标返回非成功状态'}',
+                                ),
+                              if (check.items[i].elapsedMs case final elapsed?)
+                                Text('$elapsed ms'),
+                              if (check.items[i].errorCode.isNotEmpty)
+                                Text(
+                                  proxyCheckErrorLabel(
+                                    check.items[i].errorCode,
+                                  ),
+                                ),
+                            ],
+                          ],
                           if (record.kind == 'proxy_config') ...[
                             Text(switch (receipt.action) {
                               'new' => '新增代理',
