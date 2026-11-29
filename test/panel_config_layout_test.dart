@@ -153,6 +153,7 @@ void main() {
           await tester.pumpAndSettle();
           await _save(tester);
           await _writesAvailable(tester);
+          await revealScriptControl(tester, find.text('查看冲突项'), delta: -100);
           await tapScriptControl(tester, find.text('查看冲突项'));
           await tester.pumpAndSettle();
           await captureScriptLayout(tester, key, '$prefix-conflict');
@@ -165,6 +166,7 @@ void main() {
             tester.widget<TextField>(_field('面板端口')).controller!.text,
             '5701',
           );
+          await revealScriptControl(tester, find.text('查看冲突项'), delta: -100);
           await tapScriptControl(tester, find.text('查看冲突项'));
           await tester.pumpAndSettle();
           await tapScriptControl(tester, find.text('保留修改并合并'));
@@ -307,12 +309,9 @@ void main() {
         expect(tester.widget<TextField>(_field('在线脚本源')).readOnly, isTrue);
         expect(reveals, 0);
         await tapScriptControl(tester, find.byTooltip('显式查看脚本源'));
-        await pumpUntil(
-          tester,
-          () =>
-              _field('在线脚本源').evaluate().isNotEmpty &&
-              !tester.widget<TextField>(_field('在线脚本源')).readOnly,
-        );
+        await _writesAvailable(tester);
+        await revealScriptControl(tester, _field('在线脚本源'), delta: -100);
+        expect(tester.widget<TextField>(_field('在线脚本源')).readOnly, isFalse);
         expect(reveals, 1);
         expect(
           tester.widget<TextField>(_field('在线脚本源')).controller!.text,
