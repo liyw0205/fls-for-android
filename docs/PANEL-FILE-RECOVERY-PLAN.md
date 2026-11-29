@@ -78,6 +78,19 @@ APP 复用文件列表和编辑页，新增原结果查询与统一操作记录�
 multipart 在任何上传字节派发前记录索引；不得持久化源文件路径、下载 URL 或凭据。
 原请求缺失时不能重传上传、重启拉取或重新运行调试脚本。
 
+2026-11-30对`c0816e0`进一步实码核对：`script_rename.py`的同一记录会依次写入
+prepared/moved/tasks_saved/succeeded，显式回滚还会改为rolled_back；现有GET的
+`_rename_operation_payload`会读取当前源/目标及任务生成actual。后续独立原回执不能
+直接映射这个可变记录，须保留原次完成/中断结论，并将resume/rollback视为新的明确
+写操作；只读原结果不进入`script_file_target`、任务加载或`resume_script_rename`。
+
+另已确认目录删除是实际Web功能：`routes/scripts/helpers.py`有“删除目录”表单，
+POST `/scripts/delete/<path:rel_path>`在`routes/scripts/files.py`调用`shutil.rmtree`。
+当前原生delete preview明确仅接受普通文件，APP菜单也不显示目录删除。这是全量原生
+覆盖的已证实缺口，后续须另批设计目录范围/数量上限、任务引用和运行占用预检查、
+确认与revision失效、部分删除/中断的原结果及恢复；不得标不适用或靠WebView验收。
+本批普通文件DELETE不扩大到递归删除，未执行真实目录删除。
+
 ## 验证与退出
 
 1. 后端 Red 先覆盖新建文件/目录、编辑、删除，以及当前对象改变后原结果不变。
@@ -94,9 +107,10 @@ multipart 在任何上传字节派发前记录索引；不得持久化源文件�
 
 后端实现 `d4a9bf703f49096b6302451cb2fc60e7a267d8b9` / `20261130.6`（211），
 接续CI拆分 `c0816e0d791b50d60f7bd25a86387f3c8c207a4c`，均已推develop。
-实现第一批文件写操作原回执；上一已验证APP仍为任务保存版
-`77ace1a` / `.133+147`。接续APP `.134+148`已实现七字段DTO、派发前五字段索引、
-统一操作记录查询与文件新建/编辑/删除页恢复，尚待完整Actions及APK，不计本批配对完成。
+实现第一批文件写操作原回执。APP `8cdb71d` / `.135+149`已实现七字段DTO、
+派发前五字段索引、统一操作记录查询与文件新建/编辑/删除页恢复。
+Android `46313071992`的113项文件专项、全部1605项及APK通过，第一批完整配对。
+改名、长作业、目录删除、全量视觉和M7仍开放。
 
 后端Red为专用能力404及record_result写入400；实现后新旧接口首批14项通过。
 扩展新旧文件、storage busy、原请求和任务保存组合72项/171子用例通过、3项平台跳过；
@@ -121,22 +135,46 @@ Linux主回归1253通过/1跳过/1222子用例、两项既有tar警告。不能�
 均287子用例。Module `46309361832`、Desktop `46309361841`、EXE `46309361781`成功，
 均核对同一`c0816e0`。旧超时及修正链保留，不重跑已成功后端。
 
-APP `.134+148`候选复用API的索引和安装身份校验；POST/PUT/DELETE明确启用新协议，
+APP `.135+149`候选复用API的索引和安装身份校验；POST/PUT/DELETE明确启用新协议，
 只有专用能力404回退，删除也在派发前复核页面代次。文件结果未知时禁止重复写，
 只查询原ID；后台、面板替换、销毁后的旧提交/查询200与401不得改页面或登出新会话。
 后台编辑器隐藏正文，拒绝结论须显式重新读取后开始新请求；普通目录递归删除未增加。
 新增32项服务/DTO与81项Widget场景（含32帧四尺寸/双倍字体/浅深色候选截图），
-另有2组真实新旧HTTP配对；这些Flutter测试待Actions，不将本机分析记作测试通过。
+另有2组真实新旧HTTP配对；113项服务/Widget及完整1605项已由Actions通过，
+不将本机分析记作Flutter测试通过。
 
 本机`panel_script_file_fixture.py --self-test`已在精确`c0816e0`和旧`ec318d8`
 执行真实loopback HTTP：各4次文件写调用；新协议4次mutate与4份原回执，同名重建后
 只读GET不触及当前文件/任务、不修改回执；旧版专用能力为HTML404，全部旧写参数不含
 record_result/request_id。初次旧版自检误将HTML404解析为JSON，已按实际Content-Type
 解析后保留404断言并通过；未改服务端或放宽APP能力降级。所有fixture正常退出。
-仍须APP完整CI/APK及有限图像审阅；改名/长作业产品代码本批未改，M6/M7继续开放。
+APP完整CI/APK及有限图像审阅见下节；改名/长作业产品代码本批未改，M6/M7继续开放。
 
 首轮APP`6ae56c2`/`.134`的Android `46312530224`终态failure：文件门禁80通过/33失败，
 32项服务/DTO全部通过；其余既有专项通过。20项编辑场景因`byTooltip`实际定位到
 `RawTooltip`却强转`IconButton`失败，13项后台/确认场景因直接paused→resumed
 被`AppLifecycleListener`拒绝。接续`.135+149`精确定位IconButton，并按
-paused→hidden→inactive→resumed模拟恢复；业务断言和测试数量均保留，继续完整CI。
+paused→hidden→inactive→resumed模拟恢复；业务断言和测试数量均保留。修正后的
+Android [46313071992](https://github.com/liyw0205/fls-for-android/actions/runs/46313071992)
+113项文件专项及完整1605项、APK已通过，未因观察等待重启工作流。
+
+## 完整配对与开发产物
+
+APP精确SHA `8cdb71d9e98a3c8c606433e659a2b3201f8280d4`的Android
+`46313071992`终态success：格式、静态分析、51/87/73/69/113项专项、完整1605项、
+APK和develop artifact上传全部成功；三项正式版本/发布步骤skipped。
+完整日志保留本机`.ai-memory/20261130/file-app-46313071992-success.log`。
+10份实际HTTP配对文件均通过，其中新旧文件各验证4次明确写入；新协议丢回复后
+重建manager，只读原ID查询且不读取当前文件/任务、原回执字节不变，旧版仅专用能力404回退。
+旧脚本取消/控制等hit-test警告仍须按原场景核对，不以本批通过宣称全部点击有效。
+
+- [开发APK artifact 15330794198](https://github.com/liyw0205/fls-for-android/actions/runs/46313071992/artifacts/15330794198)，到期`2026-12-13T21:48:54Z`；已下载、未安装。
+- 本机`.ai-memory/20261130/apk-8cdb71d/app-release.apk`，11,867,513 bytes；SHA-256 `305314b499870f8db3956dc69e3b2b82896d3133de0dfae4eacdca9a3ec5c0ad`。
+- 包`top.fls.fls_for_android`，versionName`0.1.135`/code149，minSdk24/target35；`apksigner verify`成功，v2签名。
+- 仍为Android Debug，公开证书SHA-256 `9eee711c5b39ec43a89b6af4f97693b3c5528b2b7dd67c88128087bb8bca987d`，与`.133`不同；相异签名不能直接覆盖安装，M7固定签名及数据保留验收未完成，未读取或生成私钥。
+
+UI artifact `15330114776`的文件恢复32帧已核对完整名字、尺寸及非空；范围为
+records/edit/create_file/delete、浅深色、320x640/360x640/900x360/1280x720及双倍字体。
+实际查看light320/dark360/light900/dark1280四张contact的16帧，未发现文字重叠；
+只计有限实际审阅，不替代全部32帧或全APP视觉、真机键盘和用户验收。
+文档提交不改变以上APK代码SHA。两仓仍在develop，main未改，不正式发布。
