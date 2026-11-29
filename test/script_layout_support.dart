@@ -92,6 +92,7 @@ Future<void> revealScriptControl(
               widget is Scrollable &&
               widget.axisDirection == AxisDirection.down,
         )
+        .hitTestable()
         .first;
     await tester.scrollUntilVisible(target, delta, scrollable: scrollable);
   }

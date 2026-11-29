@@ -49,7 +49,10 @@ void main() {
           await tester.pump(const Duration(milliseconds: 350));
           await tapScriptControl(tester, find.text('确认安装'));
           await pumpUntil(tester, () => manager.cancellation != null);
-          await revealScriptControl(tester, find.text('0.5 MB / -- MB'));
+          await revealScriptControl(
+            tester,
+            find.byType(LinearProgressIndicator),
+          );
           expect(
             tester
                 .widget<LinearProgressIndicator>(
@@ -60,6 +63,7 @@ void main() {
           );
           expect(find.textContaining('%'), findsNothing);
           expect(busy, [true]);
+          await revealScriptControl(tester, find.text('0.5 MB / -- MB'));
           await captureScriptLayout(
             tester,
             key,

@@ -59,6 +59,7 @@ void main() {
         );
         await _loaded(tester);
         final field = find.byType(TextField);
+        await revealScriptControl(tester, field, delta: -100);
         await focusScriptField(tester, field);
         tester.view.viewInsets = FakeViewPadding(bottom: size.height / 3);
         await tester.pump(const Duration(milliseconds: 350));
@@ -126,8 +127,12 @@ void main() {
         await tester.pump(const Duration(milliseconds: 350));
         await captureScriptLayout(tester, key, '$prefix-conflict');
         for (final text in [_draft, _server]) {
-          await revealScriptControl(tester, find.text(text));
-          expect(find.text(text).hitTestable(), findsOneWidget);
+          final preview = find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text(text),
+          );
+          await revealScriptControl(tester, preview);
+          expect(preview.hitTestable(), findsOneWidget);
         }
         await tapScriptControl(tester, find.text('继续编辑'));
         await tester.pump(const Duration(milliseconds: 350));
@@ -389,8 +394,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 350));
         await tapScriptControl(tester, find.text('开始拉取'));
         await pumpUntil(tester, () => started);
-        await pumpUntilFound(tester, find.text('取消'));
-        await revealScriptControl(tester, find.textContaining('总量未知'));
+        await revealScriptControl(tester, find.byType(LinearProgressIndicator));
         expect(
           tester
               .widget<LinearProgressIndicator>(
@@ -399,6 +403,7 @@ void main() {
               .value,
           isNull,
         );
+        await revealScriptControl(tester, find.textContaining('总量未知'));
         await captureScriptLayout(tester, key, '$prefix-pull-progress');
         await tapScriptControl(tester, find.text('取消'));
         await pumpUntil(tester, () => cancelled);
@@ -462,9 +467,19 @@ void main() {
         await tapScriptControl(tester, find.byTooltip('停止调试运行'));
         await tester.pump(const Duration(milliseconds: 350));
         await captureScriptLayout(tester, key, '$prefix-debug-stop');
-        await tapScriptControl(tester, find.text('取消'));
+        await tapScriptControl(tester, find.text('继续运行'));
         await tester.pump(const Duration(milliseconds: 350));
         expect(writes, isEmpty);
+        await pumpUntil(
+          tester,
+          () =>
+              tester
+                  .widget<IconButton>(
+                    find.widgetWithIcon(IconButton, Icons.stop_circle_outlined),
+                  )
+                  .onPressed !=
+              null,
+        );
         await tapScriptControl(tester, find.byTooltip('停止调试运行'));
         await tester.pump(const Duration(milliseconds: 350));
         await tapScriptControl(tester, find.text('停止运行'));

@@ -434,7 +434,23 @@ class _PanelScriptPullViewState extends State<PanelScriptPullView> {
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   initialValue: _proxyId,
+                  isExpanded: true,
+                  itemHeight: null,
                   decoration: const InputDecoration(labelText: '代理'),
+                  selectedItemBuilder: (_) => [
+                    const Text(
+                      '不使用代理',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    ...?options?.proxies.map(
+                      (proxy) => Text(
+                        '${proxy.name} · ${proxy.type}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
                   items: [
                     const DropdownMenuItem(value: '', child: Text('不使用代理')),
                     ...?options?.proxies.map(

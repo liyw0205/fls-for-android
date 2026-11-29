@@ -515,6 +515,11 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView> {
   Widget build(BuildContext context) {
     final data = _data;
     final actions = <Widget>[
+      IconButton(
+        tooltip: '新建文件或目录',
+        onPressed: _create,
+        icon: const Icon(Icons.add),
+      ),
       if (widget.importManager != null)
         IconButton(
           tooltip: '上传与导入',
@@ -540,156 +545,166 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView> {
       ),
     ];
     return Scaffold(
-      appBar: widget.embedded
-          ? null
-          : AppBar(title: const Text('面板文件'), actions: actions),
-      floatingActionButton: FloatingActionButton(
-        tooltip: '新建文件或目录',
-        onPressed: _create,
-        child: const Icon(Icons.add),
-      ),
-      body: Column(
-        children: [
-          if (widget.embedded)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: Wrap(children: actions),
-              ),
-            ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _breadcrumbs(),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _searchController,
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: _search,
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.search),
-                    hintText: '搜索当前目录',
-                    suffixIcon: _query.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: '清除搜索',
-                            onPressed: () {
-                              _searchController.clear();
-                              _search('');
-                            },
-                            icon: const Icon(Icons.close),
-                          ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (_loading) const LinearProgressIndicator(minHeight: 2),
-          if (_error != null)
-            MaterialBanner(
-              content: Text(_error!),
-              actions: [TextButton(onPressed: _load, child: const Text('重试'))],
-            ),
-          Expanded(
-            child: data == null || data.items.isEmpty
-                ? ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    children: [
-                      const SizedBox(height: 72),
-                      Icon(
-                        data == null || data.total == 0
-                            ? Icons.folder_open_outlined
-                            : Icons.search_off,
-                        size: 36,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                      const SizedBox(height: 12),
-                      Center(
-                        child: Text(
-                          data == null || data.total == 0 ? '目录为空' : '没有匹配的文件',
-                        ),
-                      ),
-                    ],
-                  )
-                : RefreshIndicator(
-                    onRefresh: () => _load(page: data.page),
-                    child: ListView.separated(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                      itemCount: data.items.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
-                      itemBuilder: (context, index) {
-                        final item = data.items[index];
-                        return ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(
-                            item.isDirectory
-                                ? Icons.folder_outlined
-                                : Icons.description_outlined,
-                          ),
-                          title: Text(
-                            item.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(
-                            item.isDirectory
-                                ? '文件夹'
-                                : '${_formatBytes(item.sizeBytes ?? 0)} · ${item.modifiedAt}',
-                          ),
-                          onTap: () => _openFile(item),
-                          trailing: PopupMenuButton<String>(
-                            tooltip: '文件操作',
-                            onSelected: (action) {
-                              if (action == 'rename') _rename(item);
-                              if (action == 'delete') _delete(item);
-                            },
-                            itemBuilder: (_) => [
-                              const PopupMenuItem(
-                                value: 'rename',
-                                child: Text('重命名'),
-                              ),
-                              if (!item.isDirectory)
-                                const PopupMenuItem(
-                                  value: 'delete',
-                                  child: Text('删除文件'),
-                                ),
-                            ],
-                            icon: const Icon(Icons.more_vert),
-                          ),
-                        );
-                      },
+      appBar: widget.embedded ? null : AppBar(title: const Text('面板文件')),
+      body: RefreshIndicator(
+        onRefresh: () => _load(page: data?.page ?? 1),
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverToBoxAdapter(
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: Wrap(children: actions),
                     ),
                   ),
-          ),
-          if (data != null && data.pages > 1)
-            SafeArea(
-              top: false,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  IconButton(
-                    tooltip: '上一页',
-                    onPressed: data.page > 1
-                        ? () => _load(page: data.page - 1)
-                        : null,
-                    icon: const Icon(Icons.chevron_left),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _breadcrumbs(),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: _searchController,
+                          textInputAction: TextInputAction.search,
+                          onSubmitted: _search,
+                          decoration: InputDecoration(
+                            prefixIcon: const Icon(Icons.search),
+                            hintText: '搜索当前目录',
+                            suffixIcon: _query.isEmpty
+                                ? null
+                                : IconButton(
+                                    tooltip: '清除搜索',
+                                    onPressed: () {
+                                      _searchController.clear();
+                                      _search('');
+                                    },
+                                    icon: const Icon(Icons.close),
+                                  ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  Text('${data.page} / ${data.pages} · ${data.total} 项'),
-                  IconButton(
-                    tooltip: '下一页',
-                    onPressed: data.page < data.pages
-                        ? () => _load(page: data.page + 1)
-                        : null,
-                    icon: const Icon(Icons.chevron_right),
-                  ),
+                  if (_loading) const LinearProgressIndicator(minHeight: 2),
+                  if (_error != null)
+                    MaterialBanner(
+                      content: Text(_error!),
+                      actions: [
+                        TextButton(onPressed: _load, child: const Text('重试')),
+                      ],
+                    ),
                 ],
               ),
             ),
-        ],
+            if (data == null || data.items.isEmpty)
+              SliverToBoxAdapter(
+                child: Column(
+                  children: [
+                    const SizedBox(height: 72),
+                    Icon(
+                      data == null || data.total == 0
+                          ? Icons.folder_open_outlined
+                          : Icons.search_off,
+                      size: 36,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(height: 12),
+                    Center(
+                      child: Text(
+                        data == null || data.total == 0 ? '目录为空' : '没有匹配的文件',
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                sliver: SliverList.builder(
+                  itemCount: data.items.length * 2 - 1,
+                  itemBuilder: (context, index) {
+                    if (index.isOdd) return const Divider(height: 1);
+                    final item = data.items[index ~/ 2];
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        item.isDirectory
+                            ? Icons.folder_outlined
+                            : Icons.description_outlined,
+                      ),
+                      title: Text(
+                        item.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        item.isDirectory
+                            ? '文件夹'
+                            : '${_formatBytes(item.sizeBytes ?? 0)} · ${item.modifiedAt}',
+                      ),
+                      onTap: () => _openFile(item),
+                      trailing: PopupMenuButton<String>(
+                        tooltip: '文件操作',
+                        onSelected: (action) {
+                          if (action == 'rename') _rename(item);
+                          if (action == 'delete') _delete(item);
+                        },
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(
+                            value: 'rename',
+                            child: Text('重命名'),
+                          ),
+                          if (!item.isDirectory)
+                            const PopupMenuItem(
+                              value: 'delete',
+                              child: Text('删除文件'),
+                            ),
+                        ],
+                        icon: const Icon(Icons.more_vert),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            if (data != null && data.pages > 1)
+              SliverToBoxAdapter(
+                child: SafeArea(
+                  top: false,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      IconButton(
+                        tooltip: '上一页',
+                        onPressed: data.page > 1
+                            ? () => _load(page: data.page - 1)
+                            : null,
+                        icon: const Icon(Icons.chevron_left),
+                      ),
+                      Flexible(
+                        child: Text(
+                          '${data.page} / ${data.pages} · ${data.total} 项',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '下一页',
+                        onPressed: data.page < data.pages
+                            ? () => _load(page: data.page + 1)
+                            : null,
+                        icon: const Icon(Icons.chevron_right),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            const SliverToBoxAdapter(child: SizedBox(height: 24)),
+          ],
+        ),
       ),
     );
   }
@@ -773,6 +788,7 @@ class _ScriptRenameNameDialogState extends State<_ScriptRenameNameDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('重命名'),
+    scrollable: true,
     content: TextField(
       controller: _controller,
       autofocus: true,
@@ -829,6 +845,7 @@ class _ScriptRenameReviewDialogState extends State<_ScriptRenameReviewDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('检查任务引用'),
+    scrollable: true,
     content: SizedBox(
       width: 560,
       height: 440,
@@ -934,6 +951,7 @@ class _CreateScriptEntryDialogState extends State<_CreateScriptEntryDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('新建脚本项目'),
+    scrollable: true,
     content: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1296,6 +1314,7 @@ class _ScriptConflictDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('文件版本冲突'),
+    scrollable: true,
     content: SizedBox(
       width: 560,
       height: 360,
