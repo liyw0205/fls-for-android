@@ -165,7 +165,7 @@ void expectScriptFieldTextVisible(
     matching: find.byType(EditableText),
   );
   final widget = tester.widget<EditableText>(editable);
-  final render = tester.renderObject<RenderEditable>(editable);
+  final render = tester.state<EditableTextState>(editable).renderEditable;
   expect(widget.controller.text, text);
   final bounds = Offset.zero & render.size;
   final boxes = render.getBoxesForSelection(
