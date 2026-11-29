@@ -846,6 +846,7 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
     final restoreDependencies = _restoreDependencies;
     final confirmed = await _confirm<bool>(
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('确认恢复'),
         content: Text(
           '归档：${preflight.filename}\n'
@@ -1403,47 +1404,67 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
     return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
+  List<Widget> _backupActions() => [
+    IconButton(
+      tooltip: '原请求记录',
+      onPressed: _busy == null ? _openOriginalRequests : null,
+      icon: const Icon(Icons.history),
+    ),
+    if (_capabilities?.preflightEnabled == true)
+      IconButton(
+        tooltip: '预检查备份',
+        onPressed: _busy == null ? _selectRestoreArchive : null,
+        icon: const Icon(Icons.upload_file_outlined),
+      ),
+    IconButton(
+      tooltip: '创建备份',
+      onPressed: _busy == null ? _createBackup : null,
+      icon: const Icon(Icons.add_to_drive_outlined),
+    ),
+  ];
+
   @override
   Widget build(BuildContext context) {
     if (_background || _sessionExpired) {
       return Scaffold(appBar: AppBar(title: const Text('备份恢复')));
     }
+    final compact = MediaQuery.sizeOf(context).width < 600;
+    final tabs = TabBar(
+      controller: _tabs,
+      isScrollable: true,
+      tabs: [
+        Tab(text: '文件${_files == null ? '' : ' · ${_files!.total}'}'),
+        Tab(text: '作业${_jobs == null ? '' : ' · ${_jobs!.total}'}'),
+        const Tab(text: '恢复'),
+        const Tab(text: '现场维护'),
+      ],
+    );
     return Scaffold(
       appBar: AppBar(
         title: const Text('备份恢复'),
         actions: [
-          IconButton(
-            tooltip: '原请求记录',
-            onPressed: _busy == null ? _openOriginalRequests : null,
-            icon: const Icon(Icons.history),
-          ),
-          if (_capabilities?.preflightEnabled == true)
-            IconButton(
-              tooltip: '预检查备份',
-              onPressed: _busy == null ? _selectRestoreArchive : null,
-              icon: const Icon(Icons.upload_file_outlined),
-            ),
-          IconButton(
-            tooltip: '创建备份',
-            onPressed: _busy == null ? _createBackup : null,
-            icon: const Icon(Icons.add_to_drive_outlined),
-          ),
+          if (!compact) ..._backupActions(),
           IconButton(
             tooltip: '刷新',
             onPressed: _refreshing ? null : () => _load(refresh: true),
             icon: const Icon(Icons.refresh),
           ),
         ],
-        bottom: TabBar(
-          controller: _tabs,
-          isScrollable: true,
-          tabs: [
-            Tab(text: '文件${_files == null ? '' : ' · ${_files!.total}'}'),
-            Tab(text: '作业${_jobs == null ? '' : ' · ${_jobs!.total}'}'),
-            const Tab(text: '恢复'),
-            const Tab(text: '现场维护'),
-          ],
-        ),
+        bottom: compact
+            ? PreferredSize(
+                preferredSize: Size.fromHeight(tabs.preferredSize.height + 48),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: _backupActions(),
+                    ),
+                    tabs,
+                  ],
+                ),
+              )
+            : tabs,
       ),
       body: Column(
         children: [
@@ -2196,6 +2217,7 @@ class _BackupScopeDialogState extends State<_BackupScopeDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
     title: const Text('创建备份'),
     content: Column(
       mainAxisSize: MainAxisSize.min,

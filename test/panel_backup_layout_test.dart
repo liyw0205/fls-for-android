@@ -235,6 +235,29 @@ void main() {
       });
 
       testWidgets(
+        '$prefix checking preflight cancels once and queries original',
+        (tester) async {
+          final fixture = _Fixture()..preflightStatus = 'checking';
+          fixture.recovery.admitPreflight(_preflightId, _archive);
+          final key = await _mount(tester, size, brightness, fixture);
+          await _ready(tester);
+          await _openPreflight(tester);
+          await _tap(tester, find.text('取消预检查'));
+          await pumpUntilFound(tester, find.text('已请求取消，等待面板确认结果。'));
+          await captureScriptLayout(tester, key, '$prefix-preflight-cancel');
+          await _tap(tester, find.text('查询原预检查'));
+          await _ready(tester);
+          expect(fixture.preflightQueries, 2);
+          expect(fixture.posts, hasLength(1));
+          expect(
+            fixture.posts.single.url.path,
+            '/api/backup/native/preflights/$_preflightId/cancel',
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+
+      testWidgets(
         '$prefix restore confirmation, history, unknown and followups',
         (tester) async {
           final fixture = _Fixture();
@@ -255,6 +278,10 @@ void main() {
           await _reveal(tester, confirmation);
           await _tap(tester, find.text('返回检查'));
           await _tap(tester, find.byTooltip('下一页'));
+          await pumpUntilFound(
+            tester,
+            find.textContaining('配置数据 + 脚本 · $_restoreId'),
+          );
           await _ready(tester);
           expect(fixture.historyReads.last.url.queryParameters['offset'], '25');
           fixture.restoreState = 'unknown';
@@ -299,6 +326,8 @@ void main() {
           await _tap(tester, find.text('现场维护'));
           await _ready(tester);
           await _tap(tester, find.byTooltip('下一页现场'));
+          await _top(tester);
+          await pumpUntilFound(tester, _selectable(_restoreId));
           await _ready(tester);
           expect(
             fixture.directoryReads.last.url.queryParameters['offset'],
@@ -320,6 +349,8 @@ void main() {
           await _tap(tester, find.text('依赖资源'));
           await _ready(tester);
           await _tap(tester, find.byTooltip('下一页依赖现场'));
+          await _top(tester);
+          await pumpUntilFound(tester, _selectable(_restoreId));
           await _ready(tester);
           expect(
             fixture.dependencyReads.last.url.queryParameters['offset'],
@@ -427,6 +458,15 @@ Future<void> _tap(WidgetTester tester, Finder target) async {
   final visible = (await _reveal(tester, target)).hitTestable();
   expect(visible, findsOneWidget);
   await tester.tap(visible);
+  await tester.pump(const Duration(milliseconds: 350));
+}
+
+Future<void> _top(WidgetTester tester) async {
+  final list = find.byType(ListView).hitTestable().first;
+  final scrollable = find
+      .descendant(of: list, matching: find.byType(Scrollable))
+      .first;
+  tester.state<ScrollableState>(scrollable).position.jumpTo(0);
   await tester.pump();
 }
 
@@ -529,12 +569,14 @@ class _Fixture {
   bool gateUpload = false;
   bool cancelled = false;
   String restoreState = 'restored';
+  String preflightStatus = 'ready';
   String? uploadId;
   int jobQueries = 0;
   int deleteQueries = 0;
   int restoreQueries = 0;
   int directoryQueries = 0;
   int dependencyQueries = 0;
+  int preflightQueries = 0;
 
   Future<http.Response> handle(http.Request request) async {
     expectSync(request.headers['cookie'], 'fls_native_session=fixture');
@@ -542,6 +584,14 @@ class _Fixture {
     if (request.method == 'POST') {
       expectSync(request.headers['X-CSRF-Token'], 'fixture-csrf');
       posts.add(request);
+      if (path.endsWith('/preflights/$_preflightId/cancel')) {
+        expectSync(jsonDecode(request.body), isEmpty);
+        preflightStatus = 'cancelled';
+        return _json({
+          'ok': true,
+          'preflight': _preflight(_preflightId, status: preflightStatus),
+        });
+      }
       expectSync(path, '/api/backup/native/jobs/job-original/cancel');
       cancelled = true;
       return _json({'ok': false, 'msg': 'fixture cancel response lost'}, 503);
@@ -591,7 +641,11 @@ class _Fixture {
       return _json(_offsetPage(request, _restore(restoreState)));
     }
     if (path.endsWith('/preflights/$_preflightId')) {
-      return _json({'ok': true, 'preflight': _preflight(_preflightId)});
+      preflightQueries++;
+      return _json({
+        'ok': true,
+        'preflight': _preflight(_preflightId, status: preflightStatus),
+      });
     }
     if (path.endsWith('/restores/$_restoreId')) {
       restoreQueries++;
@@ -717,11 +771,11 @@ Map<String, dynamic> _job({required bool cancelled}) => {
   'cleanup_required': false,
 };
 
-Map<String, dynamic> _preflight(String id) => {
+Map<String, dynamic> _preflight(String id, {String status = 'ready'}) => {
   'preflight_id': id,
-  'status': 'ready',
-  'active': false,
-  'cancel_allowed': false,
+  'status': status,
+  'active': status == 'checking',
+  'cancel_allowed': status == 'checking',
   'filename': _archive,
   'format': 'zip',
   'archive_size_bytes': 4096,
@@ -734,7 +788,7 @@ Map<String, dynamic> _preflight(String id) => {
     'data_restore_may_change_panel_access',
     'contains_native_session_store',
   ],
-  'error_code': '',
+  'error_code': status == 'cancelled' ? 'preflight_cancelled' : '',
   'expires_at': 1796000000,
 };
 
