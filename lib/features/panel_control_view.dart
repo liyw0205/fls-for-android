@@ -277,6 +277,7 @@ class _PanelControlViewState extends State<PanelControlView>
         return StatefulBuilder(
           builder: (context, update) => AlertDialog(
             title: const Text('查询原控制请求'),
+            scrollable: true,
             content: TextField(
               autofocus: true,
               maxLength: 32,

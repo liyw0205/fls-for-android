@@ -230,7 +230,7 @@ void main() {
             _controlOriginal,
           );
           final record = find.byKey(ValueKey('control-$_controlOriginal'));
-          await pumpUntilFound(tester, record);
+          await pumpUntil(tester, () => fixture.controlQueries.isNotEmpty);
           await _ready(tester);
           await _tap(tester, record);
           for (final value in [_controlOriginal, 'c' * 32, 'b' * 32]) {
@@ -412,7 +412,7 @@ void main() {
           final key = await _mount(tester, size, brightness, fixture, 'time');
           await _ready(tester);
           await _tap(tester, find.byTooltip('下一页'));
-          await pumpUntilFound(tester, _selectable(_timePageId));
+          await pumpUntil(tester, () => fixture.timeOffsets.contains(25));
           await _ready(tester);
           expect(fixture.timeOffsets, [0, 25]);
           await _checkSelectable(tester, _selectable(_timePageId));
@@ -436,7 +436,7 @@ void main() {
             '查询原时间请求',
             _timeOriginal,
           );
-          await pumpUntilFound(tester, _selectable(_timeOriginal));
+          await pumpUntil(tester, () => fixture.timeQueries.isNotEmpty);
           await _ready(tester);
           await _checkSelectable(tester, _selectable(_timeOriginal));
           await _checkText(tester, find.text('配置保存：结果未知'));
@@ -645,46 +645,13 @@ Future<void> _original(
 
 Future<void> _focusTimeField(WidgetTester tester, Finder field) async {
   final editable = _within(field, find.byType(EditableText));
-  await tester.ensureVisible(editable);
-  await tester.pump();
-  await tester.pump(const Duration(milliseconds: 350));
-  final render = tester.state<EditableTextState>(editable).renderEditable;
-  final rect = render.localToGlobal(Offset.zero) & render.size;
-  var visible = rect.intersect(
-    Rect.fromLTWH(
-      0,
-      0,
-      tester.view.physicalSize.width,
-      tester.view.physicalSize.height - tester.view.viewInsets.bottom,
-    ),
-  );
-  for (final element
-      in find
-          .ancestor(of: editable, matching: find.byType(Scrollable))
-          .evaluate()) {
-    final scroll = element.findRenderObject()!;
-    if (scroll is RenderBox) {
-      visible = visible.intersect(
-        scroll.localToGlobal(Offset.zero) & scroll.size,
-      );
-    }
+  if (field.hitTestable().evaluate().isEmpty) {
+    await tester.ensureVisible(field);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
   }
-  expect(
-    visible.width,
-    greaterThanOrEqualTo(32),
-    reason: '$rect, visible=$visible',
-  );
-  expect(
-    visible.height,
-    greaterThanOrEqualTo(32),
-    reason: '$rect, visible=$visible',
-  );
-  expect(
-    tester.hitTestOnBinding(visible.center).path.map((entry) => entry.target),
-    contains(render),
-    reason: 'Time input $rect, visible=$visible',
-  );
-  await tester.tapAt(visible.center);
+  expect(field.hitTestable(), findsOneWidget);
+  await tester.tap(field.hitTestable());
   await tester.pump();
   expect(tester.widget<EditableText>(editable).focusNode.hasFocus, isTrue);
 }

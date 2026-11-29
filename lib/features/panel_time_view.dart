@@ -28,7 +28,7 @@ class _PanelTimeViewState extends State<PanelTimeView>
   DateTime _custom = DateTime.now();
   bool _loading = true, _busy = false, _obscured = false, _unauthorized = false;
   Timer? _poll;
-  BuildContext? _dialog;
+  ModalRoute<dynamic>? _dialog;
 
   @override
   void initState() {
@@ -84,12 +84,11 @@ class _PanelTimeViewState extends State<PanelTimeView>
       identical(manager, widget.manager);
 
   void _closeDialog() {
-    final context = _dialog;
+    final route = _dialog;
     _dialog = null;
-    if (context == null) return;
-    final route = ModalRoute.of(context);
+    if (route == null) return;
     scheduleMicrotask(() {
-      if (route != null && route.isActive) route.navigator?.removeRoute(route);
+      if (route.isActive) route.navigator?.removeRoute(route);
     });
   }
 
@@ -170,7 +169,7 @@ class _PanelTimeViewState extends State<PanelTimeView>
         firstDate: DateTime(1),
         lastDate: DateTime(9999, 12, 31),
         builder: (context, child) {
-          _dialog = context;
+          _dialog = ModalRoute.of(context);
           return child!;
         },
       );
@@ -192,7 +191,7 @@ class _PanelTimeViewState extends State<PanelTimeView>
         context: context,
         initialTime: TimeOfDay.fromDateTime(_custom),
         builder: (context, child) {
-          _dialog = context;
+          _dialog = ModalRoute.of(context);
           return child!;
         },
       );
@@ -229,7 +228,7 @@ class _PanelTimeViewState extends State<PanelTimeView>
     final accepted = await showDialog<bool>(
       context: context,
       builder: (context) {
-        _dialog = context;
+        _dialog = ModalRoute.of(context);
         return AlertDialog(
           title: Text('${timeModeLabel(mode)}？'),
           content: SingleChildScrollView(
@@ -337,10 +336,11 @@ class _PanelTimeViewState extends State<PanelTimeView>
     final selected = await showDialog<String>(
       context: context,
       builder: (context) {
-        _dialog = context;
+        _dialog = ModalRoute.of(context);
         return StatefulBuilder(
           builder: (context, update) => AlertDialog(
             title: const Text('查询原时间请求'),
+            scrollable: true,
             content: TextField(
               autofocus: true,
               maxLength: 32,

@@ -319,6 +319,7 @@ class _PanelMaintenanceViewState extends State<PanelMaintenanceView>
         return StatefulBuilder(
           builder: (context, update) => AlertDialog(
             title: const Text('查询原请求'),
+            scrollable: true,
             content: TextField(
               autofocus: true,
               maxLength: 32,
@@ -543,24 +544,46 @@ class _PanelMaintenanceViewState extends State<PanelMaintenanceView>
               ),
           if (info.canRefreshSource || info.canUpdateSource) ...[
             const Divider(),
-            ListTile(
-              title: Text(
-                '源码维护作业',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              trailing: Wrap(
-                children: [
-                  IconButton(
-                    tooltip: '查询原请求',
-                    onPressed: _busy ? null : _queryOriginal,
-                    icon: const Icon(Icons.search),
-                  ),
-                  IconButton(
-                    tooltip: '重新读取作业历史',
-                    onPressed: _busy ? null : _readHistory,
-                    icon: const Icon(Icons.refresh),
-                  ),
-                ],
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final title = Text(
+                    '源码维护作业',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  );
+                  final actions = Wrap(
+                    children: [
+                      IconButton(
+                        tooltip: '查询原请求',
+                        onPressed: _busy ? null : _queryOriginal,
+                        icon: const Icon(Icons.search),
+                      ),
+                      IconButton(
+                        tooltip: '重新读取作业历史',
+                        onPressed: _busy ? null : _readHistory,
+                        icon: const Icon(Icons.refresh),
+                      ),
+                    ],
+                  );
+                  return constraints.maxWidth < 600
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            title,
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: actions,
+                            ),
+                          ],
+                        )
+                      : Row(
+                          children: [
+                            Expanded(child: title),
+                            actions,
+                          ],
+                        );
+                },
               ),
             ),
             if (_busy) const LinearProgressIndicator(),
