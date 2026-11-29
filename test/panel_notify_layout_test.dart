@@ -413,10 +413,24 @@ void main() {
           );
           await tester.pump();
           expect(find.text(_body), findsNothing);
+          final detailReads = fixture.requests
+              .where((request) => request.url.path.endsWith('/${'d' * 32}'))
+              .length;
           tester.binding.handleAppLifecycleStateChanged(
             AppLifecycleState.resumed,
           );
+          await pumpUntil(
+            tester,
+            () =>
+                fixture.requests
+                    .where(
+                      (request) => request.url.path.endsWith('/${'d' * 32}'),
+                    )
+                    .length >
+                detailReads,
+          );
           await _ready(tester);
+          await captureScriptLayout(tester, key, '$prefix-body-resumed');
           expect(find.text(_body), findsNothing);
           await _reveal(tester, find.text('查看投递正文'));
           expect(find.text('查看投递正文'), findsOneWidget);
