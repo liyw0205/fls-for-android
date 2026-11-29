@@ -677,7 +677,7 @@ class _PanelProxyBatchCheckViewState extends State<PanelProxyBatchCheckView>
   bool _closed = false, _foreground = true, _polling = false;
   Timer? _timer;
   int _polls = 0;
-  int _accepted = 0;
+  int get _accepted => {..._results.keys, ..._errors.keys}.length;
   int _generation = 0;
   bool _submitting = true;
   @override
@@ -728,7 +728,6 @@ class _PanelProxyBatchCheckViewState extends State<PanelProxyBatchCheckView>
           widget.recovery.checkIds.remove(id);
           setState(() {
             _results[proxy.id] = check;
-            _accepted++;
           });
         }
       } on PanelApiException catch (error) {
@@ -748,14 +747,12 @@ class _PanelProxyBatchCheckViewState extends State<PanelProxyBatchCheckView>
         if (mounted) {
           setState(() {
             _errors[proxy.id] = error.message;
-            _accepted++;
           });
         }
       } catch (_) {
         if (mounted && !_closed && _foreground && generation == _generation) {
           setState(() {
             _errors[proxy.id] = '受理结果未知';
-            _accepted++;
           });
         }
       }

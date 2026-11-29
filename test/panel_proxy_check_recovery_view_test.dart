@@ -340,6 +340,85 @@ void main() {
         await tester.pumpAndSettle();
         expect(posts, 1);
         expect(unauthorized, 0);
+        expect(find.text('已处理 1 / 2'), findsOneWidget);
+        await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      },
+    );
+  }
+
+  for (final responseStatus in [200, 401]) {
+    testWidgets(
+      'single check ignores late $responseStatus and recovers through a fresh GET after resume',
+      (tester) async {
+        const store = SharedPanelActionStore();
+        final late = Completer<http.Response>();
+        final recovery = PanelProxyRecovery();
+        final body = <String, Object?>{
+          'request_id': requestId,
+          'kind': 'test',
+          'proxy_id': 'p',
+          'version': 'a' * 64,
+        };
+        var posts = 0, reads = 0, unauthorized = 0;
+        final api = PanelApiClient(
+          baseUrl: 'https://fls.example',
+          actionStore: store,
+          client: panelMockClient((request) async {
+            if (request.url.path.endsWith('/installation')) {
+              return installationResponse();
+            }
+            if (request.method == 'POST') {
+              posts++;
+              return late.future;
+            }
+            reads++;
+            expect(request.url.path, '/api/proxy/checks/$requestId');
+            return utf8Response(
+              jsonEncode({'ok': true, 'check': checkFixture(id: requestId)}),
+              200,
+            );
+          }),
+        );
+        addTearDown(api.close);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: PanelProxyCheckView(
+              manager: PanelProxyManager(api),
+              recovery: recovery,
+              id: requestId,
+              submission: body,
+              onUnauthorized: (_) async {
+                unauthorized++;
+              },
+            ),
+          ),
+        );
+        await pumpUntil(tester, () => posts == 1);
+        await background(tester);
+        late.complete(
+          utf8Response(
+            jsonEncode({
+              'ok': responseStatus == 200,
+              'check': checkFixture(id: requestId, name: 'old-reply'),
+            }),
+            responseStatus,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(unauthorized, 0);
+        expect(find.text('old-reply'), findsNothing);
+        expect(body, isEmpty);
+        expect(recovery.checkIds, contains(requestId));
+        await foreground(tester);
+        await pumpUntilFound(tester, find.text('Alpha'));
+        expect(reads, 1);
+        expect(posts, 1);
+        expect(unauthorized, 0);
+        expect(recovery.checkIds, isEmpty);
+        expect(
+          await tester.runAsync(() => store.load(api.panelId)),
+          hasLength(1),
+        );
         await tester.pumpWidget(const MaterialApp(home: SizedBox()));
       },
     );
