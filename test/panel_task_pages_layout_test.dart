@@ -346,8 +346,28 @@ void main() {
         );
         tester.view.viewInsets = FakeViewPadding(bottom: size.height / 3);
         await tester.pumpAndSettle();
+        await _tapDialogField(tester, '合集名称');
         await tester.enterText(_field('合集名称'), '取消后不保存');
+        await tester.pumpAndSettle();
         await _capture(tester, key, '$prefix-collection-edit-keyboard');
+        await _tapDialogField(tester, '备注');
+        await tester.enterText(_field('备注'), '取消后丢弃的备注');
+        await tester.pumpAndSettle();
+        await _capture(tester, key, '$prefix-collection-remark-keyboard');
+        _expectDialogAction(tester, find.widgetWithText(TextButton, '取消'));
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+        expect(writes, isEmpty);
+        await tester.tap(find.byTooltip('编辑合集'));
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<TextField>(_field('合集名称')).controller!.text,
+          _groupName,
+        );
+        expect(
+          tester.widget<TextField>(_field('备注')).controller!.text,
+          _remark,
+        );
         await tester.tap(find.text('取消'));
         await tester.pumpAndSettle();
         tester.view.viewInsets = FakeViewPadding.zero;
@@ -372,6 +392,121 @@ void main() {
         await pumpUntil(tester, () => writes.length == 1);
         await pumpUntilFound(tester, find.text('选择任务'));
         await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('$prefix collection create and edit save above keyboard', (
+        tester,
+      ) async {
+        final writes = <Map<String, dynamic>>[];
+        Map<String, dynamic>? saved;
+        final api = _api((request) async {
+          if (request.method == 'POST') {
+            expect(request.url.path, '/api/collection/save');
+            expect(request.headers['x-csrf-token'], _session.csrfToken);
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            expect(body['request_id'], matches(RegExp(r'^[a-f0-9]{32}$')));
+            if (writes.isEmpty) {
+              expect(body['collection_id'], '');
+              expect(body.containsKey('collection_version'), isFalse);
+              expect(body['name'], _groupName);
+              expect(body['remark'], _remark);
+            } else {
+              expect(writes, hasLength(1));
+              expect(body['collection_id'], 'group-1');
+              expect(body['collection_version'], 'revision-1');
+              expect(body['request_id'], isNot(writes.first['request_id']));
+              expect(body['name'], '更新后的合集');
+              expect(body['remark'], '更新后的备注');
+            }
+            writes.add(body);
+            saved = {
+              'id': 'group-1',
+              'name': body['name'],
+              'remark': body['remark'],
+              'member_count': 0,
+            };
+            return _json({'ok': true, 'collection_id': 'group-1'});
+          }
+          expect(request.method, 'GET');
+          if (request.url.path == '/api/collections') {
+            return _json({
+              'ok': true,
+              'items': [if (saved != null) saved],
+              'page': 1,
+              'pages': 1,
+              'total': saved == null ? 0 : 1,
+            });
+          }
+          expect(request.url.path, '/api/collection/group-1');
+          return _json({
+            'ok': true,
+            'collection': saved,
+            'collection_version': 'revision-${writes.length}',
+            'view': 'members',
+            'member_ids': <String>[],
+            'items': <Map<String, dynamic>>[],
+            'page': 1,
+            'pages': 1,
+            'total': 0,
+          });
+        });
+        addTearDown(api.close);
+        final key = await _mount(
+          tester,
+          size,
+          brightness,
+          Scaffold(
+            body: PanelCollectionsView(
+              manager: PanelTasksManager(api),
+              onUnauthorized: (_) async => fail('Unexpected 401'),
+            ),
+          ),
+        );
+        await pumpUntilFound(tester, find.byTooltip('新建合集'));
+        await tester.tap(find.byTooltip('新建合集'));
+        await tester.pumpAndSettle();
+        tester.view.viewInsets = FakeViewPadding(bottom: size.height / 3);
+        await tester.pumpAndSettle();
+        final save = find.widgetWithText(FilledButton, '保存');
+        expect(tester.widget<FilledButton>(save).onPressed, isNull);
+        await _tapDialogField(tester, '合集名称');
+        await tester.enterText(_field('合集名称'), '   ');
+        await tester.pump();
+        expect(tester.widget<FilledButton>(save).onPressed, isNull);
+        expect(writes, isEmpty);
+        await tester.enterText(_field('合集名称'), '  $_groupName  ');
+        await _tapDialogField(tester, '备注');
+        await tester.enterText(_field('备注'), '  $_remark  ');
+        await tester.pumpAndSettle();
+        _expectDialogAction(tester, save);
+        await _capture(tester, key, '$prefix-collection-create-keyboard');
+        await tester.tap(save);
+        await pumpUntilFound(tester, find.byTooltip('编辑合集'));
+        await tester.pumpAndSettle();
+        expect(writes, hasLength(1));
+        await tester.tap(find.byTooltip('编辑合集'));
+        await tester.pumpAndSettle();
+        await _tapDialogField(tester, '合集名称');
+        expect(
+          tester.widget<TextField>(_field('合集名称')).controller!.text,
+          _groupName,
+        );
+        await tester.enterText(_field('合集名称'), '  更新后的合集  ');
+        await _tapDialogField(tester, '备注');
+        expect(
+          tester.widget<TextField>(_field('备注')).controller!.text,
+          _remark,
+        );
+        await tester.enterText(_field('备注'), '  更新后的备注  ');
+        await tester.pumpAndSettle();
+        _expectDialogAction(tester, save);
+        await _capture(tester, key, '$prefix-collection-save-keyboard');
+        await tester.tap(save);
+        await pumpUntilFound(tester, find.text('更新后的合集'));
+        await tester.pumpAndSettle();
+        expect(writes, hasLength(2));
+        expect(find.text('更新后的备注'), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
 
@@ -543,6 +678,59 @@ Finder _verticalScroll() => find
           widget is Scrollable && widget.axisDirection == AxisDirection.down,
     )
     .first;
+
+Future<void> _tapDialogField(WidgetTester tester, String label) async {
+  final field = _field(label);
+  await tester.ensureVisible(field);
+  await tester.pumpAndSettle();
+  final editable = find.descendant(
+    of: field,
+    matching: find.byType(EditableText),
+  );
+  expect(
+    editable.hitTestable(),
+    findsOneWidget,
+    reason: '$label must be tappable',
+  );
+  final scroller = find
+      .ancestor(of: field, matching: find.byType(SingleChildScrollView))
+      .first;
+  final view = tester.view;
+  final keyboardTop =
+      (view.physicalSize.height - view.viewInsets.bottom) /
+      view.devicePixelRatio;
+  final visible = tester
+      .getRect(scroller)
+      .intersect(
+        Rect.fromLTWH(
+          0,
+          0,
+          view.physicalSize.width / view.devicePixelRatio,
+          keyboardTop,
+        ),
+      );
+  expect(
+    visible.intersect(tester.getRect(editable)).height,
+    greaterThanOrEqualTo(32),
+    reason: '$label must show at least one line above the keyboard',
+  );
+  await tester.tap(editable);
+  await tester.pumpAndSettle();
+  expect(tester.widget<EditableText>(editable).focusNode.hasFocus, isTrue);
+}
+
+void _expectDialogAction(WidgetTester tester, Finder action) {
+  expect(action.hitTestable(), findsOneWidget);
+  final view = tester.view;
+  expect(
+    tester.getRect(action).bottom,
+    lessThanOrEqualTo(
+      (view.physicalSize.height - view.viewInsets.bottom) /
+              view.devicePixelRatio +
+          1,
+    ),
+  );
+}
 
 Future<void> _reveal(
   WidgetTester tester,
