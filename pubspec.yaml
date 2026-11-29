@@ -1,7 +1,7 @@
 name: fls_for_android
 description: "FLS Android client and private local panel runtime."
 publish_to: 'none'
-version: 0.1.115+129
+version: 0.1.116+130
 
 environment:
   sdk: ^3.12.2

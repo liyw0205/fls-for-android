@@ -201,14 +201,14 @@ void main() {
           await captureScriptLayout(tester, key, '$prefix-conflict-banner');
           await tapScriptControl(tester, find.text('核对当前代理'));
           await pumpUntilFound(tester, find.byType(AlertDialog));
-          await tester.pumpAndSettle();
+          await tester.pump(const Duration(milliseconds: 350));
           await captureScriptLayout(tester, key, '$prefix-conflict-current');
           expectScriptTextUnclipped(
             tester,
             find.textContaining('关联任务：48').last,
           );
           await tapScriptControl(tester, find.text('保留草稿'));
-          await tester.pumpAndSettle();
+          await _loaded(tester);
           expect(
             tester.widget<TextField>(_field('代理名称')).controller!.text,
             _draftName,
@@ -216,9 +216,9 @@ void main() {
           expect(saves, 1);
           await tapScriptControl(tester, find.text('核对当前代理'));
           await pumpUntilFound(tester, find.byType(AlertDialog));
-          await tester.pumpAndSettle();
+          await tester.pump(const Duration(milliseconds: 350));
           await tapScriptControl(tester, find.text('合并本地改动'));
-          await tester.pumpAndSettle();
+          await _loaded(tester);
           await revealScriptControl(tester, _field('代理端口'));
           expect(
             tester.widget<TextField>(_field('代理端口')).controller!.text,
@@ -439,6 +439,7 @@ void main() {
           await tapScriptControl(tester, find.text('取消'));
           await tester.pumpAndSettle();
           expect(bodies, isEmpty);
+          await _listTop(tester);
           await tapScriptControl(tester, find.text('批量检测'));
           await tester.pumpAndSettle();
           await tapScriptControl(tester, find.text('质量'));
@@ -513,11 +514,11 @@ void main() {
           expectScriptTextUnclipped(tester, find.text('HTTP 503 · 目标返回非成功状态'));
           await tapScriptControl(tester, find.text('重新检测当前代理'));
           await pumpUntilFound(tester, find.byType(AlertDialog));
-          await tester.pumpAndSettle();
+          await tester.pump(const Duration(milliseconds: 350));
           await captureScriptLayout(tester, key, '$prefix-retry-confirm');
           expectScriptTextUnclipped(tester, find.textContaining('配置与原检测一致'));
           await tapScriptControl(tester, find.text('取消'));
-          await tester.pumpAndSettle();
+          await _loaded(tester);
           expect(tester.takeException(), isNull);
         },
       );
@@ -610,16 +611,38 @@ Finder _dropdown(String label) => find.byWidgetPredicate(
 Future<void> _loaded(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 350));
-  await pumpUntil(
-    tester,
-    () => find
-        .byWidgetPredicate(
-          (widget) => widget is LinearProgressIndicator && widget.value == null,
-        )
-        .evaluate()
-        .isEmpty,
+  final readiness = find.byWidgetPredicate(
+    (widget) =>
+        widget is IconButton &&
+        const {
+          '刷新代理',
+          '刷新检测历史',
+          '返回代理列表',
+          '查询原检测',
+          '刷新批量检测',
+        }.contains(widget.tooltip),
   );
+  await pumpUntil(tester, () {
+    final buttons = tester.widgetList<IconButton>(readiness).toList();
+    return buttons.isNotEmpty &&
+        buttons.every((button) => button.onPressed != null);
+  });
   await tester.pumpAndSettle();
+}
+
+Future<void> _listTop(WidgetTester tester) async {
+  final scrollable = find.descendant(
+    of: find.byType(ListView).first,
+    matching: find.byType(Scrollable),
+  );
+  final position = tester.state<ScrollableState>(scrollable.first).position;
+  position.jumpTo(position.minScrollExtent);
+  await tester.pump(const Duration(milliseconds: 350));
+}
+
+Future<void> _reveal(WidgetTester tester, Finder control) async {
+  if (control.evaluate().isEmpty) await _listTop(tester);
+  await revealScriptControl(tester, control);
 }
 
 Future<void> _openEditor(WidgetTester tester) async {
@@ -636,12 +659,13 @@ Future<void> _choose(
   bool inspect = false,
   Future<void> Function()? beforeSelect,
 }) async {
+  await _reveal(tester, _dropdown(label));
   await tapScriptControl(tester, _dropdown(label));
   await tester.pumpAndSettle();
   await beforeSelect?.call();
   if (inspect) expectScriptTextUnclipped(tester, find.text(value).last);
   await tapScriptControl(tester, find.text(value).last);
-  await tester.pumpAndSettle();
+  await _loaded(tester);
 }
 
 Future<void> _edit(
@@ -650,10 +674,11 @@ Future<void> _edit(
   String label,
   String value,
 ) async {
-  await revealScriptControl(tester, _field(label));
+  await _reveal(tester, _field(label));
   tester.view.viewInsets = FakeViewPadding(bottom: size.height / 3);
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 350));
+  await _reveal(tester, _field(label));
   await focusScriptField(tester, _field(label));
   await tester.enterText(_field(label), value);
   await tester.pumpAndSettle();
