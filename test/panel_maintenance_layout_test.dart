@@ -8,6 +8,7 @@ import 'package:fls_for_android/services/panel_control_manager.dart';
 import 'package:fls_for_android/services/panel_maintenance_manager.dart';
 import 'package:fls_for_android/services/panel_time_manager.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
@@ -288,6 +289,78 @@ void main() {
             '使用网络时间校准面板，并将时区设为 $label。',
           );
         }
+        _expectReadOnly(tester, fixture);
+      });
+
+      testWidgets('$prefix calendar labels remain complete at large text', (
+        tester,
+      ) async {
+        final fixture = _Fixture();
+        final key = await _mount(tester, size, brightness, fixture, 'time');
+        await _ready(tester);
+        await _mode(tester, key, '$prefix-time-calendar-menu', 'custom');
+        await _tap(tester, find.byTooltip('选择日期'));
+        await tester.pumpAndSettle();
+        final dialog = find.byType(DatePickerDialog);
+        final initial = tester.widget<DatePickerDialog>(dialog).initialDate!;
+        final localizations = MaterialLocalizations.of(tester.element(dialog));
+        await captureScriptLayout(tester, key, '$prefix-time-calendar-labels');
+        final clipped = <String>[];
+        for (final label in [
+          for (
+            var day = 10;
+            day <= DateTime(initial.year, initial.month + 1, 0).day;
+            day++
+          )
+            localizations.formatDecimal(day),
+          localizations.formatMonthYear(initial),
+          localizations.formatMediumDate(initial),
+        ]) {
+          final text = _within(dialog, find.text(label)).hitTestable();
+          expect(text, findsOneWidget, reason: label);
+          final paragraph = tester.renderObject<RenderParagraph>(
+            _within(text, find.byType(RichText)).first,
+          );
+          final natural =
+              TextPainter(
+                text: paragraph.text,
+                textDirection: paragraph.textDirection,
+                textScaler: paragraph.textScaler,
+              )..layout(
+                maxWidth: label == localizations.formatMediumDate(initial)
+                    ? paragraph.size.width
+                    : double.infinity,
+              );
+          if (paragraph.size.width + 1 < natural.width ||
+              paragraph.size.height + 1 < natural.height ||
+              paragraph.didExceedMaxLines) {
+            clipped.add('$label: ${paragraph.size}, needs ${natural.size}');
+          }
+          natural.dispose();
+        }
+        expect(
+          clipped,
+          isEmpty,
+          reason: 'Calendar labels must remain complete',
+        );
+        await _tap(
+          tester,
+          _within(find.byType(CalendarDatePicker), find.text('19')),
+        );
+        await tester.pumpAndSettle();
+        await _tap(tester, find.text(localizations.okButtonLabel));
+        await _tap(tester, find.text('应用时间设置'));
+        await _modal(tester);
+        final selectedDate = DateTime(
+          initial.year,
+          initial.month,
+          19,
+        ).toIso8601String().substring(0, 10);
+        expect(
+          _dialog(find.textContaining('将面板时间设为 $selectedDate ')),
+          findsOneWidget,
+        );
+        await _tap(tester, find.text('取消'));
         _expectReadOnly(tester, fixture);
       });
 
@@ -650,7 +723,19 @@ Future<void> _focusTimeField(WidgetTester tester, Finder field) async {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
   }
-  expect(field.hitTestable(), findsOneWidget);
+  final geometry = <String>['field=${tester.getRect(field)}'];
+  for (final element
+      in find
+          .ancestor(of: field, matching: find.byType(Scrollable))
+          .evaluate()) {
+    final state = (element as StatefulElement).state as ScrollableState;
+    final render = element.findRenderObject()! as RenderBox;
+    geometry.add(
+      '${state.position.axis}: ${render.localToGlobal(Offset.zero) & render.size}, '
+      'offset=${state.position.pixels}, max=${state.position.maxScrollExtent}',
+    );
+  }
+  expect(field.hitTestable(), findsOneWidget, reason: geometry.join('\n'));
   await tester.tap(field.hitTestable());
   await tester.pump();
   expect(tester.widget<EditableText>(editable).focusNode.hasFocus, isTrue);
