@@ -152,7 +152,7 @@ void main() {
           _hideKeyboard(tester);
           await tester.pumpAndSettle();
           await _save(tester);
-          await _loaded(tester);
+          await _writesAvailable(tester);
           await tapScriptControl(tester, find.text('查看冲突项'));
           await tester.pumpAndSettle();
           await captureScriptLayout(tester, key, '$prefix-conflict');
@@ -255,7 +255,7 @@ void main() {
         expect(applications, 0);
         resolved = true;
         await tapScriptControl(tester, find.text('查询原提交'));
-        await _loaded(tester);
+        await _writesAvailable(tester);
         expect(queries, 2);
         await tapScriptControl(tester, find.text('重新应用'));
         await tester.pumpAndSettle();
@@ -270,7 +270,7 @@ void main() {
           tester,
           find.widgetWithText(FilledButton, '重新应用'),
         );
-        await _loaded(tester);
+        await _writesAvailable(tester);
         expect(saves, 1);
         expect(applications, 1);
         expect(tester.takeException(), isNull);
@@ -301,11 +301,18 @@ void main() {
         addTearDown(api.close);
         final key = await _mount(tester, size, brightness, api);
         await _loaded(tester);
+        await captureScriptLayout(tester, key, '$prefix-source-hidden');
+        await pumpUntilFound(tester, _field('面板端口'));
         await revealScriptControl(tester, _field('在线脚本源'));
         expect(tester.widget<TextField>(_field('在线脚本源')).readOnly, isTrue);
         expect(reveals, 0);
         await tapScriptControl(tester, find.byTooltip('显式查看脚本源'));
-        await _loaded(tester);
+        await pumpUntil(
+          tester,
+          () =>
+              _field('在线脚本源').evaluate().isNotEmpty &&
+              !tester.widget<TextField>(_field('在线脚本源')).readOnly,
+        );
         expect(reveals, 1);
         expect(
           tester.widget<TextField>(_field('在线脚本源')).controller!.text,
@@ -319,7 +326,7 @@ void main() {
         await tapScriptControl(tester, find.text('TOTP 认证器').last);
         await tester.pumpAndSettle();
         await tapScriptControl(tester, find.text('生成临时 TOTP 密钥'));
-        await _loaded(tester);
+        await pumpUntilFound(tester, find.text('JBSWY3DPEHPK3PXP'));
         await _edit(tester, size, '认证器当前验证码', '123456');
         await captureScriptLayout(tester, key, '$prefix-totp-keyboard');
         expect(enrollments, 1);
@@ -403,6 +410,8 @@ Finder _field(String label) => find.byWidgetPredicate(
 );
 
 Future<void> _loaded(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 350));
   await pumpUntil(
     tester,
     () =>
@@ -446,13 +455,28 @@ void _expectDialogTextUnclipped(WidgetTester tester) {
   for (final element in paragraphs.evaluate()) {
     final paragraph = element.renderObject! as RenderParagraph;
     final text = paragraph.text.toPlainText();
-    final boxes = paragraph.getBoxesForSelection(
-      TextSelection(baseOffset: 0, extentOffset: text.length),
-    );
+    final natural = TextPainter(
+      text: paragraph.text,
+      textDirection: paragraph.textDirection,
+      textAlign: paragraph.textAlign,
+      textScaler: paragraph.textScaler,
+      strutStyle: paragraph.strutStyle,
+      textHeightBehavior: paragraph.textHeightBehavior,
+    )..layout(maxWidth: paragraph.size.width);
     expect(
-      boxes.every((box) => box.bottom <= paragraph.size.height + 1),
-      isTrue,
+      natural.height,
+      lessThanOrEqualTo(paragraph.size.height + 1),
       reason: 'Dialog text must fit its render bounds ${paragraph.size}: $text',
     );
+    natural.dispose();
   }
 }
+
+Future<void> _writesAvailable(WidgetTester tester) => pumpUntil(
+  tester,
+  () =>
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '保存配置'))
+          .onPressed !=
+      null,
+);
