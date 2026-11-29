@@ -154,3 +154,35 @@ Future<void> focusScriptField(WidgetTester tester, Finder field) async {
   await tester.pump(const Duration(milliseconds: 350));
   expect(tester.widget<EditableText>(editable).focusNode.hasFocus, isTrue);
 }
+
+void expectScriptFieldTextVisible(
+  WidgetTester tester,
+  Finder field,
+  String text,
+) {
+  final editable = find.descendant(
+    of: field,
+    matching: find.byType(EditableText),
+  );
+  final widget = tester.widget<EditableText>(editable);
+  final render = tester.renderObject<RenderEditable>(editable);
+  expect(widget.controller.text, text);
+  final bounds = Offset.zero & render.size;
+  final boxes = render.getBoxesForSelection(
+    TextSelection(baseOffset: 0, extentOffset: text.length),
+  );
+  expect(boxes, isNotEmpty);
+  expect(
+    boxes.any((box) => bounds.overlaps(box.toRect())),
+    isTrue,
+    reason:
+        'Text must paint inside $bounds; boxes=$boxes; '
+        'scroll=${render.offset.pixels}',
+  );
+  final caret = render.getLocalRectForCaret(widget.controller.selection.extent);
+  expect(
+    bounds.inflate(1).contains(caret.center),
+    isTrue,
+    reason: 'Caret $caret must remain inside $bounds',
+  );
+}

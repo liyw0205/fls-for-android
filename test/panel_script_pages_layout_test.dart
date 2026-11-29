@@ -9,6 +9,7 @@ import 'package:fls_for_android/services/panel_script_debug_manager.dart';
 import 'package:fls_for_android/services/panel_script_files_manager.dart';
 import 'package:fls_for_android/services/panel_script_pull_manager.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
@@ -288,6 +289,18 @@ void main() {
         await focusScriptField(tester, name);
         await tester.enterText(name, 'renamed.py');
         await captureScriptLayout(tester, key, '$prefix-rename-keyboard');
+        final nameRender = tester.renderObject<RenderEditable>(
+          find.descendant(of: name, matching: find.byType(EditableText)),
+        );
+        debugPrint(
+          '$prefix rename before settling: '
+          'scroll=${nameRender.offset.pixels}, '
+          'viewport=${nameRender.size}, '
+          'boxes=${nameRender.getBoxesForSelection(const TextSelection(baseOffset: 0, extentOffset: 10))}',
+        );
+        await tester.pumpAndSettle();
+        expectScriptFieldTextVisible(tester, name, 'renamed.py');
+        await captureScriptLayout(tester, key, '$prefix-rename-settled');
         await tapScriptControl(tester, find.text('检查引用'));
         await pumpUntilFound(tester, find.text('检查任务引用'));
         await tester.pump(const Duration(milliseconds: 350));
