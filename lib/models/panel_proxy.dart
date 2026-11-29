@@ -162,10 +162,12 @@ class PanelProxyResult {
     this.currentMatches = false,
     this.confirmRequired = false,
     this.retryAllowed = false,
+    this.historicalOnly = false,
   });
   final String requestId, state, proxyId;
   final bool? saved;
   final bool currentMatches, confirmRequired, retryAllowed;
+  final bool historicalOnly;
 
   factory PanelProxyResult.fromJson(
     Object? value, {

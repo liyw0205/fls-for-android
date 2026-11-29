@@ -130,11 +130,22 @@ class PanelActionReceipt {
                         (row['saved'] == true ? 'succeeded' : 'failed'))))) {
       throw const FormatException('原配置保存结论无效');
     }
+    if (record.kind == 'proxy_config' &&
+        (!{'new', 'edit', 'toggle', 'delete'}.contains(row['action']) ||
+            results.length != 1 ||
+            results.single.targetId.length > 200 ||
+            RegExp(r'[\x00-\x1f]').hasMatch(results.single.targetId) ||
+            (row['state'] == 'recorded'
+                ? row['saved'] != true || results.single.status != 'succeeded'
+                : row['saved'] != null ||
+                      results.single.status != 'unknown'))) {
+      throw const FormatException('原代理操作结论无效');
+    }
     return PanelActionReceipt(
       record: record,
       state: row['state'] as String,
       saved: row['saved'] as bool?,
-      action: {'task', 'global_env'}.contains(record.kind)
+      action: {'task', 'global_env', 'proxy_config'}.contains(record.kind)
           ? row['action'] as String
           : null,
       changedCount: record.kind == 'global_env'
@@ -177,6 +188,7 @@ class PanelActionRecoveryManager {
       'global_env' => '/api/env/action-requests/${record.requestId}',
       'config_save' => '/api/config/action-requests/save/${record.requestId}',
       'config_apply' => '/api/config/action-requests/apply/${record.requestId}',
+      'proxy_config' => '/api/proxy/action-requests/${record.requestId}',
       'collection_save' => '/api/collection/requests/save/${record.requestId}',
       _ => '/api/collection/requests/delete/${record.requestId}',
     };

@@ -8,11 +8,12 @@ import 'package:fls_for_android/services/panel_api_client.dart';
 import 'package:fls_for_android/services/panel_tasks_manager.dart';
 import 'package:fls_for_android/services/panel_global_env_manager.dart';
 import 'package:fls_for_android/services/panel_config_manager.dart';
+import 'package:fls_for_android/services/panel_proxy_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-const _revision = 'c7f705e593c18c021fc03c506ae84788f05c3960';
+const _revision = 'aaef4b09a4c79e84de717e0980909f20c6578716';
 
 void main() {
   final backend = Platform.environment['FLS_PAIR_ROOT'];
@@ -179,6 +180,59 @@ void main() {
           settings.apply(requestId: '4' * 32, revision: beforeApply.revision),
           throwsA(isA<PanelApiException>()),
         );
+        final proxies = PanelProxyManager(api);
+        await expectLater(
+          proxies.submit({
+            'action': 'new',
+            'request_id': '5' * 32,
+            'settings': {
+              'name': 'private-proxy',
+              'type': 'socks5',
+              'host': 'private.example',
+              'port': '1080',
+              'enabled': true,
+            },
+            'credentials': {
+              'password_action': 'replace',
+              'password': 'private-proxy-password',
+            },
+          }),
+          throwsA(isA<PanelApiException>()),
+        );
+        final originalProxy = (await proxies.fetchPage()).items.single;
+        await expectLater(
+          proxies.submit({
+            'action': 'edit',
+            'request_id': '6' * 32,
+            'proxy_id': originalProxy.id,
+            'version': originalProxy.version,
+            'settings': {'name': 'private-proxy-edited'},
+            'credentials': <String, Object?>{},
+          }),
+          throwsA(isA<PanelApiException>()),
+        );
+        final editedProxy = await proxies.fetch(originalProxy.id);
+        await expectLater(
+          proxies.submit({
+            'action': 'toggle',
+            'request_id': '7' * 32,
+            'proxy_id': editedProxy.id,
+            'version': editedProxy.version,
+            'enabled': false,
+          }),
+          throwsA(isA<PanelApiException>()),
+        );
+        final disabledProxy = await proxies.fetch(originalProxy.id);
+        await expectLater(
+          proxies.submit({
+            'action': 'delete',
+            'request_id': '8' * 32,
+            'proxy_id': disabledProxy.id,
+            'version': disabledProxy.version,
+          }),
+          throwsA(isA<PanelApiException>()),
+        );
+        expect((await proxies.fetchPage()).items, isEmpty);
         final beforeRecovery = await http.get(
           Uri.parse(fixture['evidence_url'] as String),
         );
@@ -196,7 +250,7 @@ void main() {
           const SharedPanelActionStore(),
         );
         final records = await manager.load();
-        expect(records, hasLength(10));
+        expect(records, hasLength(14));
         for (final record in records) {
           final result = await manager.query(record);
           expect(result.saved, isTrue);
@@ -209,6 +263,18 @@ void main() {
             expect(result.applyStatus, 'succeeded');
             expect(result.reauthRequired, record.requestId == '3' * 32);
             expect(result.results, isEmpty);
+          } else if (record.kind == 'proxy_config') {
+            expect(
+              result.action,
+              {
+                '5': 'new',
+                '6': 'edit',
+                '7': 'toggle',
+                '8': 'delete',
+              }[record.requestId[0]],
+            );
+            expect(result.results.single.targetId, originalProxy.id);
+            expect(result.results.single.status, 'succeeded');
           } else {
             expect(result.results.single.status, 'succeeded');
           }
@@ -224,6 +290,8 @@ void main() {
         expect(local, isNot(contains(originalSettings.revision)));
         expect(local, isNot(contains('random_delay_seconds')));
         expect(local, isNot(contains('admin_token')));
+        expect(local, isNot(contains(originalProxy.id)));
+        expect(local, isNot(contains(originalProxy.version)));
         final evidence =
             jsonDecode(
                   (await http.get(
@@ -238,6 +306,8 @@ void main() {
         expect(evidence['settings_saved'], isTrue);
         expect(evidence['settings_token_rotated'], isTrue);
         expect(evidence['settings_files_unchanged'], isTrue);
+        expect(evidence['proxies_deleted'], isTrue);
+        expect(evidence['proxy_files_unchanged'], isTrue);
         expect(evidence['receipt_bytes_unchanged'], isTrue);
         final mutations = (evidence['requests'] as List)
             .cast<Map>()
@@ -258,6 +328,7 @@ void main() {
           '/api/config/settings',
           '/api/config/settings',
           '/api/config/apply',
+          ...List.filled(4, '/api/proxy/settings'),
         ]);
         expect(
           (await manager.load()).map((record) => record.requestId),
@@ -272,6 +343,10 @@ void main() {
             '2' * 32,
             '3' * 32,
             '4' * 32,
+            '5' * 32,
+            '6' * 32,
+            '7' * 32,
+            '8' * 32,
           ]),
         );
       } finally {

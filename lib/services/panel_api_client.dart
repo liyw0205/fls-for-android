@@ -259,6 +259,7 @@ class PanelApiClient {
     if (route == '/api/env/mutate') return 'global_env';
     if (route == '/api/config/settings') return 'config_save';
     if (route == '/api/config/apply') return 'config_apply';
+    if (route == '/api/proxy/settings') return 'proxy_config';
     if (route == '/api/task/bulk-action' ||
         route.startsWith('/api/task/action/') ||
         route.startsWith('/api/collection/add-task/')) {

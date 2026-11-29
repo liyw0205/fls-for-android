@@ -49,8 +49,8 @@ def main():
 
         @app.after_request
         def lose_reply(response):
-            if request.method == 'POST' and request.path.startswith(('/api/task/', '/api/collection/', '/api/tasks/', '/api/env/mutate', '/api/config/settings', '/api/config/apply')):
-                for directory in ('task_bulk_requests', 'collection_save_requests', 'collection_delete_requests', 'global_env_requests', 'config_requests'):
+            if request.method == 'POST' and request.path.startswith(('/api/task/', '/api/collection/', '/api/tasks/', '/api/env/mutate', '/api/config/settings', '/api/config/apply', '/api/proxy/settings')):
+                for directory in ('task_bulk_requests', 'collection_save_requests', 'collection_delete_requests', 'global_env_requests', 'config_requests', 'proxy_requests'):
                     for path in (base / 'data' / directory).glob('*.json'):
                         originals.setdefault(str(path), path.read_bytes())
                 for path in (base / '.task_config_requests').glob('*.json'):
@@ -66,6 +66,7 @@ def main():
         control = Flask('action-evidence')
         env_snapshot = {}
         settings_snapshot = {}
+        proxy_snapshot = {}
 
         @control.get('/evidence')
         def evidence():
@@ -77,6 +78,10 @@ def main():
                               if path.is_file() and (path.name in ('config.json', 'config_apply_state.json') or path.parent.name == 'config_requests')}
             if not settings_snapshot:
                 settings_snapshot.update(settings_files)
+            proxy_files = {str(path): path.read_bytes() for path in (base / 'data').rglob('*')
+                           if path.is_file() and (path.name == 'proxies.json' or path.parent.name == 'proxy_requests')}
+            if not proxy_snapshot:
+                proxy_snapshot.update(proxy_files)
             return jsonify(requests=list(calls), pinned=models.get_task('task-a').get('pinned'),
                 config_saved=config.read_text(encoding='utf-8') == 'private=config-saved\n',
                 env_saved=models.load_global_env() == {'PRIVATE_KEY': 'private-later'},
@@ -84,6 +89,8 @@ def main():
                 settings_saved=load_config()['random_delay_seconds'] == 23,
                 settings_token_rotated=load_config()['admin_token'] == 'private-rotated-fixture-token',
                 settings_files_unchanged=settings_files == settings_snapshot,
+                proxies_deleted=models.load_proxies() == [],
+                proxy_files_unchanged=proxy_files == proxy_snapshot,
                 receipt_bytes_unchanged=all(Path(path).read_bytes() == raw for path, raw in originals.items()))
 
         server = make_server('127.0.0.1', 0, DispatcherMiddleware(control, {'/action-pair': app}), request_handler=QuietHandler)

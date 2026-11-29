@@ -116,8 +116,11 @@ class _PanelProxyViewState extends State<PanelProxyView> {
       if (result.saved == true) {
         _recovery.requestId = null;
         setState(
-          () =>
-              _notice = result.currentMatches ? '原代理操作已完成' : '原代理操作已完成，此后配置有变化',
+          () => _notice = result.historicalOnly
+              ? '原代理操作已完成，请核对当前代理配置'
+              : result.currentMatches
+              ? '原代理操作已完成'
+              : '原代理操作已完成，此后配置有变化',
         );
         await _load(_page?.page ?? 1);
       } else if (result.saved == false) {
@@ -785,7 +788,13 @@ class _ProxyEditViewState extends State<_ProxyEditView>
       final result = await widget.manager.status(id);
       if (!mounted) return;
       if (result.saved == true) {
-        _completed(result.currentMatches ? '代理已保存' : '原提交已保存，此后配置有变化');
+        _completed(
+          result.historicalOnly
+              ? '原代理操作已完成，请核对当前代理配置'
+              : result.currentMatches
+              ? '代理已保存'
+              : '原提交已保存，此后配置有变化',
+        );
         return;
       }
       setState(() {

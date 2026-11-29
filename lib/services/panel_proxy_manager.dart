@@ -2,6 +2,7 @@ import 'dart:math';
 
 import '../models/panel_proxy.dart';
 import '../models/panel_proxy_check.dart';
+import 'panel_action_recovery.dart';
 import 'panel_api_client.dart';
 
 class PanelProxyManager {
@@ -79,8 +80,40 @@ class PanelProxyManager {
     );
   }
 
-  Future<PanelProxyResult> status(String requestId) {
+  Future<PanelProxyResult> status(String requestId) async {
     _validateId(requestId);
+    final store = _api.actionStore;
+    if (store != null) {
+      final records = await (() async {
+        try {
+          return await store.load(_api.panelId);
+        } catch (_) {
+          throw const PanelApiException('手机操作记录无法读取，未推断代理结果');
+        }
+      })();
+      final matches = records
+          .where(
+            (record) =>
+                record.kind == 'proxy_config' && record.requestId == requestId,
+          )
+          .toList();
+      if (matches.length > 1) {
+        throw const PanelApiException('代理操作身份不唯一，请从原操作记录核对');
+      }
+      if (matches.isNotEmpty) {
+        final receipt = await PanelActionRecoveryManager(
+          _api,
+          store,
+        ).query(matches.single);
+        return PanelProxyResult(
+          requestId: requestId,
+          saved: receipt.saved,
+          state: receipt.state == 'recorded' ? 'completed' : 'unknown',
+          proxyId: receipt.results.single.targetId,
+          historicalOnly: true,
+        );
+      }
+    }
     final path = '/api/proxy/requests/$requestId';
     return _decode(
       path,

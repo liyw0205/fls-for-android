@@ -24,6 +24,7 @@ class PanelActionRecord {
     'global_env',
     'config_save',
     'config_apply',
+    'proxy_config',
     'collection_save',
     'collection_delete',
   };

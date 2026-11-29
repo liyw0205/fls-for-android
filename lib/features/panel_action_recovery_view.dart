@@ -134,6 +134,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
     'global_env' => '全局变量操作',
     'config_save' => '保存应用配置',
     'config_apply' => '应用已保存配置',
+    'proxy_config' => '代理配置操作',
     _ => '任务操作',
   };
 
@@ -263,6 +264,16 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                             ),
                           ),
                         if (receipt != null) ...[
+                          if (record.kind == 'proxy_config') ...[
+                            Text(switch (receipt.action) {
+                              'new' => '新增代理',
+                              'edit' => '编辑代理',
+                              'toggle' => '切换代理启用状态',
+                              'delete' => '删除代理',
+                              _ => '代理操作',
+                            }),
+                            const Text('原回执不代表当前代理配置'),
+                          ],
                           if (record.kind == 'config_apply')
                             const Text('本次仅应用此前已保存的配置')
                           else if (receipt.saved != null)

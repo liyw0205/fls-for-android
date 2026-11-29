@@ -1,9 +1,40 @@
 # 代理跨 APP 进程恢复接续方案
 
-本方案尚未实现。接续应用配置恢复，仍属于M5；两个develop、M6全量视觉/矩阵
-及M7签名/升级/用户手动验收门槛保持。不能将下列规划当作现存API或功能覆盖。
+第一批代理配置恢复已实现开发候选，完整配对CI/APK尚待验证；第二批检测恢复仍未
+实现。仍属于M5，两个develop、M6全量视觉/矩阵及M7签名/升级/用户手动验收门槛
+保持，单批不代表全量功能完成，不合并main、不正式发布。
 
-## 实码核对
+## 第一批开发候选
+
+后端 `aaef4b09a4c79e84de717e0980909f20c6578716` / `20261129.12`（204）新增
+`GET /api/proxy/action-requests/<request_id>`，kind为proxy_config，复用1MiB
+有界读取、重复字段/链接/目录身份和安装身份保护，并提取原schema/HMAC验证供
+旧新reader共享。仅有效原生签名回执可查新接口，无签名Web继续使用旧接口。
+completed返回recorded/saved=true/单target succeeded，prepared/failed返回
+unknown/saved=null/单target unknown。GET不读当前代理、不查任务引用、不探测、
+不写回、不重POST，不返回名称、地址、凭据、版本指纹或签名。
+
+APP `0.1.126+140`候选增加proxy_config五字段索引、派发前记录、原ID拒绝重POST、
+严格DTO及原操作标签。ProxyManager.status有索引时查询新接口，损坏/身份歧义拒绝
+回落；历史DTO显式historicalOnly，不推断current_matches或此后配置变化，不开放
+原ID重试。统一记录页可查询原动作/结果并明确原回执不代表当前配置。
+
+本机后端9项先Red（33失败子场景、1夹具错误、1平台跳过），修正Flask secret_key
+描述符的测试patch后通过；产品按新端点实现，相关回归75通过/4平台跳过/262子用例，
+发布说明2项通过。测试已接Linux/Windows storage_busy。原生回执schema、HMAC、
+unsigned兼容、四动作、后续删目标、未知状态、无当前读取/探测/写回和故障均覆盖。
+
+APP新增44项manager/DTO/索引及37项Widget（含32项四动作×浅深×四尺寸、双倍字）、
+96帧截图输出及实际编辑入口失联恢复；完整CI尚未执行，不计通过。本机格式及分析
+通过；Termux不运行Flutter tester。真实HTTP action pair扩至14个业务POST，新增
+四代理写入丢回复/删除目标/重建后查询，保留原十POST回归。独立本机四POST会话
+重建已验证原结论、零重放、代理及回执字节不变；不能替代APP manager完整配对CI。
+
+后端Native `46266472630`待完成，三个打包`46266472622`、`46266472640`、
+`46266472556`已成功；APP精确提交和工作流待记录。最近完整成功配对仍为
+`c7f705e` / `822528a`，不能将本候选当作已验证APK或正式发布。
+
+## 实施前实码核对
 
 - `fls_manager/proxy_actions.py:mutate_proxy`支持new/edit/toggle/delete，回执位于
   `data/proxy_requests/<request_id>.json`。scope包含动作与目标ID，new目标由原ID
