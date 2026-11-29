@@ -756,40 +756,49 @@ class _CollectionEditDialogState extends State<_CollectionEditDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.name.isEmpty ? '新建合集' : '编辑合集'),
-    scrollable: true,
-    content: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        TextField(
-          controller: _nameController,
-          autofocus: true,
-          onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(labelText: '合集名称'),
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final compact = media.size.height - media.viewInsets.bottom < 400;
+    return AlertDialog(
+      title: Text(widget.name.isEmpty ? '新建合集' : '编辑合集'),
+      scrollable: true,
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: 40,
+        vertical: compact ? 8 : 24,
+      ),
+      actionsPadding: compact ? const EdgeInsets.fromLTRB(24, 8, 24, 8) : null,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _nameController,
+            autofocus: true,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(labelText: '合集名称'),
+          ),
+          TextField(
+            controller: _remarkController,
+            minLines: 2,
+            maxLines: 4,
+            decoration: const InputDecoration(labelText: '备注'),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
         ),
-        TextField(
-          controller: _remarkController,
-          minLines: 2,
-          maxLines: 4,
-          decoration: const InputDecoration(labelText: '备注'),
+        FilledButton(
+          onPressed: _nameController.text.trim().isEmpty
+              ? null
+              : () => Navigator.pop(context, (
+                  _nameController.text.trim(),
+                  _remarkController.text.trim(),
+                )),
+          child: const Text('保存'),
         ),
       ],
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('取消'),
-      ),
-      FilledButton(
-        onPressed: _nameController.text.trim().isEmpty
-            ? null
-            : () => Navigator.pop(context, (
-                _nameController.text.trim(),
-                _remarkController.text.trim(),
-              )),
-        child: const Text('保存'),
-      ),
-    ],
-  );
+    );
+  }
 }
