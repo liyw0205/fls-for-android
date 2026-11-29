@@ -192,7 +192,27 @@ class _PanelTimeViewState extends State<PanelTimeView>
         initialTime: TimeOfDay.fromDateTime(_custom),
         builder: (context, child) {
           _dialog = ModalRoute.of(context);
-          return child!;
+          final insets = MediaQuery.viewInsetsOf(context);
+          return Padding(
+            padding: insets,
+            child: SafeArea(
+              child: LayoutBuilder(
+                builder: (context, constraints) => SingleChildScrollView(
+                  child: SizedBox(
+                    width: constraints.maxWidth,
+                    // The native input picker needs room for its minimum height.
+                    height: constraints.maxHeight.clamp(360, double.infinity),
+                    child: MediaQuery.removeViewInsets(
+                      context: context,
+                      removeTop: true,
+                      removeBottom: true,
+                      child: child!,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
         },
       );
       _dialog = null;
