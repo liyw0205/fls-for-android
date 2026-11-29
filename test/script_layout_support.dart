@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:fls_for_android/main.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -185,4 +186,47 @@ void expectScriptFieldTextVisible(
     isTrue,
     reason: 'Caret $caret must remain inside $bounds',
   );
+}
+
+Future<void> expectScriptCjkGlyphs(WidgetTester tester, Finder field) async {
+  if (Platform.environment['FLS_UI_FONT'] == null) return;
+  final editable = find.descendant(
+    of: field,
+    matching: find.byType(EditableText),
+  );
+  final style = tester
+      .widget<EditableText>(editable)
+      .style
+      .copyWith(fontSize: 24, height: 1, color: Colors.black);
+  await tester.runAsync(() async {
+    Future<List<int>> render(String character) async {
+      final recorder = ui.PictureRecorder();
+      final painter = TextPainter(
+        text: TextSpan(text: character, style: style),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      painter.paint(Canvas(recorder), Offset.zero);
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(48, 48);
+      try {
+        final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+        return data!.buffer.asUint8List().toList();
+      } finally {
+        image.dispose();
+        picture.dispose();
+        painter.dispose();
+      }
+    }
+
+    final first = await render('草');
+    final second = await render('稿');
+    expect(first.any((value) => value != 0), isTrue);
+    expect(second.any((value) => value != 0), isTrue);
+    expect(
+      listEquals(first, second),
+      isFalse,
+      reason:
+          'Distinct CJK characters must not render as identical missing glyphs',
+    );
+  });
 }

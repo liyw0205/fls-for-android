@@ -11,6 +11,7 @@ import 'package:fls_for_android/services/panel_online_scripts_manager.dart';
 import 'package:fls_for_android/services/panel_script_debug_manager.dart';
 import 'package:fls_for_android/services/panel_script_import_manager.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
@@ -220,6 +221,7 @@ void main() {
         );
         await _loaded(tester);
         final editor = find.byType(TextField);
+        await expectScriptCjkGlyphs(tester, editor);
         final draftController = tester.widget<TextField>(editor).controller!;
         await focusScriptField(tester, editor);
         await _keyboard(tester, size);
@@ -333,6 +335,31 @@ void main() {
         );
         await _loaded(tester);
         await captureScriptLayout(tester, key, '$prefix-refresh');
+        for (final entry in [
+          ('源 JSON', 1, 'json'),
+          ('任务记录', 2, 'tasks'),
+          ('源同步', 0, 'sync'),
+        ]) {
+          final label = find.text(entry.$1);
+          await tester.ensureVisible(label);
+          await tester.pumpAndSettle();
+          final paragraph = tester.renderObject<RenderParagraph>(label);
+          expect(
+            paragraph.size.width,
+            greaterThanOrEqualTo(
+              paragraph.getMaxIntrinsicWidth(double.infinity) - 0.5,
+            ),
+            reason: 'Source tab ${entry.$1} must paint its complete label',
+          );
+          expect(label.hitTestable(), findsOneWidget);
+          await tester.tap(label);
+          await _loaded(tester);
+          expect(
+            DefaultTabController.of(tester.element(label)).index,
+            entry.$2,
+          );
+          await captureScriptLayout(tester, key, '$prefix-tabs-${entry.$3}');
+        }
         await tapScriptControl(
           tester,
           find.byType(DropdownButtonFormField<String>),
