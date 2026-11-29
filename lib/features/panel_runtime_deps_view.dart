@@ -262,6 +262,7 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('卸载依赖？'),
+        scrollable: true,
         content: Text('将从此面板的 Python 环境卸载 ${package.name}。依赖关系中的其他包或脚本可能受影响。'),
         actions: [
           TextButton(
@@ -319,225 +320,230 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
           const SizedBox(width: 4),
         ],
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-            child: SegmentedButton<_EnvironmentSection>(
-              segments: const [
-                ButtonSegment(
-                  value: _EnvironmentSection.dependencies,
-                  label: Text('依赖'),
-                  icon: Icon(Icons.extension_outlined),
-                ),
-                ButtonSegment(
-                  value: _EnvironmentSection.runtimes,
-                  label: Text('运行器'),
-                  icon: Icon(Icons.terminal_outlined),
-                ),
-                ButtonSegment(
-                  value: _EnvironmentSection.history,
-                  label: Text('历史'),
-                  icon: Icon(Icons.history),
-                ),
-              ],
-              selected: {_section},
-              onSelectionChanged: (selection) {
-                setState(() => _section = selection.single);
-                switch (selection.single) {
-                  case _EnvironmentSection.dependencies:
-                    unawaited(_loadPackages());
-                  case _EnvironmentSection.runtimes:
-                    unawaited(_loadRuntimes());
-                  case _EnvironmentSection.history:
-                    unawaited(_loadHistory());
-                }
-              },
-            ),
-          ),
-          if (_error != null)
-            MaterialBanner(
-              content: Text(_error!),
-              actions: [
-                TextButton(onPressed: _refreshSection, child: const Text('重试')),
-              ],
-            ),
-          if (_pendingAction != null)
-            MaterialBanner(
-              content: Text(
-                '操作结果未知。使用同一请求标识恢复，不会重复提交已记录的操作。请求 ID：${_pendingAction!.requestId}',
+      body: RefreshIndicator(
+        onRefresh: _refreshSection,
+        child: CustomScrollView(
+          key: ValueKey(_section),
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverToBoxAdapter(
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                    child: SegmentedButton<_EnvironmentSection>(
+                      segments: const [
+                        ButtonSegment(
+                          value: _EnvironmentSection.dependencies,
+                          label: Text('依赖'),
+                          icon: Icon(Icons.extension_outlined),
+                        ),
+                        ButtonSegment(
+                          value: _EnvironmentSection.runtimes,
+                          label: Text('运行器'),
+                          icon: Icon(Icons.terminal_outlined),
+                        ),
+                        ButtonSegment(
+                          value: _EnvironmentSection.history,
+                          label: Text('历史'),
+                          icon: Icon(Icons.history),
+                        ),
+                      ],
+                      selected: {_section},
+                      onSelectionChanged: (selection) {
+                        setState(() => _section = selection.single);
+                        switch (selection.single) {
+                          case _EnvironmentSection.dependencies:
+                            unawaited(_loadPackages());
+                          case _EnvironmentSection.runtimes:
+                            unawaited(_loadRuntimes());
+                          case _EnvironmentSection.history:
+                            unawaited(_loadHistory());
+                        }
+                      },
+                    ),
+                  ),
+                  if (_error != null)
+                    MaterialBanner(
+                      content: Text(_error!),
+                      actions: [
+                        TextButton(
+                          onPressed: _refreshSection,
+                          child: const Text('重试'),
+                        ),
+                      ],
+                    ),
+                  if (_pendingAction != null)
+                    MaterialBanner(
+                      content: Text(
+                        '操作结果未知。使用同一请求标识恢复，不会重复提交已记录的操作。请求 ID：${_pendingAction!.requestId}',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _submit(_pendingAction!),
+                          child: const Text('恢复提交'),
+                        ),
+                        TextButton(
+                          onPressed: () => _openJob(_pendingAction!.requestId),
+                          child: const Text('查询状态'),
+                        ),
+                      ],
+                    ),
+                ],
               ),
-              actions: [
-                TextButton(
-                  onPressed: _busy ? null : () => _submit(_pendingAction!),
-                  child: const Text('恢复提交'),
-                ),
-                TextButton(
-                  onPressed: () => _openJob(_pendingAction!.requestId),
-                  child: const Text('查询状态'),
-                ),
-              ],
             ),
-          Expanded(
-            child: switch (_section) {
+            ...switch (_section) {
               _EnvironmentSection.dependencies => _buildDependencies(),
               _EnvironmentSection.runtimes => _buildRuntimes(),
               _EnvironmentSection.history => _buildHistory(),
             },
-          ),
-        ],
+            const SliverToBoxAdapter(child: SizedBox(height: 24)),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildDependencies() {
+  List<Widget> _buildDependencies() {
     final page = _packagePage;
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                children: [
-                  TextField(
-                    controller: _packageController,
-                    enabled: !_busy,
-                    autocorrect: false,
-                    decoration: const InputDecoration(
-                      labelText: '依赖包名',
-                      hintText: 'requests',
-                      prefixIcon: Icon(Icons.extension_outlined),
-                    ),
-                    onSubmitted: (value) =>
-                        _startInstall(name: value, kind: 'dependency'),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
+    return [
+      SliverToBoxAdapter(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
                     children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: _busy
-                              ? null
-                              : () => _startInstall(
-                                  name: _packageController.text,
-                                  kind: 'dependency',
-                                ),
-                          icon: _busy
-                              ? const SizedBox.square(
-                                  dimension: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.download),
-                          label: const Text('安装依赖'),
+                      TextField(
+                        controller: _packageController,
+                        enabled: !_busy,
+                        autocorrect: false,
+                        decoration: const InputDecoration(
+                          labelText: '依赖包名',
+                          hintText: 'requests',
+                          prefixIcon: Icon(Icons.extension_outlined),
                         ),
+                        onSubmitted: (value) =>
+                            _startInstall(name: value, kind: 'dependency'),
                       ),
-                      const SizedBox(width: 8),
-                      IconButton(
-                        tooltip: '检测核心依赖',
-                        onPressed: _checksLoading ? null : _loadChecks,
-                        icon: _checksLoading
-                            ? const SizedBox.square(
-                                dimension: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.fact_check_outlined),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: FilledButton.icon(
+                              onPressed: _busy
+                                  ? null
+                                  : () => _startInstall(
+                                      name: _packageController.text,
+                                      kind: 'dependency',
+                                    ),
+                              icon: _busy
+                                  ? const SizedBox.square(
+                                      dimension: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.download),
+                              label: const Text('安装依赖'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton(
+                            tooltip: '检测核心依赖',
+                            onPressed: _checksLoading ? null : _loadChecks,
+                            icon: _checksLoading
+                                ? const SizedBox.square(
+                                    dimension: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.fact_check_outlined),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ],
+                ),
               ),
             ),
-          ),
-        ),
-        if (_checks != null) _buildChecks(_checks!),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: TextField(
-            controller: _searchController,
-            decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.search),
-              hintText: '搜索已安装依赖',
-              suffixIcon: _query.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: '清除搜索',
-                      onPressed: () {
-                        _searchController.clear();
-                        _searchChanged('');
-                      },
-                      icon: const Icon(Icons.close),
-                    ),
-              isDense: true,
-            ),
-            onChanged: _searchChanged,
-          ),
-        ),
-        Expanded(
-          child: _packagesLoading && page == null
-              ? const Center(child: CircularProgressIndicator())
-              : RefreshIndicator(
-                  onRefresh: _refreshSection,
-                  child: page == null || page.items.isEmpty
-                      ? ListView(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          children: [
-                            const SizedBox(height: 100),
-                            Center(
-                              child: Text(
-                                _query.isEmpty ? '暂无已安装依赖' : '没有匹配的依赖',
-                              ),
-                            ),
-                          ],
-                        )
-                      : ListView.separated(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          itemCount: page.items.length + 1,
-                          separatorBuilder: (_, _) => const Divider(height: 1),
-                          itemBuilder: (context, index) {
-                            if (index == 0) {
-                              return Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  8,
-                                  16,
-                                  4,
-                                ),
-                                child: Text(
-                                  '${page.total} 个依赖',
-                                  style: Theme.of(context).textTheme.labelLarge,
-                                ),
-                              );
-                            }
-                            final package = page.items[index - 1];
-                            return ListTile(
-                              title: Text(package.name),
-                              subtitle: Text('版本 ${package.version}'),
-                              trailing: IconButton(
-                                tooltip: '卸载 ${package.name}',
-                                onPressed: _busy
-                                    ? null
-                                    : () => _confirmUninstall(package),
-                                icon: const Icon(Icons.delete_outline),
-                              ),
-                            );
+            if (_checks != null) _buildChecks(_checks!),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: TextField(
+                controller: _searchController,
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search),
+                  hintText: '搜索已安装依赖',
+                  suffixIcon: _query.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: '清除搜索',
+                          onPressed: () {
+                            _searchController.clear();
+                            _searchChanged('');
                           },
+                          icon: const Icon(Icons.close),
                         ),
+                  isDense: true,
                 ),
+                onChanged: _searchChanged,
+              ),
+            ),
+          ],
         ),
-        if (page != null && page.pages > 1)
-          _DependencyPageControls(
+      ),
+      if (_packagesLoading && page == null)
+        const SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(child: CircularProgressIndicator()),
+        )
+      else if (page == null || page.items.isEmpty)
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(child: Text(_query.isEmpty ? '暂无已安装依赖' : '没有匹配的依赖')),
+        )
+      else
+        SliverList.separated(
+          itemCount: page.items.length + 1,
+          separatorBuilder: (_, _) => const Divider(height: 1),
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                child: Text(
+                  '${page.total} 个依赖',
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+              );
+            }
+            final package = page.items[index - 1];
+            return ListTile(
+              title: Text(package.name),
+              subtitle: Text('版本 ${package.version}'),
+              trailing: IconButton(
+                tooltip: '卸载 ${package.name}',
+                onPressed: _busy ? null : () => _confirmUninstall(package),
+                icon: const Icon(Icons.delete_outline),
+              ),
+            );
+          },
+        ),
+      if (page != null && page.pages > 1)
+        SliverToBoxAdapter(
+          child: _DependencyPageControls(
             page: page.page,
             pages: page.pages,
             onPage: (value) => _loadPackages(page: value),
           ),
-      ],
-    );
+        ),
+    ];
   }
 
   Widget _buildChecks(PanelDependencyChecks checks) {
@@ -546,9 +552,11 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
             children: [
-              const Expanded(child: Text('核心依赖检测')),
+              const Text('核心依赖检测'),
               Text(checks.time, style: Theme.of(context).textTheme.bodySmall),
             ],
           ),
@@ -577,26 +585,25 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
     );
   }
 
-  Widget _buildRuntimes() {
+  List<Widget> _buildRuntimes() {
     if (_runtimesLoading && _runtimes.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      ];
     }
     if (_runtimes.isEmpty) {
-      return RefreshIndicator(
-        onRefresh: _loadRuntimes,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          children: const [
-            SizedBox(height: 120),
-            Center(child: Text('未读取到运行器状态')),
-          ],
+      return const [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(child: Text('未读取到运行器状态')),
         ),
-      );
+      ];
     }
-    return RefreshIndicator(
-      onRefresh: _loadRuntimes,
-      child: ListView.separated(
-        physics: const AlwaysScrollableScrollPhysics(),
+    return [
+      SliverList.separated(
         itemCount: _runtimes.length,
         separatorBuilder: (_, _) => const Divider(height: 1),
         itemBuilder: (context, index) {
@@ -642,13 +649,13 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
           );
         },
       ),
-    );
+    ];
   }
 
-  Widget _buildHistory() {
-    return Column(
-      children: [
-        Padding(
+  List<Widget> _buildHistory() {
+    return [
+      SliverToBoxAdapter(
+        child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
           child: SegmentedButton<String>(
             segments: const [
@@ -663,49 +670,42 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
             },
           ),
         ),
-        Expanded(
-          child: _historyLoading && _history == null
-              ? const Center(child: CircularProgressIndicator())
-              : RefreshIndicator(
-                  onRefresh: _loadHistory,
-                  child: _history == null || _history!.items.isEmpty
-                      ? ListView(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          children: const [
-                            SizedBox(height: 120),
-                            Center(child: Text('暂无安装历史')),
-                          ],
-                        )
-                      : ListView.separated(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          itemCount: _history!.items.length,
-                          separatorBuilder: (_, _) => const Divider(height: 1),
-                          itemBuilder: (context, index) {
-                            final job = _history!.items[index];
-                            return ListTile(
-                              title: Text(_jobTitle(job)),
-                              subtitle: Text(
-                                [
-                                  job.statusLabel,
-                                  if (job.cancelStatusLabel.isNotEmpty)
-                                    job.cancelStatusLabel,
-                                  if (job.updatedAt.isNotEmpty) job.updatedAt,
-                                  if (job.error.isNotEmpty) job.error,
-                                  if (job.retryConfirmationRequired)
-                                    '需确认原进程已停止',
-                                ].join(' · '),
-                                maxLines: 3,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              trailing: const Icon(Icons.chevron_right),
-                              onTap: () => _openHistoryJob(job),
-                            );
-                          },
-                        ),
-                ),
+      ),
+      if (_historyLoading && _history == null)
+        const SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(child: CircularProgressIndicator()),
+        )
+      else if (_history == null || _history!.items.isEmpty)
+        const SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(child: Text('暂无安装历史')),
+        )
+      else
+        SliverList.separated(
+          itemCount: _history!.items.length,
+          separatorBuilder: (_, _) => const Divider(height: 1),
+          itemBuilder: (context, index) {
+            final job = _history!.items[index];
+            return ListTile(
+              title: Text(_jobTitle(job)),
+              subtitle: Text(
+                [
+                  job.statusLabel,
+                  if (job.cancelStatusLabel.isNotEmpty) job.cancelStatusLabel,
+                  if (job.updatedAt.isNotEmpty) job.updatedAt,
+                  if (job.error.isNotEmpty) job.error,
+                  if (job.retryConfirmationRequired) '需确认原进程已停止',
+                ].join(' · '),
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _openHistoryJob(job),
+            );
+          },
         ),
-      ],
-    );
+    ];
   }
 
   String _jobTitle(PanelInstallJob job) {
@@ -893,6 +893,7 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('取消安装？'),
+        scrollable: true,
         content: Text(
           '将请求面板终止${job.operation == 'uninstall' ? '卸载' : '安装'} ${job.package}。软件包管理器可能已完成部分修改，取消后请刷新环境状态。',
         ),
@@ -955,6 +956,7 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('确认原进程已停止'),
+        scrollable: true,
         content: const Text(
           '面板重启后无法确认原进程状态。请先在服务器确认此安装/卸载进程已经停止；否则可能同时修改同一 Python 环境。',
         ),
@@ -981,6 +983,7 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(job.operation == 'uninstall' ? '重试卸载？' : '重试安装？'),
+        scrollable: true,
         content: Text(
           '将对 ${job.package} 再次执行${job.operation == 'uninstall' ? '卸载' : '安装'}。请先检查上一次日志，避免覆盖仍在进行的包管理操作。',
         ),

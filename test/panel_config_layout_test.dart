@@ -153,8 +153,7 @@ void main() {
           await tester.pumpAndSettle();
           await _save(tester);
           await _writesAvailable(tester);
-          await revealScriptControl(tester, find.text('查看冲突项'), delta: -100);
-          await tapScriptControl(tester, find.text('查看冲突项'));
+          await _openConflict(tester);
           await tester.pumpAndSettle();
           await captureScriptLayout(tester, key, '$prefix-conflict');
           _expectDialogTextUnclipped(tester);
@@ -166,8 +165,7 @@ void main() {
             tester.widget<TextField>(_field('面板端口')).controller!.text,
             '5701',
           );
-          await revealScriptControl(tester, find.text('查看冲突项'), delta: -100);
-          await tapScriptControl(tester, find.text('查看冲突项'));
+          await _openConflict(tester);
           await tester.pumpAndSettle();
           await tapScriptControl(tester, find.text('保留修改并合并'));
           await tester.pumpAndSettle();
@@ -444,6 +442,18 @@ Future<void> _save(WidgetTester tester) async {
   await tapScriptControl(tester, find.text('保存配置'));
   await tester.pumpAndSettle();
   await tapScriptControl(tester, find.text('确认保存'));
+}
+
+Future<void> _openConflict(WidgetTester tester) async {
+  await tester.pumpAndSettle();
+  final scrollable = find
+      .descendant(of: find.byType(ListView), matching: find.byType(Scrollable))
+      .first;
+  final position = tester.state<ScrollableState>(scrollable).position;
+  position.jumpTo(position.minScrollExtent);
+  await tester.pumpAndSettle();
+  await pumpUntilFound(tester, find.text('查看冲突项'));
+  await tapScriptControl(tester, find.text('查看冲突项'));
 }
 
 void _expectDialogTextUnclipped(WidgetTester tester) {

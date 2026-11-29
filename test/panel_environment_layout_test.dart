@@ -75,6 +75,7 @@ void main() {
         await pumpUntil(tester, () => query.isEmpty);
         await tapScriptControl(tester, find.byTooltip('检测核心依赖'));
         await pumpUntilFound(tester, find.text('核心依赖检测'));
+        await revealScriptControl(tester, find.text('核心依赖检测'));
         await captureScriptLayout(tester, key, '$prefix-checks');
         expect(checks, 1);
         final field = _field('依赖包名');
@@ -373,6 +374,17 @@ Finder _hint(String hint) => find.byWidgetPredicate(
 Future<void> _jobReady(WidgetTester tester, String status) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 350));
+  final list = find.descendant(
+    of: find.byType(PanelInstallJobView),
+    matching: find.byType(ListView),
+  );
+  await pumpUntilFound(tester, list);
+  final scrollable = find
+      .descendant(of: list, matching: find.byType(Scrollable))
+      .first;
+  final position = tester.state<ScrollableState>(scrollable).position;
+  position.jumpTo(position.minScrollExtent);
+  await tester.pump();
   await pumpUntilFound(tester, find.text(status));
   await tester.pump(const Duration(milliseconds: 350));
 }
