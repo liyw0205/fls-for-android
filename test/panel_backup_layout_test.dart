@@ -384,11 +384,51 @@ Future<void> _modal(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 350));
 }
 
-Future<void> _reveal(WidgetTester tester, Finder target) =>
-    revealScriptControl(tester, target);
+Future<Finder> _reveal(WidgetTester tester, Finder target) async {
+  if (target.hitTestable().evaluate().length == 1) return target.hitTestable();
+  final dialog = find.byType(AlertDialog);
+  if (dialog.evaluate().isNotEmpty) {
+    final scoped = find.descendant(of: dialog, matching: target);
+    await tester.ensureVisible(scoped);
+    await tester.pump(const Duration(milliseconds: 350));
+    return scoped;
+  }
+  if (target.evaluate().length == 1 &&
+      find
+          .ancestor(of: target, matching: find.byType(ListView))
+          .evaluate()
+          .isEmpty) {
+    await tester.ensureVisible(target);
+    await tester.pump(const Duration(milliseconds: 350));
+    return target;
+  }
+  final list = find.byType(ListView).hitTestable().first;
+  final scoped = find.descendant(of: list, matching: target);
+  final scrollable = find
+      .descendant(of: list, matching: find.byType(Scrollable))
+      .first;
+  if (scoped.evaluate().isEmpty) {
+    // A prior action can leave the list below a lazily built target.
+    tester.state<ScrollableState>(scrollable).position.jumpTo(0);
+    await tester.pump();
+    await tester.scrollUntilVisible(
+      scoped,
+      250,
+      scrollable: scrollable,
+      maxScrolls: 100,
+    );
+  }
+  await tester.ensureVisible(scoped);
+  await tester.pump(const Duration(milliseconds: 350));
+  return scoped;
+}
 
-Future<void> _tap(WidgetTester tester, Finder target) =>
-    tapScriptControl(tester, target);
+Future<void> _tap(WidgetTester tester, Finder target) async {
+  final visible = (await _reveal(tester, target)).hitTestable();
+  expect(visible, findsOneWidget);
+  await tester.tap(visible);
+  await tester.pump();
+}
 
 Future<void> _fileAction(WidgetTester tester, String action) async {
   await _tap(tester, find.byTooltip('备份操作'));
@@ -605,7 +645,7 @@ class _FixtureClient extends http.BaseClient {
     if (request.url.path.endsWith('/download')) {
       expectSync(request.method, 'GET');
       expectSync(
-        request.url.path,
+        Uri.decodeComponent(request.url.path),
         '/api/backup/native/files/$_filename/download',
       );
       expectSync(request.url.queryParameters['version'], _version);
@@ -729,11 +769,22 @@ Map<String, dynamic> _restore(String state) => {
   },
 };
 
-Map<String, dynamic> _offsetPage(http.Request request, Object item) {
+Map<String, dynamic> _offsetPage(
+  http.Request request,
+  Map<String, dynamic> item,
+) {
   final offset = int.tryParse(request.url.queryParameters['offset'] ?? '0')!;
   return {
     'ok': true,
-    'items': [item],
+    'items': offset == 0
+        ? [
+            for (var index = 0; index < 25; index++)
+              {
+                ...item,
+                'request_id': (index + 1).toRadixString(16).padLeft(32, '0'),
+              },
+          ]
+        : [item],
     'total': 26,
     'limit': 25,
     'offset': offset,
