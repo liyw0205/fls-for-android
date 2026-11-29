@@ -384,7 +384,14 @@ void main() {
         await pumpUntil(
           tester,
           () =>
-              tester.widget<IconButton>(find.byTooltip('刷新状态')).onPressed !=
+              tester
+                  .widget<IconButton>(
+                    find.byWidgetPredicate(
+                      (widget) =>
+                          widget is IconButton && widget.tooltip == '刷新状态',
+                    ),
+                  )
+                  .onPressed !=
               null,
         );
         expect(find.text('结果未知'), findsOneWidget);

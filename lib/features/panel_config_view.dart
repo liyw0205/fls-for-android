@@ -632,28 +632,38 @@ class _PanelConfigViewState extends State<PanelConfigView> {
     child: AbsorbPointer(
       absorbing: _writeBlocked,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(title, style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          ...children,
+          for (final child in children) ...[const SizedBox(height: 16), child],
           const SizedBox(height: 16),
         ],
       ),
     ),
   );
 
+  Widget _labeledField(String label, Widget field) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      ExcludeSemantics(
+        child: Text(label, style: Theme.of(context).textTheme.labelLarge),
+      ),
+      const SizedBox(height: 8),
+      Semantics(label: label, child: field),
+    ],
+  );
+
   Widget _numberField(
     String label,
     TextEditingController controller, {
     String? helper,
-  }) => TextField(
-    controller: controller,
-    keyboardType: TextInputType.number,
-    decoration: InputDecoration(
-      labelText: label,
-      helperText: helper,
-      helperMaxLines: 4,
+  }) => _labeledField(
+    label,
+    TextField(
+      key: ValueKey('config-field-$label'),
+      controller: controller,
+      keyboardType: TextInputType.number,
+      decoration: InputDecoration(helper: helper == null ? null : Text(helper)),
     ),
   );
 
@@ -792,28 +802,31 @@ class _PanelConfigViewState extends State<PanelConfigView> {
                     _port,
                     helper: '保存后重启 FLS 生效；不会自动切换当前连接。',
                   ),
-                  TextField(
-                    controller: _source,
-                    readOnly:
-                        current.settings['online_script_source_requires_reveal'] ==
-                            true &&
-                        !_sourceRevealed,
-                    maxLines: 2,
-                    decoration: InputDecoration(
-                      labelText: '在线脚本源',
-                      suffixIcon:
+                  _labeledField(
+                    '在线脚本源',
+                    TextField(
+                      key: const ValueKey('config-field-在线脚本源'),
+                      controller: _source,
+                      readOnly:
                           current.settings['online_script_source_requires_reveal'] ==
-                                  true &&
-                              !_sourceRevealed
-                          ? IconButton(
-                              tooltip: '显式查看脚本源',
-                              onPressed: () => _load(
-                                replaceDraft: false,
-                                revealSource: true,
-                              ),
-                              icon: const Icon(Icons.visibility),
-                            )
-                          : null,
+                              true &&
+                          !_sourceRevealed,
+                      maxLines: 2,
+                      decoration: InputDecoration(
+                        suffixIcon:
+                            current.settings['online_script_source_requires_reveal'] ==
+                                    true &&
+                                !_sourceRevealed
+                            ? IconButton(
+                                tooltip: '显式查看脚本源',
+                                onPressed: () => _load(
+                                  replaceDraft: false,
+                                  revealSource: true,
+                                ),
+                                icon: const Icon(Icons.visibility),
+                              )
+                            : null,
+                      ),
                     ),
                   ),
                 ]),
@@ -823,7 +836,6 @@ class _PanelConfigViewState extends State<PanelConfigView> {
                   _numberField('每个任务保留日志数', _logsPerTask),
                   _numberField('任务超时（秒，0 表示关闭）', _timeout),
                   _numberField('全局随机延迟（秒）', _delay),
-                  const SizedBox(height: 8),
                   const Text('允许执行的脚本类型'),
                   for (final entry in _taskNames.entries)
                     SwitchListTile(
@@ -844,13 +856,16 @@ class _PanelConfigViewState extends State<PanelConfigView> {
                       title: Text('登录 Token 由服务环境管理'),
                     )
                   else ...[
-                    TextField(
-                      controller: _token,
-                      obscureText: true,
-                      enabled: !_clearToken,
-                      decoration: const InputDecoration(
-                        labelText: '新登录 Token',
-                        helperText: '不会读取或回显现有 Token；留空表示保持不变。',
+                    _labeledField(
+                      '新登录 Token',
+                      TextField(
+                        key: const ValueKey('config-field-新登录 Token'),
+                        controller: _token,
+                        obscureText: true,
+                        enabled: !_clearToken,
+                        decoration: const InputDecoration(
+                          helper: Text('不会读取或回显现有 Token；留空表示保持不变。'),
+                        ),
                       ),
                     ),
                     SwitchListTile(
@@ -902,11 +917,12 @@ class _PanelConfigViewState extends State<PanelConfigView> {
                         _totpSecret!,
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
-                      TextField(
-                        controller: _totpCode,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: '认证器当前验证码',
+                      _labeledField(
+                        '认证器当前验证码',
+                        TextField(
+                          key: const ValueKey('config-field-认证器当前验证码'),
+                          controller: _totpCode,
+                          keyboardType: TextInputType.number,
                         ),
                       ),
                     ],

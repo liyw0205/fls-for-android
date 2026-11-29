@@ -553,7 +553,7 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Wrap(
             spacing: 12,
@@ -564,25 +564,29 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
             ],
           ),
           const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              for (final entry in checks.packages.entries)
-                Chip(
-                  avatar: Icon(
-                    entry.value.startsWith('不可用')
-                        ? Icons.error_outline
-                        : Icons.check_circle_outline,
-                    size: 16,
-                    color: entry.value.startsWith('不可用')
-                        ? Theme.of(context).colorScheme.error
-                        : Theme.of(context).colorScheme.tertiary,
+          for (final entry in checks.packages.entries)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Icon(
+                      entry.value.startsWith('不可用')
+                          ? Icons.error_outline
+                          : Icons.check_circle_outline,
+                      size: 20,
+                      color: entry.value.startsWith('不可用')
+                          ? Theme.of(context).colorScheme.error
+                          : Theme.of(context).colorScheme.tertiary,
+                    ),
                   ),
-                  label: Text('${entry.key} · ${entry.value}'),
-                ),
-            ],
-          ),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('${entry.key} · ${entry.value}')),
+                ],
+              ),
+            ),
         ],
       ),
     );
