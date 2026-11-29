@@ -1,10 +1,10 @@
 # 代理跨 APP 进程恢复接续方案
 
-第一批代理配置恢复已实现开发候选，完整配对CI/APK尚待验证；第二批检测恢复仍未
-实现。仍属于M5，两个develop、M6全量视觉/矩阵及M7签名/升级/用户手动验收门槛
+第一批代理配置恢复已完整配对CI/APK通过；第二批检测恢复仍未实现。
+仍属于M5，两个develop、M6全量视觉/矩阵及M7签名/升级/用户手动验收门槛
 保持，单批不代表全量功能完成，不合并main、不正式发布。
 
-## 第一批开发候选
+## 第一批已验证开发配对
 
 后端 `aaef4b09a4c79e84de717e0980909f20c6578716` / `20261129.12`（204）新增
 `GET /api/proxy/action-requests/<request_id>`，kind为proxy_config，复用1MiB
@@ -25,14 +25,43 @@ APP `0.1.126+140`候选增加proxy_config五字段索引、派发前记录、原
 unsigned兼容、四动作、后续删目标、未知状态、无当前读取/探测/写回和故障均覆盖。
 
 APP新增44项manager/DTO/索引及37项Widget（含32项四动作×浅深×四尺寸、双倍字）、
-96帧截图输出及实际编辑入口失联恢复；完整CI尚未执行，不计通过。本机格式及分析
+96帧截图输出及实际编辑入口失联恢复，均随完整1207项测试通过。本机格式及分析
 通过；Termux不运行Flutter tester。真实HTTP action pair扩至14个业务POST，新增
 四代理写入丢回复/删除目标/重建后查询，保留原十POST回归。独立本机四POST会话
 重建已验证原结论、零重放、代理及回执字节不变；不能替代APP manager完整配对CI。
 
-后端Native `46266472630`待完成，三个打包`46266472622`、`46266472640`、
-`46266472556`已成功；APP精确提交和工作流待记录。最近完整成功配对仍为
-`c7f705e` / `822528a`，不能将本候选当作已验证APK或正式发布。
+后端[Native 46266472630](https://github.com/liyw0205/fls/actions/runs/46266472630)
+全部17 jobs成功；Linux专项316通过/526子用例，Windows专项312通过/4跳过/
+526子用例，Linux主回归1253通过/1跳过/1222子用例（2项tar弃用警告）。三个打包
+`46266472622`、`46266472640`、`46266472556`已成功，正式发布job跳过。
+
+APP准确SHA为`953b89ab34e81847b3ee5c5c3c959e5e7026abe5`，版本`0.1.126+140`。
+[Android 46266993549](https://github.com/liyw0205/fls-for-android/actions/runs/46266993549)
+完整1207项测试、格式、分析、APK构建和上传成功，包括原1126项、全部81项新增、
+实际编辑入口和14POST真实恢复配对；七组HTTP及旧版兼容回归继续通过。
+工作流固定后端aaef4b0，旧版ec318d8不变。完整日志保存在本机
+`.ai-memory/20261129/proxy-recovery-46266993549.log`及
+`proxy-recovery-native-46266472630.log`，文档SHA不替代构建SHA。
+
+## 开发APK与有限视觉审阅
+
+- [APK artifact 15311729899](https://github.com/liyw0205/fls-for-android/actions/runs/46266993549/artifacts/15311729899)，
+  到期`2026-12-13T13:32:44Z`。已下载、未安装，本机路径
+  `.ai-memory/20261129/apk-953b89a/app-release.apk`，11,839,345 bytes。
+  SHA-256 `95dcdbe438810163d947a6eb7ecaf81edeec55974183acca3f3d158c7b541330`。
+- 包`top.fls.fls_for_android`，versionName0.1.126/versionCode140，min24/target35。
+  apksigner验证v2签名通过，仍为Android Debug。公开证书SHA-256
+  `c35a45da0d7f27ff81276c7e2d57aea1d984510606c1f0596bd7e9f1b07458a9`，
+  与`.125`不同，不能承诺覆盖升级；未读取、生成或上传签名私钥。
+- UI artifact `15312712551`到期`2026-12-13T13:27:37Z`，下载至
+  `.ai-memory/20261129/ui-953b89a`。96帧尺寸及非空检查通过；实际审阅4张联系图
+  （new-light320、edit-dark360、delete-dark900、toggle-light1280，共12帧）及2张
+  原图（new-light320-complete、delete-dark900-remove）。所审原ID换行、未知与
+  最终结论、历史提示和移除确认可读，未见文字重叠或操作遮挡。仅有限审阅，不是
+  全APP视觉或用户设备验收，不做ADB。
+
+第一批已完成配对自动化，接续第二批检测恢复和其余M5/M6/M7。不得重复实现配置恢复，
+不得把本批成功当作全量目标完成或合并发布依据。
 
 ## 实施前实码核对
 
@@ -71,6 +100,27 @@ APP新增44项manager/DTO/索引及37项Widget（含32项四动作×浅深×四�
 先确定request-only结果白名单，再记录start/retry的新请求ID。草稿凭据/目标地址
 不写手机索引；失联后只查询，不重启探测，旧记录和新attempt分开显示。实际探测
 测试仅用隔离本机夹具，不对真实代理发探测。不得把第一批配置恢复计为检测恢复。
+
+第一批CI等待期间已核对的接续边界（仍为规划，未实现）：
+
+- start/retry的check ID等于新request ID，签名回执在`data/proxy_checks`，历史索引
+  仅留200项、原回执上限10000项。不能依赖历史分页找回丢回复请求，须直接查原ID；
+  不因历史未列出就允许重启检测。批量检测逐个记录新ID，已发项和未发项须区分。
+- `_read`当前做64KiB字符读取及基础schema/HMAC，尚未检查重复字段和链接；新
+  request-only读取需保留签名并增加有界字节/链接/目录身份保护。新端点不调用
+  `_proxies`、`get_check`、`_public`、历史索引或ACTIVE，不依据worker内存判断未执行。
+- 回执含proxy_name、proxy_id、version、targets及item.target；恢复手机索引仍只
+  存五字段，恢复DTO也不返回目标地址、草稿、凭据、指纹或原始异常。检测类别、原
+  整体结论和分项必要状态需先定义严格字段及矛盾拒绝规则，不用配置saved表示探测成功。
+- queued/running在只读历史查询中保持结果未知，已持久的分项结论可如实展示；
+  succeeded/partial/failed仅说明原检测观测，不代表当前代理质量或是否可再次启动。
+  特别区分start_failed与已开始后的网络失败，GET不重新探测或修复作业。
+- 重新检测回到现有明确确认流程，读取当前代理/版本、使用新request ID并独立记录；
+  draft须重新提供草稿，原恢复页不能恢复或重放草稿。旧UI详情/历史契约继续兼容，
+  不能用只读DTO伪造proxy_exists/current_matches/retry_allowed。
+- 配对验证需覆盖已保存代理、无保存草稿、显式新attempt与丢回复，查询前后移除目标、
+  清空进程内ACTIVE和重建APP；断言launch/POST不增加、原回执不变、手机仅五字段。
+  后端probe固定隔离fixture，不进行真实外部代理测试或通知发送。
 
 每批递增版本、仅推develop，固定确切双方SHA完成完整CI/APK及有限视觉审阅。
 用户手动验收单列，不做ADB；两子批完成仍不代表全域M5或最终可合并发布。
