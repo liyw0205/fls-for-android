@@ -177,6 +177,7 @@ void main() {
         await tester.pump();
         expect(find.text('请输入有效名称'), findsOneWidget);
         tester.view.viewInsets = FakeViewPadding(bottom: size.height / 3);
+        await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
         final field = find.descendant(
           of: find.byType(AlertDialog),
@@ -272,6 +273,7 @@ void main() {
         await tapScriptControl(tester, find.text('重命名'));
         await tester.pump(const Duration(milliseconds: 350));
         tester.view.viewInsets = FakeViewPadding(bottom: size.height / 3);
+        await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
         final name = find.descendant(
           of: find.byType(AlertDialog),
@@ -416,7 +418,8 @@ void main() {
         await captureScriptLayout(tester, key, '$prefix-pull-progress');
         await tapScriptControl(tester, find.text('取消'));
         await pumpUntil(tester, () => cancelled);
-        await pumpUntilFound(tester, find.text('已取消'));
+        await revealScriptControl(tester, find.text('已取消'), delta: -100);
+        expect(find.text('已取消').hitTestable(), findsOneWidget);
         expect(posts, hasLength(2));
         expect(jsonDecode(posts.last.body), isEmpty);
         expect(tester.takeException(), isNull);
