@@ -5,9 +5,9 @@
 按文件写操作、改名、长作业三批完成；不重新实现已有文件页面或下载进度。
 两仓只推进 develop，不执行真实脚本，不替换稳定服务，不做 ADB。
 
-## 当前实码与缺口
+## 实现前实码与缺口
 
-2026-11-30 检查后端 `094ebb5` 及 APP `9b5ad6f`：
+2026-11-30 实现前检查后端 `094ebb5` 及 APP `9b5ad6f`；本批已完成项以末尾检查点为准：
 
 | 操作 | 当前实现 | 需要补齐 |
 | --- | --- | --- |
@@ -26,6 +26,25 @@ APP `panel_script_files_manager.dart`、`panel_script_files_view.dart`、
 表中未核对完的契约保持待完成，不把旧 history GET 或重复 POST 当作新协议。
 
 ## 第一批：文件新建、编辑与删除
+
+实现影响面固定为 FLS `script_file_actions.py`、`action_receipts.py`、
+`routes/api.py` 和 `routes/scripts/native_files.py`，以及对应回归测试和 CI。
+复用旧文件写处理函数；新增可选写前观察点，仅用于判断错误发生在副作用前还是后，
+不另写一套路径/revision/运行及引用校验。外层仍按任务锁、文件锁、storage 顺序执行。
+专用 `GET /api/script-file-actions/capabilities` 与
+`GET /api/script-file-actions/requests/<id>` 不进入文件目录或任务读取。
+七字段原结果为 request_id、kind=script_file、action、state、saved、changed、code。
+action 为 create_file/create_directory/edit/delete；未知阶段的 saved/changed 均为 null。
+完整原回执及输入分别域隔离 HMAC，记录不含路径、正文、引用或 revision。
+原调用成功且文件目录完成 flush 后才能记录完成；副作用开始后的任何错误均保持未知。
+明确副作用前的业务拒绝可持久记录 rejected；重复 ID 返回旧结论且不进文件逻辑。
+
+规划自审：A1-A10 均对应本节与验证章节；B3/B5/B6/B9/B10/B11 适用。
+B1/B2/B4/B7/B8 不适用：无 DDL、新依赖、性能承诺、批量业务操作或真实数据删除。
+C1/C2 分后端契约、APP 索引/页面、实际配对三个检查点。TDD 和完整审查均适用。
+图谱已检查后端导入影响，实际 rg 复核文件路由、TASK_FILES_LOCK 的重入与目录门禁；
+无既有 tracked 改动。失败回到对应测试定位；开发代码通过 Git 保留可审查差异，
+不操作稳定服务或运行数据，不扩大为目录递归删除。
 
 增加独立能力 GET，路径避开旧动态路由；仅其 404 可回退旧协议。
 新版显式启用 record_result，并提供独立 request_id；保留现有 Web 与旧 JSON 行为。
@@ -71,4 +90,22 @@ multipart 在任何上传字节派发前记录索引；不得持久化源文件�
 4. 两仓递增版本、提交推送 develop，后端完整双平台与三打包、APP 完整测试和 APK
    到终态，保留失败与修正证据，再更新矩阵。用户手测、M6 全量复核和 M7 继续开放。
 
-状态：实码盘点与方案完成，文件恢复产品代码和本批测试尚未实施。
+## 当前检查点
+
+后端候选 `d4a9bf703f49096b6302451cb2fc60e7a267d8b9` / `20261130.6`（211）
+已推develop，实现第一批文件写操作原回执；APP仍为已验证任务保存版
+`77ace1a` / `.133+147`，尚未接入文件原回执/索引/页面，不计本批配对完成。
+
+后端Red为专用能力404及record_result写入400；实现后新旧接口首批14项通过。
+扩展新旧文件、storage busy、原请求和任务保存组合72项/171子用例通过、3项平台跳过；
+最终补严格字段、引用/运行/版本、no-op及限制后聚焦27项/39子用例通过，
+本机1项硬链接跳过。两真实worker同ID仅一次文件变更，测试最初误用了复制的Token而
+失败CSRF；改为argv传入实际fixture TOKEN后通过，未放宽认证或改产品校验。
+
+中断覆盖写前与写后、两阶段回执落盘失败、发布后读取失败及目录flush失败；
+均不从当前文件推断。完成/拒绝只读回执保持原字节；签名、重复字段、矛盾类型、
+超限、链接、安装身份及恢复占用均拒绝写入或返回未知，旧Web/API回归保持。
+新增测试已接双平台Native工作流；当前Native
+[46306924644](https://github.com/liyw0205/fls/actions/runs/46306924644)运行中，
+Module `46306924649`、Desktop `46306924723`、EXE `46306924747`成功。
+仍须最终后端CI、APP实现/实际新旧HTTP和APK；改名/长作业产品代码本批未改。
