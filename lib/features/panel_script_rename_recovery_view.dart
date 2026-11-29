@@ -283,6 +283,17 @@ class _PanelScriptRenameRecoveryViewState
                       color: Theme.of(context).colorScheme.error,
                     ),
                   ),
+                if (_receipt?.saved == false)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: enabled
+                          ? () => Navigator.pop(context, true)
+                          : null,
+                      icon: const Icon(Icons.arrow_back),
+                      label: const Text('返回文件列表'),
+                    ),
+                  ),
                 const Divider(height: 32),
                 Text('当前改名现场', style: Theme.of(context).textTheme.titleMedium),
                 Align(

@@ -43,6 +43,71 @@ Future<void> _resume(WidgetTester tester) async {
 void main() {
   setUpAll(loadScriptLayoutFonts);
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets(
+    'recorded prewrite rejection can return without a current operation or replay',
+    (tester) async {
+      const store = SharedPanelActionStore();
+      await tester.runAsync(
+        () => store.add(actionRecord(kind: 'script_rename')),
+      );
+      var posts = 0, liveReads = 0;
+      final api = PanelApiClient(
+        baseUrl: 'https://fls.example',
+        actionStore: store,
+        client: panelMockClient((request) async {
+          if (request.url.path.endsWith('/installation')) {
+            return installationResponse();
+          }
+          if (request.method == 'POST') posts++;
+          if (!request.url.path.contains('/script-rename-actions/requests/')) {
+            liveReads++;
+          }
+          return renameJson({
+            'ok': true,
+            'receipt': renameReceipt(
+              saved: false,
+              reload: 'not_attempted',
+              code: 'rename_revision_conflict',
+            ),
+          });
+        }),
+      );
+      addTearDown(api.close);
+      bool? completed;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                completed = await Navigator.of(context).push<bool>(
+                  MaterialPageRoute(
+                    builder: (_) => PanelScriptRenameRecoveryView(
+                      manager: PanelScriptFilesManager(api),
+                      requestId: requestId,
+                      onUnauthorized: (_) async {},
+                    ),
+                  ),
+                );
+              },
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tapScriptControl(tester, find.text('open'));
+      await pumpUntilFound(tester, find.text('原请求未执行写入'));
+      await tapScriptControl(tester, find.text('返回文件列表'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(completed, true);
+      expect(posts, 0);
+      expect(liveReads, 0);
+      expect(
+        (await tester.runAsync(() => store.load(api.panelId)))!,
+        hasLength(1),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
   for (final legacy in [false, true]) {
     testWidgets(
       'lost initial reply and current404 never repeat rename on ${legacy ? 'old' : 'new'} backend',

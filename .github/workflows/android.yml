@@ -58,7 +58,10 @@ jobs:
       - name: Verify original script file recovery
         run: flutter test test/panel_script_file_recovery_test.dart test/panel_script_file_recovery_view_test.dart
       - name: Verify original rename and explicit recovery
-        run: flutter test test/panel_script_rename_recovery_test.dart test/panel_script_rename_recovery_view_test.dart
+        run: flutter test test/panel_script_rename_recovery_test.dart test/panel_script_rename_recovery_view_test.dart test/panel_script_rename_pair_test.dart
+        env:
+          FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
+          FLS_PAIR_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-legacy
       - run: flutter test
         env:
           FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair

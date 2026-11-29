@@ -240,11 +240,24 @@ void main() {
                 'request_id': !legacy,
               },
           ]);
+          final posts = (evidence['requests'] as List).cast<Map>().where(
+            (r) => r['method'] == 'POST',
+          );
           expect(
-            (evidence['requests'] as List).cast<Map>().where(
-              (r) => r['method'] == 'POST',
-            ),
-            hasLength(7),
+            posts.where((r) => r['path'] == '/api/auth/session'),
+            hasLength(1),
+          );
+          expect(
+            posts.where((r) => r['path'] != '/api/auth/session').toList(),
+            [
+              for (var index = 0; index < 4; index++)
+                {'method': 'POST', 'path': '/api/scripts/rename'},
+              for (final digit in ['a', 'b', 'c'])
+                {
+                  'method': 'POST',
+                  'path': '/api/scripts/rename/${digit * 32}/recovery',
+                },
+            ],
           );
         } finally {
           api?.close();
