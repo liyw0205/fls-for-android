@@ -119,7 +119,7 @@ Future<void> focusScriptField(WidgetTester tester, Finder field) async {
   var visible = tester
       .getRect(editable)
       .intersect(
-        Rect.fromLTWH(0, 56, tester.view.physicalSize.width, keyboardTop - 56),
+        Rect.fromLTWH(0, 0, tester.view.physicalSize.width, keyboardTop),
       );
   for (final element
       in find

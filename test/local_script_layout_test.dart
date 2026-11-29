@@ -70,13 +70,14 @@ void main() {
             'local-script-${brightness.name}-${size.width.toInt()}-install',
           );
           await tapScriptControl(tester, find.text('取消'));
-          await pumpUntilFound(tester, find.text('已取消'));
+          await pumpUntil(tester, () => busy.length == 2 && !busy.last);
           expect(manager.cancellation!.isCancelled, isTrue);
           expect(manager.calls, 1);
           expect(busy, [true, false]);
+          await revealScriptControl(tester, find.text('安装脚本'), delta: -100);
           expect(find.text('安装脚本'), findsOneWidget);
           expect(find.text('脚本已安装或更新'), findsNothing);
-          await revealScriptControl(tester, find.text('已取消'));
+          await revealScriptControl(tester, find.text('已取消'), delta: -100);
           await captureScriptLayout(
             tester,
             key,

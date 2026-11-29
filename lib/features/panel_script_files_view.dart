@@ -251,38 +251,36 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView> {
         context: context,
         builder: (context) => AlertDialog(
           title: Text('删除 ${item.name}'),
+          scrollable: true,
           content: SizedBox(
             width: 480,
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(preview.path),
-                  const SizedBox(height: 8),
-                  Text('大小：${_formatBytes(preview.sizeBytes)}'),
-                  if (preview.references.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    const Text('以下任务引用此文件。删除后这些任务可能无法运行。'),
-                    for (final reference in preview.references)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        title: Text(reference.taskName),
-                        subtitle: Text(
-                          [
-                            if (reference.fields.contains('command')) '命令',
-                            if (reference.fields.contains('config_path'))
-                              '配置路径',
-                          ].join('、'),
-                        ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(preview.path),
+                const SizedBox(height: 8),
+                Text('大小：${_formatBytes(preview.sizeBytes)}'),
+                if (preview.references.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  const Text('以下任务引用此文件。删除后这些任务可能无法运行。'),
+                  for (final reference in preview.references)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: Text(reference.taskName),
+                      subtitle: Text(
+                        [
+                          if (reference.fields.contains('command')) '命令',
+                          if (reference.fields.contains('config_path')) '配置路径',
+                        ].join('、'),
                       ),
-                  ] else ...[
-                    const SizedBox(height: 12),
-                    const Text('此操作会永久删除服务器上的文件。'),
-                  ],
+                    ),
+                ] else ...[
+                  const SizedBox(height: 12),
+                  const Text('此操作会永久删除服务器上的文件。'),
                 ],
-              ),
+              ],
             ),
           ),
           actions: [

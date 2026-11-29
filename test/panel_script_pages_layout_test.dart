@@ -125,7 +125,6 @@ void main() {
         await tapScriptControl(tester, find.byTooltip('保存文件'));
         await pumpUntilFound(tester, find.text('文件版本冲突'));
         await tester.pump(const Duration(milliseconds: 350));
-        await captureScriptLayout(tester, key, '$prefix-conflict');
         for (final text in [_draft, _server]) {
           final preview = find.descendant(
             of: find.byType(AlertDialog),
@@ -134,6 +133,7 @@ void main() {
           await revealScriptControl(tester, preview);
           expect(preview.hitTestable(), findsOneWidget);
         }
+        await captureScriptLayout(tester, key, '$prefix-conflict');
         await tapScriptControl(tester, find.text('继续编辑'));
         await tester.pump(const Duration(milliseconds: 350));
         expect(
@@ -304,8 +304,8 @@ void main() {
         await pumpUntilFound(tester, find.text('以下任务引用此文件。删除后这些任务可能无法运行。'));
         await tester.pump(const Duration(milliseconds: 350));
         await revealScriptControl(tester, find.text(_task));
-        expect(find.text(_task).hitTestable(), findsOneWidget);
         await captureScriptLayout(tester, key, '$prefix-delete-review');
+        expect(find.text(_task).hitTestable(), findsOneWidget);
         await tapScriptControl(tester, find.text('取消'));
         await tester.pump(const Duration(milliseconds: 350));
         expect(previews, [
@@ -371,7 +371,10 @@ void main() {
             onUnauthorized: (_) async => fail('Unexpected 401'),
           ),
         );
-        await pumpUntilFound(tester, find.text('最近拉取'));
+        await pumpUntil(
+          tester,
+          () => find.byType(CircularProgressIndicator).evaluate().isEmpty,
+        );
         await tester.pump(const Duration(milliseconds: 350));
         await captureScriptLayout(tester, key, '$prefix-pull');
         await tapScriptControl(
