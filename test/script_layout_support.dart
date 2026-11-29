@@ -62,6 +62,8 @@ Future<void> captureScriptLayout(
   GlobalKey key,
   String name,
 ) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 350));
   final directory = Platform.environment['FLS_UI_ARTIFACT_DIR'];
   if (directory == null) return;
   await tester.runAsync(() async {
@@ -131,7 +133,12 @@ Future<void> focusScriptField(WidgetTester tester, Finder field) async {
           .evaluate()) {
     final object = element.findRenderObject();
     if (object is RenderBox) {
-      geometry.add('scroll=${object.localToGlobal(Offset.zero) & object.size}');
+      final position = (element as StatefulElement).state as ScrollableState;
+      geometry.add(
+        'scroll=${object.localToGlobal(Offset.zero) & object.size}, '
+        'offset=${position.position.pixels}, '
+        'extent=${position.position.maxScrollExtent}',
+      );
       visible = visible.intersect(
         object.localToGlobal(Offset.zero) & object.size,
       );

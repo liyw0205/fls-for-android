@@ -187,7 +187,12 @@ void main() {
         await focusScriptField(tester, field);
         await tester.enterText(field, 'archive-jobs');
         await captureScriptLayout(tester, key, '$prefix-create-keyboard');
-        await tapScriptControl(tester, find.text('文件'));
+        final type = find.text('文件');
+        await revealScriptControl(tester, type);
+        await captureScriptLayout(tester, key, '$prefix-create-type');
+        expect(type.hitTestable(), findsOneWidget);
+        await tester.tap(type);
+        await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
         await tapScriptControl(tester, find.text('文件夹').last);
         await tester.pump(const Duration(milliseconds: 350));
@@ -286,6 +291,11 @@ void main() {
         await tapScriptControl(tester, find.text('检查引用'));
         await pumpUntilFound(tester, find.text('检查任务引用'));
         await tester.pump(const Duration(milliseconds: 350));
+        await captureScriptLayout(
+          tester,
+          key,
+          '$prefix-rename-review-before-focus',
+        );
         final command = find
             .descendant(
               of: find.byType(AlertDialog),
