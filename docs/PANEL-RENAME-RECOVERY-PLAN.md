@@ -69,4 +69,36 @@ APP初版`c39a37e` / `.136+150`已完成原生接入、派发前五字段记录�
 2失败。失败只在新旧改名HTTP配对最终计数：实际七个业务POST之外还有一个必要的登录POST，
 原断言把登录也计入七项。修正为准确断言一次登录及完整七个业务路径，保留其他证据断言。
 同时补齐明确写前拒绝后直接返回文件列表的原生入口及回归，避免没有业务现场时卡在恢复页；
-该入口保留手机索引和原回执，不触发现场GET或新POST。后续`.138+152`待完整验证。
+该入口保留手机索引和原回执，不触发现场GET或新POST。后续`.138+152`已完整验证如下。
+
+## 完整配对与开发产物
+
+APP精确SHA `b025ef8c916e5dfcd7106b931ac9f552843230e4` / `0.1.138+152`的
+[Android 46322082879](https://github.com/liyw0205/fls-for-android/actions/runs/46322082879)
+终态success：格式、静态分析、51/87/73/69/113/121项专项、完整1726项测试、
+arm64 APK及develop artifact上传全部成功，三项正式版本/发布步骤skipped。
+后端精确SHA `1beeb38ce8ceac2c4818be09d461061d011aa211` / `20261130.7`（212）
+的[Native 46317333323](https://github.com/liyw0205/fls/actions/runs/46317333323)
+全19 jobs及上述三打包成功。成功后端未重复运行。
+
+全部11份实际HTTP配对文件通过；改名新旧后端各验证一次认证POST和七次业务POST，
+包括四次初始改名与三次明确恢复；新协议为resume/rollback/reload，旧协议最后一次为resume。
+新协议持久化七份独立原回执，失联后重建API/manager和索引只读查询；
+后续恢复和文件/任务替换不改变原回执字节，查询不调用现场读取或写操作。
+旧版仅专用能力404回退。完整日志保留本机
+`.ai-memory/20261130/rename-app-46322082879-success.log`。
+完整测试仍有既有脚本/控制等hit-test警告，须按原场景专项核对，不据通过数量宣称所有点击有效。
+
+- [开发APK artifact 15334569029](https://github.com/liyw0205/fls-for-android/actions/runs/46322082879/artifacts/15334569029)，到期`2026-12-13T23:27:08Z`；已下载、未安装。
+- 本机`.ai-memory/20261130/apk-b025ef8/app-release.apk`，11,882,337 bytes；SHA-256 `53bf4cc9f9cb308e6d1c82f2f0585586c0c0610851b9fb25c1e0835795c1a1a3`。
+- 包`top.fls.fls_for_android`，versionName`0.1.138`/code152，minSdk24/target35；`apksigner verify`成功，v2签名。
+- 仍为Android Debug，公开证书SHA-256 `dee945be4561271f93a5fad233faa67d422368c72db8c6e2eb3988ca9deb6cb3`，与`.135`不同，不能直接覆盖相异签名旧包。固定正式签名及数据保留升级仍归M7；未读取、生成或上传签名私钥。
+
+UI artifact `15334881815`的16帧改名页面已核对完整名字、尺寸及非空；覆盖
+original/inspect、浅深色、320x640/360x640/900x360/1280x720及双倍字体。
+实际查看light320/dark360/light900/dark1280四张contact的8帧，未发现明显文字重叠。
+只计有限实际审阅，不替代全量视觉、真机键盘和用户验收。
+
+本批改名原结果恢复退出自动化开发阶段。接续
+[目录递归删除方案](PANEL-DIRECTORY-DELETE-PLAN.md)、脚本长作业及其余M5，
+继续全量M6和M7。文档提交不改变APK代码SHA；两仓main保持不动，不正式发布。
