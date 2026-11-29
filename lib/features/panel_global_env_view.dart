@@ -97,6 +97,11 @@ class _PanelGlobalEnvViewState extends State<PanelGlobalEnvView> {
       title: const Text('全局变量'),
       actions: [
         IconButton(
+          tooltip: '新增变量',
+          onPressed: _page == null || _loading ? null : () => _open('new'),
+          icon: const Icon(Icons.add),
+        ),
+        IconButton(
           tooltip: '刷新变量',
           onPressed: _loading ? null : () => _load(_page?.page ?? 1),
           icon: const Icon(Icons.refresh),
@@ -161,11 +166,6 @@ class _PanelGlobalEnvViewState extends State<PanelGlobalEnvView> {
         if (_page != null)
           _EnvPager(page: _page!, enabled: !_loading, onPage: _load),
       ],
-    ),
-    floatingActionButton: FloatingActionButton.small(
-      tooltip: '新增变量',
-      onPressed: _page == null || _loading ? null : () => _open('new'),
-      child: const Icon(Icons.add),
     ),
   );
 }
@@ -552,147 +552,156 @@ class _EnvWriteViewState extends State<_EnvWriteView>
         appBar: AppBar(title: Text(_title)),
         body: !_foreground
             ? const Center(child: Icon(Icons.lock_outline))
-            : Column(
-                children: [
-                  if (_loading || _busy) const LinearProgressIndicator(),
-                  if (_error != null)
-                    _EnvError(
-                      _error!,
-                      onRetry: _loading || _busy
-                          ? null
-                          : _pending != null
-                          ? _check
-                          : _conflict
-                          ? _rebase
-                          : !_ready
-                          ? _load
-                          : null,
-                      label: _pending != null
-                          ? '查询原提交'
-                          : _conflict
-                          ? '核对当前内容'
-                          : '重试',
+            : CustomScrollView(
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Column(
+                      children: [
+                        if (_loading || _busy) const LinearProgressIndicator(),
+                        if (_error != null)
+                          _EnvError(
+                            _error!,
+                            onRetry: _loading || _busy
+                                ? null
+                                : _pending != null
+                                ? _check
+                                : _conflict
+                                ? _rebase
+                                : !_ready
+                                ? _load
+                                : null,
+                            label: _pending != null
+                                ? '查询原提交'
+                                : _conflict
+                                ? '核对当前内容'
+                                : '重试',
+                          ),
+                        if (_pending != null)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: SelectableText(
+                              '提交 ${_pending!['request_id']}',
+                            ),
+                          ),
+                        if (_pending != null && _conflict)
+                          TextButton(
+                            onPressed: _busy ? null : _rebase,
+                            child: const Text('核对当前内容'),
+                          ),
+                      ],
                     ),
-                  if (_pending != null)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: SelectableText('提交 ${_pending!['request_id']}'),
-                    ),
-                  if (_pending != null && _conflict)
-                    TextButton(
-                      onPressed: _busy ? null : _rebase,
-                      child: const Text('核对当前内容'),
-                    ),
-                  Expanded(
-                    child: widget.action == 'import'
-                        ? _importBody(enabled)
-                        : ListView(
-                            padding: const EdgeInsets.all(16),
-                            children: [
-                              if (widget.action == 'delete')
-                                Text(
-                                  '变量 ${widget.item!.key}',
-                                  style: Theme.of(
-                                    context,
-                                  ).textTheme.titleMedium,
+                  ),
+                  if (widget.action == 'import')
+                    ..._importSlivers(enabled)
+                  else
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (widget.action == 'delete')
+                              Text(
+                                '变量 ${widget.item!.key}',
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            if (widget.action == 'new' ||
+                                widget.action == 'edit') ...[
+                              TextField(
+                                controller: _key,
+                                enabled: enabled,
+                                maxLength: 200,
+                                onChanged: (_) => setState(() => _dirty = true),
+                                decoration: const InputDecoration(
+                                  labelText: '变量名',
                                 ),
-                              if (widget.action == 'new' ||
-                                  widget.action == 'edit') ...[
-                                TextField(
-                                  controller: _key,
-                                  enabled: enabled,
-                                  maxLength: 200,
-                                  onChanged: (_) =>
-                                      setState(() => _dirty = true),
-                                  decoration: const InputDecoration(
-                                    labelText: '变量名',
-                                  ),
-                                ),
-                                const SizedBox(height: 16),
-                              ],
-                              if (widget.action != 'delete') ...[
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        widget.action == 'replace'
-                                            ? '变量文本'
-                                            : '变量值',
-                                      ),
-                                    ),
-                                    IconButton(
-                                      tooltip: _visible ? '隐藏变量值' : '显示变量值',
-                                      onPressed: _loading
-                                          ? null
-                                          : () => setState(
-                                              () => _visible = !_visible,
-                                            ),
-                                      icon: Icon(
-                                        _visible
-                                            ? Icons.visibility_off_outlined
-                                            : Icons.visibility_outlined,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                if (_visible)
-                                  TextField(
-                                    controller: _value,
-                                    enabled: enabled,
-                                    minLines: widget.action == 'replace'
-                                        ? 12
-                                        : 4,
-                                    maxLines: null,
-                                    autocorrect: false,
-                                    enableSuggestions: false,
-                                    onChanged: (_) =>
-                                        setState(() => _dirty = true),
-                                    decoration: InputDecoration(
-                                      labelText: widget.action == 'replace'
-                                          ? '全部变量文本'
+                              ),
+                              const SizedBox(height: 16),
+                            ],
+                            if (widget.action != 'delete') ...[
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      widget.action == 'replace'
+                                          ? '变量文本'
                                           : '变量值',
                                     ),
-                                  )
-                                else
-                                  const Padding(
-                                    padding: EdgeInsets.all(16),
-                                    child: Text('变量值已隐藏'),
                                   ),
-                              ],
+                                  IconButton(
+                                    tooltip: _visible ? '隐藏变量值' : '显示变量值',
+                                    onPressed: _loading
+                                        ? null
+                                        : () => setState(
+                                            () => _visible = !_visible,
+                                          ),
+                                    icon: Icon(
+                                      _visible
+                                          ? Icons.visibility_off_outlined
+                                          : Icons.visibility_outlined,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (_visible)
+                                TextField(
+                                  controller: _value,
+                                  enabled: enabled,
+                                  minLines: widget.action == 'replace' ? 12 : 4,
+                                  maxLines: null,
+                                  autocorrect: false,
+                                  enableSuggestions: false,
+                                  onChanged: (_) =>
+                                      setState(() => _dirty = true),
+                                  decoration: InputDecoration(
+                                    labelText: widget.action == 'replace'
+                                        ? '全部变量文本'
+                                        : '变量值',
+                                  ),
+                                )
+                              else
+                                const Padding(
+                                  padding: EdgeInsets.all(16),
+                                  child: Text('变量值已隐藏'),
+                                ),
                             ],
-                          ),
-                  ),
-                  SafeArea(
-                    top: false,
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: FilledButton.icon(
-                          onPressed:
-                              _busy ||
-                                  _loading ||
-                                  _version == null ||
-                                  !_ready ||
-                                  _conflict ||
-                                  (_pending != null && !_retryAllowed) ||
-                                  (widget.action == 'import' &&
-                                      _selected.isEmpty)
-                              ? null
-                              : _save,
-                          icon: Icon(
-                            widget.action == 'delete'
-                                ? Icons.delete_outline
-                                : Icons.save_outlined,
-                          ),
-                          label: Text(
-                            _pending != null
-                                ? '确认后重试原提交'
-                                : widget.action == 'delete'
-                                ? '删除变量'
-                                : widget.action == 'import'
-                                ? '导入所选变量'
-                                : '保存变量',
+                          ],
+                        ),
+                      ),
+                    ),
+                  SliverToBoxAdapter(
+                    child: SafeArea(
+                      top: false,
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            onPressed:
+                                _busy ||
+                                    _loading ||
+                                    _version == null ||
+                                    !_ready ||
+                                    _conflict ||
+                                    (_pending != null && !_retryAllowed) ||
+                                    (widget.action == 'import' &&
+                                        _selected.isEmpty)
+                                ? null
+                                : _save,
+                            icon: Icon(
+                              widget.action == 'delete'
+                                  ? Icons.delete_outline
+                                  : Icons.save_outlined,
+                            ),
+                            label: Text(
+                              _pending != null
+                                  ? '确认后重试原提交'
+                                  : widget.action == 'delete'
+                                  ? '删除变量'
+                                  : widget.action == 'import'
+                                  ? '导入所选变量'
+                                  : '保存变量',
+                            ),
                           ),
                         ),
                       ),
@@ -704,87 +713,96 @@ class _EnvWriteViewState extends State<_EnvWriteView>
     );
   }
 
-  Widget _importBody(bool enabled) => Column(
-    children: [
-      Padding(
-        padding: const EdgeInsets.all(16),
-        child: TextField(
-          controller: _query,
-          enabled: enabled,
-          maxLength: 200,
-          onSubmitted: (_) => _load(),
-          decoration: InputDecoration(
-            labelText: '搜索任务或变量名',
-            counterText: '',
-            suffixIcon: IconButton(
-              tooltip: '搜索任务变量',
-              onPressed: enabled ? () => _load() : null,
-              icon: const Icon(Icons.search),
+  List<Widget> _importSlivers(bool enabled) => [
+    SliverToBoxAdapter(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: TextField(
+              controller: _query,
+              enabled: enabled,
+              maxLength: 200,
+              onSubmitted: (_) => _load(),
+              decoration: InputDecoration(
+                labelText: '搜索任务或变量名',
+                counterText: '',
+                suffixIcon: IconButton(
+                  tooltip: '搜索任务变量',
+                  onPressed: enabled ? () => _load() : null,
+                  icon: const Icon(Icons.search),
+                ),
+              ),
             ),
           ),
-        ),
-      ),
-      SwitchListTile(
-        title: const Text('覆盖已有同名变量'),
-        value: _overwrite,
-        onChanged: enabled
-            ? (value) => setState(() {
-                _overwrite = value;
-                _dirty = true;
-              })
-            : null,
-      ),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Row(
-          children: [
-            Expanded(child: Text('已选 ${_selected.length} / 200')),
-            IconButton(
-              tooltip: '清空选择',
-              onPressed: enabled
-                  ? () => setState(() => _selected.clear())
-                  : null,
-              icon: const Icon(Icons.deselect),
+          SwitchListTile(
+            title: const Text('覆盖已有同名变量'),
+            value: _overwrite,
+            onChanged: enabled
+                ? (value) => setState(() {
+                    _overwrite = value;
+                    _dirty = true;
+                  })
+                : null,
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Expanded(child: Text('已选 ${_selected.length} / 200')),
+                IconButton(
+                  tooltip: '清空选择',
+                  onPressed: enabled
+                      ? () => setState(() => _selected.clear())
+                      : null,
+                  icon: const Icon(Icons.deselect),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
-      Expanded(
-        child: _sources == null
-            ? const SizedBox.shrink()
-            : _sources!.items.isEmpty
-            ? const Center(child: Text('暂无匹配任务变量'))
-            : ListView.builder(
-                itemCount: _sources!.items.length,
-                itemBuilder: (_, index) {
-                  final item = _sources!.items[index];
-                  return CheckboxListTile(
-                    title: Text(item.key),
-                    subtitle: Text(
-                      '${item.taskName}\n${item.exists ? '已存在同名全局变量' : '新增全局变量'}',
-                    ),
-                    value: _selected.containsKey(item.id),
-                    onChanged:
-                        !enabled ||
-                            (!_selected.containsKey(item.id) &&
-                                _selected.length >= 200)
-                        ? null
-                        : (value) => setState(() {
-                            _dirty = true;
-                            if (value == true) {
-                              _selected[item.id!] = item;
-                            } else {
-                              _selected.remove(item.id);
-                            }
-                          }),
-                  );
-                },
+    ),
+    if (_sources != null)
+      if (_sources!.items.isEmpty)
+        const SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(child: Text('暂无匹配任务变量')),
+          ),
+        )
+      else
+        SliverList.builder(
+          itemCount: _sources!.items.length,
+          itemBuilder: (_, index) {
+            final item = _sources!.items[index];
+            return CheckboxListTile(
+              title: Text(item.key),
+              subtitle: Text(
+                '${item.taskName}\n${item.exists ? '已存在同名全局变量' : '新增全局变量'}',
               ),
+              value: _selected.containsKey(item.id),
+              onChanged:
+                  !enabled ||
+                      (!_selected.containsKey(item.id) &&
+                          _selected.length >= 200)
+                  ? null
+                  : (value) => setState(() {
+                      _dirty = true;
+                      if (value == true) {
+                        _selected[item.id!] = item;
+                      } else {
+                        _selected.remove(item.id);
+                      }
+                    }),
+            );
+          },
+        ),
+    if (_sources != null)
+      SliverToBoxAdapter(
+        child: _EnvPager(page: _sources!, enabled: enabled, onPage: _load),
       ),
-      if (_sources != null)
-        _EnvPager(page: _sources!, enabled: enabled, onPage: _load),
-    ],
-  );
+  ];
 }
 
 class _EnvPager extends StatelessWidget {

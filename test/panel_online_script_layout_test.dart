@@ -366,7 +366,7 @@ void main() {
                   true,
             );
           } else if (entry.$2 == 0) {
-            await pumpUntilFound(tester, find.text('结果未知'));
+            await revealScriptControl(tester, find.text('结果未知'));
           }
           await captureScriptLayout(tester, key, '$prefix-tabs-${entry.$3}');
         }
