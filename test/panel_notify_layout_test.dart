@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:fls_for_android/features/panel_notify_deliveries_view.dart';
 import 'package:fls_for_android/features/panel_notify_view.dart';
 import 'package:fls_for_android/models/panel_notify.dart';
+import 'package:fls_for_android/models/panel_notify_delivery.dart';
 import 'package:fls_for_android/services/panel_api_client.dart';
 import 'package:fls_for_android/services/panel_notify_manager.dart';
 import 'package:flutter/material.dart';
@@ -431,6 +432,7 @@ void main() {
           );
           await _ready(tester);
           await captureScriptLayout(tester, key, '$prefix-body-resumed');
+          expect(fixture.deliveryReadErrors, isEmpty);
           expect(find.text(_body), findsNothing);
           await _reveal(tester, find.text('查看投递正文'));
           expect(find.text('查看投递正文'), findsOneWidget);
@@ -497,6 +499,7 @@ void main() {
 class _Fixture {
   final recovery = PanelNotifyRecovery();
   final requests = <http.Request>[];
+  final deliveryReadErrors = <String>[];
   Map<String, Object?> item = {
     ...notifyItemFixture(name: _name),
     'reference_count': 48,
@@ -658,7 +661,7 @@ Future<GlobalKey> _mount(
   bool history = false,
 }) {
   addTearDown(fixture.api.close);
-  final manager = PanelNotifyManager(fixture.api);
+  final manager = _ObservedNotifyManager(fixture);
   return mountScriptLayout(
     tester,
     size,
@@ -677,6 +680,22 @@ Future<GlobalKey> _mount(
                 fail('Unexpected unauthorized response'),
           ),
   );
+}
+
+class _ObservedNotifyManager extends PanelNotifyManager {
+  _ObservedNotifyManager(this.fixture) : super(fixture.api);
+
+  final _Fixture fixture;
+
+  @override
+  Future<NotifyDelivery> delivery(String id, {bool reveal = false}) async {
+    try {
+      return await super.delivery(id, reveal: reveal);
+    } catch (error, stack) {
+      fixture.deliveryReadErrors.add('$error\n$stack');
+      rethrow;
+    }
+  }
 }
 
 Finder _field(String label) => find.byWidgetPredicate(
