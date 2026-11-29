@@ -40,6 +40,7 @@ void main() {
         final key = await _mount(tester, size, brightness, fixture);
         await _ready(tester);
         await captureScriptLayout(tester, key, '$prefix-list');
+        expectScriptSingleLineLabel(tester, find.text('通知渠道'));
         await _tap(tester, find.byTooltip('下一页'));
         await _ready(tester);
         expect(fixture.settings.last.url.queryParameters['page'], '2');
@@ -230,6 +231,7 @@ void main() {
           _expectSelected(tester, _dropdown('请求方法'), 'PATCH');
           await captureScriptLayout(tester, key, '$prefix-merged');
           await _save(tester);
+          await pumpUntil(tester, () => find.text('编辑通知').evaluate().isEmpty);
           await _ready(tester);
           expect(find.byTooltip('新增通知'), findsOneWidget);
           expect(fixture.posts, hasLength(2));
@@ -323,7 +325,13 @@ void main() {
           await _reveal(tester, find.text('查询原通知提交'));
           await captureScriptLayout(tester, key, '$prefix-list-recovery');
           expect(
-            tester.widget<IconButton>(find.byTooltip('新增通知')).onPressed,
+            tester
+                .widget<IconButton>(
+                  find.byWidgetPredicate(
+                    (w) => w is IconButton && w.tooltip == '新增通知',
+                  ),
+                )
+                .onPressed,
             isNull,
           );
           fixture.resolved = true;
@@ -379,7 +387,25 @@ void main() {
           await _ready(tester);
           await _reveal(tester, find.text(_body));
           await captureScriptLayout(tester, key, '$prefix-revealed-body');
-          expectScriptTextUnclipped(tester, find.text(_body));
+          final editable = find.descendant(
+            of: find.text(_body),
+            matching: find.byType(EditableText),
+          );
+          final rendered = tester
+              .state<EditableTextState>(editable)
+              .renderEditable;
+          final boxes = rendered.getBoxesForSelection(
+            const TextSelection(baseOffset: 0, extentOffset: _body.length),
+          );
+          expect(boxes, isNotEmpty);
+          expect(
+            boxes.every(
+              (box) => (Offset.zero & rendered.size)
+                  .inflate(1)
+                  .contains(box.toRect().center),
+            ),
+            isTrue,
+          );
           tester.binding.handleAppLifecycleStateChanged(
             AppLifecycleState.inactive,
           );
@@ -419,8 +445,9 @@ void main() {
           await _tap(tester, find.text(_name));
           await _ready(tester);
           await _tap(tester, find.text('重新选择渠道并投递'));
-          await _pickerReady(tester);
+          await _dialog(tester);
           await captureScriptLayout(tester, key, '$prefix-picker');
+          await _pickerReady(tester);
           await _edit(tester, size, '搜索已启用渠道', '归档');
           await captureScriptLayout(tester, key, '$prefix-picker-keyboard');
           await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -673,6 +700,7 @@ Future<void> _tap(WidgetTester tester, Finder control) async {
 Future<void> _ready(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 350));
   await pumpUntil(tester, () {
+    if (find.byType(AlertDialog).evaluate().isNotEmpty) return false;
     if (find.text('编辑通知').evaluate().isNotEmpty ||
         find.text('新增通知').evaluate().isNotEmpty) {
       return tester
@@ -761,7 +789,11 @@ Future<void> _edit(
   await _reveal(tester, _field(label));
   await focusScriptField(tester, _field(label));
   await tester.enterText(_field(label), value);
-  await tester.pumpAndSettle();
+  if (find.byType(AlertDialog).evaluate().isEmpty) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump(const Duration(milliseconds: 350));
+  }
   expectScriptFieldTextVisible(tester, _field(label), value);
 }
 

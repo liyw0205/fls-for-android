@@ -1,7 +1,7 @@
 # 通知渠道与投递页面适配
 
-接续代理页面批次。已新增 `test/panel_notify_layout_test.dart` 的七组流程，四尺寸/浅深色/
-双倍字号共56项；产品保持原实现，先通过完整CI取得准确失败证据，再局部修正。
+接续代理页面批次。`test/panel_notify_layout_test.dart` 的七组流程，四尺寸/浅深色/
+双倍字号共56项，已用原产品取得首轮失败证据；`.118+132`按下述根因修正，完整CI待验证。
 复用 `PanelNotifyView`、`PanelNotifyDeliveriesView`、`PanelNotifyDeliveryView`、
 私有渠道选择弹窗和 `PanelNotifyManager`。既有业务与失败历史见[通知契约](PANEL-NOTIFY-PLAN.md)。
 
@@ -24,7 +24,7 @@ HTTP fixture；开发验证不向真实渠道或接收人发送消息。
 ## 已核对的路径与假设
 
 已读两个view、manager入口及现有 `panel_notify_test.dart` 和 `panel_notify_deliveries_test.dart`。
-已有渠道及生命周期测试不能代替本批多尺寸流程；新增56项尚待CI，不将本规格算通过证据。
+已有渠道及生命周期测试不能代替本批多尺寸流程；新增56项尚未全通过，不将本规格算通过证据。
 
 入口为`PanelTasksView`管理分组；配置列表先GET schema再GET settings，编辑先GET单项。
 默认选择的版本来自独立defaults GET；跨页选择集留在面板状态，保存冲突必须重新GET并明确保留本地选择。
@@ -60,3 +60,27 @@ SMTP的SSL为布尔、发件名为文本，Gotify优先级为整数。fixture必
 不新增后端契约，不改保存/发送分离、凭据只写、未知结果查询和后台隐藏语义。
 跨APP进程恢复仍归M5；备份/维护等剩余页面及M7固定签名、覆盖升级、最终配对和用户手测继续推进。
 两仓仅develop；不做ADB、不合并main、不正式发布或替换稳定服务。本规格不关闭全量Goal。
+
+## 首轮失败与修正
+
+测试提交 `3547a31f260491ef3c62e060a60c2a1c7dcca7ea` 的
+[Android 46240477758](https://github.com/liyw0205/fls-for-android/actions/runs/46240477758)
+终态失败：864通过/42失败，既有850项全通过，没有新APK。日志保留在本机
+`.ai-memory/20261129/notify-layout-46240477758-red.log`。
+
+- 八项标签失败：列表320/360、编辑320、历史320的浅深两色，共八项菜单/选中检查，
+  精确差异为自然96px、实际49px；列表菜单另有ellipsis。移除省略，菜单与选中项按内容增高，
+  窄屏两列筛选改为整宽顺序排列。
+- 900横屏列表在键盘下溢出68px，默认选择溢出36px且列表无可见项。
+  将筛选/错误/恢复入口/渠道行放在同一ListView，页码/操作保留底部；历史也共用滚动区。
+  原顶部四图标使320标题省略，默认/新增移到底部图标操作行。
+- 8项冲突测试在最后保存后的路由交接中提前settle，8项失联测试误把RawTooltip当IconButton，
+  6项正文检查误把SelectableText当Text段落，6项picker输入在底页busy期间全局settle。
+  改为明确离开编辑路由、实际IconButton、RenderEditable文字框与有限模态转场；原HTTP/ID/版本/
+  取消零写入/正文隐藏断言均保留。另两项900 picker在固定高度下找不到可见渠道，
+  改为标题/搜索/渠道/页码共同滚动，取消按钮保留底部。
+
+UI `15301803909` 到期 `2026-12-13T08:06:16Z`；168图通过尺寸/非空基础检查，生成56联系图，
+缺48阶段图。实际查看浅320筛选菜单、浅900列表、深1280选择框、浅360正文四张原图，
+确认菜单省略和列表被筛选区挤占；正文可完整显示，不宣称正文产品有缺陷。
+渠道picker的短横屏新画面仍需后续CI确认。HTTP/manager/DTO/后端未改，保存绝不发送通知。

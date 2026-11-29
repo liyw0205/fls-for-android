@@ -104,7 +104,7 @@ class _PanelNotifyDeliveriesViewState extends State<PanelNotifyDeliveriesView> {
       ],
     ),
     body: SafeArea(
-      child: Column(
+      child: ListView(
         children: [
           Padding(
             padding: const EdgeInsets.all(16),
@@ -113,6 +113,8 @@ class _PanelNotifyDeliveriesViewState extends State<PanelNotifyDeliveriesView> {
                 DropdownButtonFormField<String>(
                   initialValue: _status,
                   isExpanded: true,
+                  isDense: false,
+                  itemHeight: null,
                   decoration: const InputDecoration(labelText: '投递状态'),
                   items: [
                     const DropdownMenuItem(value: '', child: Text('全部状态')),
@@ -133,16 +135,15 @@ class _PanelNotifyDeliveriesViewState extends State<PanelNotifyDeliveriesView> {
                 DropdownButtonFormField<String>(
                   initialValue: _channel,
                   isExpanded: true,
+                  isDense: false,
+                  itemHeight: null,
                   decoration: const InputDecoration(labelText: '渠道类型'),
                   items: [
                     const DropdownMenuItem(value: '', child: Text('全部渠道')),
                     for (final channel in _channels)
                       DropdownMenuItem(
                         value: channel.id,
-                        child: Text(
-                          channel.name,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        child: Text(channel.name),
                       ),
                   ],
                   onChanged: _loading
@@ -161,41 +162,33 @@ class _PanelNotifyDeliveriesViewState extends State<PanelNotifyDeliveriesView> {
               padding: const EdgeInsets.all(16),
               child: SelectableText(_error!),
             ),
-          Expanded(
-            child: ListView(
+          if (widget.recovery.deliveryRequests.isNotEmpty)
+            ExpansionTile(
+              title: Text('原投递请求 (${widget.recovery.deliveryRequests.length})'),
+              initiallyExpanded: true,
               children: [
-                if (widget.recovery.deliveryRequests.isNotEmpty)
-                  ExpansionTile(
-                    title: Text(
-                      '原投递请求 (${widget.recovery.deliveryRequests.length})',
-                    ),
-                    initiallyExpanded: true,
-                    children: [
-                      for (final id in widget.recovery.deliveryRequests)
-                        ListTile(
-                          title: const Text('查询原投递'),
-                          subtitle: Text(id, overflow: TextOverflow.ellipsis),
-                          trailing: const Icon(Icons.sync),
-                          onTap: () => _open(requestId: id),
-                        ),
-                    ],
-                  ),
-                if (_page?.items.isEmpty == true)
-                  const ListTile(title: Text('暂无投递记录')),
-                for (final item in _page?.items ?? <NotifyDelivery>[]) ...[
+                for (final id in widget.recovery.deliveryRequests)
                   ListTile(
-                    title: Text(item.name.isEmpty ? item.channel : item.name),
-                    subtitle: Text(
-                      '${notifyDeliveryLabel(item.status)} · 第 ${item.attempt} 次\n${item.updatedAt}${item.truncated ? '\n正文已截断' : ''}',
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => _open(deliveryId: item.id),
+                    title: const Text('查询原投递'),
+                    subtitle: Text(id, overflow: TextOverflow.ellipsis),
+                    trailing: const Icon(Icons.sync),
+                    onTap: () => _open(requestId: id),
                   ),
-                  const Divider(height: 1),
-                ],
               ],
             ),
-          ),
+          if (_page?.items.isEmpty == true)
+            const ListTile(title: Text('暂无投递记录')),
+          for (final item in _page?.items ?? <NotifyDelivery>[]) ...[
+            ListTile(
+              title: Text(item.name.isEmpty ? item.channel : item.name),
+              subtitle: Text(
+                '${notifyDeliveryLabel(item.status)} · 第 ${item.attempt} 次\n${item.updatedAt}${item.truncated ? '\n正文已截断' : ''}',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _open(deliveryId: item.id),
+            ),
+            const Divider(height: 1),
+          ],
           if (_page != null)
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -604,11 +597,12 @@ class _ChannelPickerState extends State<_ChannelPicker> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
     title: const Text('选择本次渠道'),
     content: SizedBox(
       width: 360,
-      height: 360,
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
           TextField(
             controller: _search,
@@ -617,19 +611,13 @@ class _ChannelPickerState extends State<_ChannelPicker> {
           ),
           if (_loading) const LinearProgressIndicator(),
           if (_error != null) Text(_error!),
-          Expanded(
-            child: ListView(
-              children: [
-                for (final item in _page?.items ?? <PanelNotifyItem>[])
-                  ListTile(
-                    title: Text(item.name),
-                    subtitle: Text(item.channel),
-                    enabled: !_loading,
-                    onTap: () => Navigator.pop(context, item),
-                  ),
-              ],
+          for (final item in _page?.items ?? <PanelNotifyItem>[])
+            ListTile(
+              title: Text(item.name),
+              subtitle: Text(item.channel),
+              enabled: !_loading,
+              onTap: () => Navigator.pop(context, item),
             ),
-          ),
           if (_page != null)
             Row(
               mainAxisAlignment: MainAxisAlignment.center,

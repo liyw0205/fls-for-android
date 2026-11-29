@@ -365,18 +365,6 @@ class _PanelNotifyViewState extends State<PanelNotifyView> {
             onPressed: _busy || _loading ? null : () => _load(_page?.page ?? 1),
             icon: const Icon(Icons.refresh),
           ),
-          if (!selecting)
-            IconButton(
-              tooltip: '选择默认通知',
-              onPressed: _locked ? null : _editDefaults,
-              icon: const Icon(Icons.checklist),
-            ),
-          if (!selecting)
-            IconButton(
-              tooltip: '新增通知',
-              onPressed: _locked || _channels.isEmpty ? null : () => _open(),
-              icon: const Icon(Icons.add),
-            ),
           if (selecting)
             IconButton(
               tooltip: '取消默认选择',
@@ -388,165 +376,138 @@ class _PanelNotifyViewState extends State<PanelNotifyView> {
       body: SafeArea(
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
+            Expanded(
+              child: ListView(
                 children: [
-                  TextField(
-                    controller: _search,
-                    decoration: const InputDecoration(
-                      labelText: '搜索通知',
-                      prefixIcon: Icon(Icons.search),
-                    ),
-                    onSubmitted: (_) => _load(),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: _channel,
-                          isExpanded: true,
-                          decoration: const InputDecoration(labelText: '渠道类型'),
-                          items: [
-                            const DropdownMenuItem(
-                              value: '',
-                              child: Text('全部渠道'),
-                            ),
-                            for (final item in _channels)
-                              DropdownMenuItem(
-                                value: item.id,
-                                child: Text(
-                                  item.name,
-                                  overflow: TextOverflow.ellipsis,
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      children: [
+                        TextField(
+                          controller: _search,
+                          decoration: const InputDecoration(
+                            labelText: '搜索通知',
+                            prefixIcon: Icon(Icons.search),
+                          ),
+                          onSubmitted: (_) => _load(),
+                        ),
+                        const SizedBox(height: 12),
+                        LayoutBuilder(
+                          builder: (context, constraints) {
+                            final width = constraints.maxWidth < 600
+                                ? constraints.maxWidth
+                                : (constraints.maxWidth - 12) / 2;
+                            return Wrap(
+                              spacing: 12,
+                              runSpacing: 12,
+                              children: [
+                                SizedBox(
+                                  width: width,
+                                  child: DropdownButtonFormField<String>(
+                                    initialValue: _channel,
+                                    isExpanded: true,
+                                    isDense: false,
+                                    itemHeight: null,
+                                    decoration: const InputDecoration(
+                                      labelText: '渠道类型',
+                                    ),
+                                    items: [
+                                      const DropdownMenuItem(
+                                        value: '',
+                                        child: Text('全部渠道'),
+                                      ),
+                                      for (final item in _channels)
+                                        DropdownMenuItem(
+                                          value: item.id,
+                                          child: Text(item.name),
+                                        ),
+                                    ],
+                                    onChanged: _loading
+                                        ? null
+                                        : (value) {
+                                            setState(() => _channel = value!);
+                                            _load();
+                                          },
+                                  ),
                                 ),
-                              ),
-                          ],
-                          onChanged: _loading
-                              ? null
-                              : (value) {
-                                  setState(() => _channel = value!);
-                                  _load();
-                                },
+                                SizedBox(
+                                  width: width,
+                                  child: DropdownButtonFormField<String>(
+                                    initialValue: _enabled,
+                                    isExpanded: true,
+                                    isDense: false,
+                                    itemHeight: null,
+                                    decoration: const InputDecoration(
+                                      labelText: '状态',
+                                    ),
+                                    items: const [
+                                      DropdownMenuItem(
+                                        value: '',
+                                        child: Text('全部状态'),
+                                      ),
+                                      DropdownMenuItem(
+                                        value: '1',
+                                        child: Text('已启用'),
+                                      ),
+                                      DropdownMenuItem(
+                                        value: '0',
+                                        child: Text('已停用'),
+                                      ),
+                                    ],
+                                    onChanged: _loading
+                                        ? null
+                                        : (value) {
+                                            setState(() => _enabled = value!);
+                                            _load();
+                                          },
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: _enabled,
-                          isExpanded: true,
-                          decoration: const InputDecoration(labelText: '状态'),
-                          items: const [
-                            DropdownMenuItem(value: '', child: Text('全部状态')),
-                            DropdownMenuItem(value: '1', child: Text('已启用')),
-                            DropdownMenuItem(value: '0', child: Text('已停用')),
-                          ],
-                          onChanged: _loading
-                              ? null
-                              : (value) {
-                                  setState(() => _enabled = value!);
-                                  _load();
-                                },
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
+                  if (_loading || _busy) const LinearProgressIndicator(),
+                  if (_error != null || _notice != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                      child: SelectableText(_error ?? _notice!),
+                    ),
+                  if (_recovery.requestId != null)
+                    TextButton.icon(
+                      onPressed: _busy ? null : _recover,
+                      icon: const Icon(Icons.sync),
+                      label: const Text('查询原通知提交'),
+                    ),
+                  if (_recovery.deliveryRequests.isNotEmpty)
+                    TextButton.icon(
+                      onPressed: _busy ? null : () => _deliveries(),
+                      icon: const Icon(Icons.sync),
+                      label: Text(
+                        '待核对投递 (${_recovery.deliveryRequests.length})',
+                      ),
+                    ),
+                  if (_page?.items.isEmpty == true)
+                    const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Center(child: Text('暂无通知渠道')),
+                    ),
+                  for (final item in _page?.items ?? <PanelNotifyItem>[]) ...[
+                    _channelTile(item, selecting),
+                    const Divider(height: 1),
+                  ],
                 ],
               ),
             ),
-            if (_loading || _busy) const LinearProgressIndicator(),
-            if (_error != null || _notice != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                child: SelectableText(_error ?? _notice!),
-              ),
-            if (_recovery.requestId != null)
-              TextButton.icon(
-                onPressed: _busy ? null : _recover,
-                icon: const Icon(Icons.sync),
-                label: const Text('查询原通知提交'),
-              ),
-            if (_recovery.deliveryRequests.isNotEmpty)
-              TextButton.icon(
-                onPressed: _busy ? null : () => _deliveries(),
-                icon: const Icon(Icons.sync),
-                label: Text('待核对投递 (${_recovery.deliveryRequests.length})'),
-              ),
-            Expanded(
-              child: _page == null
-                  ? const SizedBox()
-                  : _page!.items.isEmpty
-                  ? const Center(child: Text('暂无通知渠道'))
-                  : ListView.separated(
-                      itemCount: _page!.items.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
-                      itemBuilder: (context, index) {
-                        final item = _page!.items[index];
-                        final label =
-                            _channels
-                                .where((c) => c.id == item.channel)
-                                .firstOrNull
-                                ?.name ??
-                            item.channel;
-                        final subtitle =
-                            '$label · ${item.enabled ? '已启用' : '已停用'}${item.isDefault ? ' · 默认' : ''}\n${item.logMode == 'trimmed' ? '裁剪日志' : '完整日志'} · 引用 ${item.referenceCount}';
-                        if (selecting) {
-                          return CheckboxListTile(
-                            title: Text(item.name),
-                            subtitle: Text(subtitle),
-                            value: _selected.contains(item.id),
-                            onChanged:
-                                _locked ||
-                                    (!item.enabled &&
-                                        !_selected.contains(item.id))
-                                ? null
-                                : (value) => setState(() {
-                                    if (value == true) {
-                                      _selected.add(item.id);
-                                    } else {
-                                      _selected.remove(item.id);
-                                    }
-                                  }),
-                          );
-                        }
-                        return ListTile(
-                          title: Text(item.name),
-                          subtitle: Text(subtitle),
-                          onTap: _locked ? null : () => _open(item),
-                          trailing: PopupMenuButton<String>(
-                            tooltip: '通知操作',
-                            enabled: !_locked,
-                            onSelected: (value) => _action(item, value),
-                            itemBuilder: (_) => [
-                              const PopupMenuItem(
-                                value: 'edit',
-                                child: Text('编辑'),
-                              ),
-                              PopupMenuItem(
-                                value: 'test',
-                                enabled: item.enabled,
-                                child: const Text('发送测试通知'),
-                              ),
-                              PopupMenuItem(
-                                value: 'toggle',
-                                child: Text(item.enabled ? '停用' : '启用'),
-                              ),
-                              const PopupMenuItem(
-                                value: 'delete',
-                                child: Text('删除'),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-            ),
             if (_page != null)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   IconButton(
                     tooltip: '上一页',
@@ -555,11 +516,7 @@ class _PanelNotifyViewState extends State<PanelNotifyView> {
                         : () => _load(_page!.page - 1),
                     icon: const Icon(Icons.chevron_left),
                   ),
-                  Flexible(
-                    child: Text(
-                      '${_page!.page} / ${_page!.pages} · ${_page!.total} 项',
-                    ),
-                  ),
+                  Text('${_page!.page} / ${_page!.pages} · ${_page!.total} 项'),
                   IconButton(
                     tooltip: '下一页',
                     onPressed: _loading || _page!.page >= _page!.pages
@@ -567,6 +524,20 @@ class _PanelNotifyViewState extends State<PanelNotifyView> {
                         : () => _load(_page!.page + 1),
                     icon: const Icon(Icons.chevron_right),
                   ),
+                  if (!selecting)
+                    IconButton(
+                      tooltip: '选择默认通知',
+                      onPressed: _locked ? null : _editDefaults,
+                      icon: const Icon(Icons.checklist),
+                    ),
+                  if (!selecting)
+                    IconButton(
+                      tooltip: '新增通知',
+                      onPressed: _locked || _channels.isEmpty
+                          ? null
+                          : () => _open(),
+                      icon: const Icon(Icons.add),
+                    ),
                 ],
               ),
             if (selecting)
@@ -586,6 +557,53 @@ class _PanelNotifyViewState extends State<PanelNotifyView> {
               ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _channelTile(PanelNotifyItem item, bool selecting) {
+    final label =
+        _channels.where((c) => c.id == item.channel).firstOrNull?.name ??
+        item.channel;
+    final subtitle =
+        '$label · ${item.enabled ? '已启用' : '已停用'}${item.isDefault ? ' · 默认' : ''}\n${item.logMode == 'trimmed' ? '裁剪日志' : '完整日志'} · 引用 ${item.referenceCount}';
+    if (selecting) {
+      return CheckboxListTile(
+        title: Text(item.name),
+        subtitle: Text(subtitle),
+        value: _selected.contains(item.id),
+        onChanged: _locked || (!item.enabled && !_selected.contains(item.id))
+            ? null
+            : (value) => setState(() {
+                if (value == true) {
+                  _selected.add(item.id);
+                } else {
+                  _selected.remove(item.id);
+                }
+              }),
+      );
+    }
+    return ListTile(
+      title: Text(item.name),
+      subtitle: Text(subtitle),
+      onTap: _locked ? null : () => _open(item),
+      trailing: PopupMenuButton<String>(
+        tooltip: '通知操作',
+        enabled: !_locked,
+        onSelected: (value) => _action(item, value),
+        itemBuilder: (_) => [
+          const PopupMenuItem(value: 'edit', child: Text('编辑')),
+          PopupMenuItem(
+            value: 'test',
+            enabled: item.enabled,
+            child: const Text('发送测试通知'),
+          ),
+          PopupMenuItem(
+            value: 'toggle',
+            child: Text(item.enabled ? '停用' : '启用'),
+          ),
+          const PopupMenuItem(value: 'delete', child: Text('删除')),
+        ],
       ),
     );
   }
@@ -1105,6 +1123,8 @@ class _NotifyEditorState extends State<_NotifyEditor>
                                 key: ValueKey('$_channel-$_channelRevision'),
                                 initialValue: _channel,
                                 isExpanded: true,
+                                isDense: false,
+                                itemHeight: null,
                                 decoration: const InputDecoration(
                                   labelText: '渠道类型',
                                 ),
