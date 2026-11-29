@@ -302,7 +302,8 @@ void main() {
         await _tap(tester, find.byTooltip('选择日期'));
         await tester.pumpAndSettle();
         final dialog = find.byType(DatePickerDialog);
-        final initial = tester.widget<DatePickerDialog>(dialog).initialDate!;
+        final picker = tester.widget<DatePickerDialog>(dialog);
+        final initial = picker.initialDate!;
         final localizations = MaterialLocalizations.of(tester.element(dialog));
         await captureScriptLayout(tester, key, '$prefix-time-calendar-labels');
         final clipped = <String>[];
@@ -313,8 +314,8 @@ void main() {
             day++
           )
             localizations.formatDecimal(day),
-          localizations.formatMonthYear(initial),
-          localizations.formatMediumDate(initial),
+          picker.calendarDelegate.formatMonthYear(initial, localizations),
+          picker.calendarDelegate.formatMediumDate(initial, localizations),
         ]) {
           final text = _within(dialog, find.text(label)).hitTestable();
           expect(text, findsOneWidget, reason: label);
@@ -327,7 +328,12 @@ void main() {
                 textDirection: paragraph.textDirection,
                 textScaler: paragraph.textScaler,
               )..layout(
-                maxWidth: label == localizations.formatMediumDate(initial)
+                maxWidth:
+                    label ==
+                        picker.calendarDelegate.formatMediumDate(
+                          initial,
+                          localizations,
+                        )
                     ? paragraph.size.width
                     : double.infinity,
               );
@@ -429,6 +435,8 @@ void main() {
           );
           await _focusTimeField(tester, fields.at(0));
           await tester.enterText(fields.at(0), '9');
+          await tester.pump();
+          await captureScriptLayout(tester, key, '$prefix-time-clock-hour');
           await _focusTimeField(tester, fields.at(1));
           await tester.enterText(fields.at(1), '45');
           await tester.pump();
@@ -719,7 +727,7 @@ Future<void> _original(
 Future<void> _focusTimeField(WidgetTester tester, Finder field) async {
   final editable = _within(field, find.byType(EditableText));
   if (field.hitTestable().evaluate().isEmpty) {
-    await tester.ensureVisible(field);
+    await Scrollable.ensureVisible(tester.element(field), alignment: 0.5);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
   }

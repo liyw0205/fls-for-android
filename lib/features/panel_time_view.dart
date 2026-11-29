@@ -168,9 +168,22 @@ class _PanelTimeViewState extends State<PanelTimeView>
         initialDate: _custom,
         firstDate: DateTime(1),
         lastDate: DateTime(9999, 12, 31),
+        calendarDelegate: const _PanelCalendarDelegate(),
         builder: (context, child) {
           _dialog = ModalRoute.of(context);
-          return child!;
+          final theme = Theme.of(context);
+          return Theme(
+            data: theme.copyWith(
+              datePickerTheme: theme.datePickerTheme.copyWith(
+                dayStyle: theme.textTheme.bodySmall,
+                weekdayStyle: theme.textTheme.bodySmall,
+                headerHeadlineStyle: theme.textTheme.titleLarge?.copyWith(
+                  fontSize: 20,
+                ),
+              ),
+            ),
+            child: child!,
+          );
         },
       );
       _dialog = null;
@@ -710,4 +723,16 @@ class _PanelTimeViewState extends State<PanelTimeView>
             ),
     ),
   );
+}
+
+class _PanelCalendarDelegate extends GregorianCalendarDelegate {
+  const _PanelCalendarDelegate();
+
+  @override
+  String formatMonthYear(DateTime date, MaterialLocalizations localizations) {
+    final month = localizations
+        .formatDecimal(date.month)
+        .padLeft(2, localizations.formatDecimal(0));
+    return '${localizations.formatYear(date)}-$month';
+  }
 }
