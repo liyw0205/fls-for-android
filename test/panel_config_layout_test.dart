@@ -124,7 +124,7 @@ void main() {
             if (saves == 1) {
               expect(body['expected_revision'], _revision);
               config['revision'] = _latestRevision;
-              (config['settings'] as Map).addAll({
+              (config['settings'] as Map<String, Object?>).addAll({
                 'theme': 'editorial',
                 'port': 5702,
                 'online_script_source': _source,
@@ -292,7 +292,7 @@ void main() {
           expect(request.url.path, '/api/config/settings');
           final reveal = request.url.queryParameters['reveal_source'] == '1';
           if (reveal) reveals++;
-          (config['settings'] as Map).addAll({
+          (config['settings'] as Map<String, Object?>).addAll({
             'online_script_source': reveal ? _source : '已隐藏脚本源',
             'online_script_source_requires_reveal': true,
           });
@@ -338,7 +338,7 @@ void main() {
 
 Map<String, Object?> _config() => {
   'ok': true,
-  'settings': {
+  'settings': <String, Object?>{
     'theme': 'deepseek',
     'port': 5700,
     'online_script_source': 'https://scripts.example.invalid/index.json',

@@ -260,6 +260,7 @@ class _PanelConfigViewState extends State<PanelConfigView> {
           context: context,
           builder: (context) => AlertDialog(
             title: const Text('确认保存配置'),
+            scrollable: true,
             content: Text(changes.join('\n')),
             actions: [
               TextButton(
@@ -468,6 +469,7 @@ class _PanelConfigViewState extends State<PanelConfigView> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('配置冲突'),
+        scrollable: true,
         content: Text(
           '服务端版本：${latest.revision.substring(0, 12)}\n'
           '服务端已变化：${serverChanged.isEmpty ? '未发现可展示的字段变化' : serverChanged.join('、')}\n'
@@ -553,6 +555,7 @@ class _PanelConfigViewState extends State<PanelConfigView> {
           context: context,
           builder: (context) => AlertDialog(
             title: const Text('重新应用已保存配置？'),
+            scrollable: true,
             content: const Text('不会再次保存。此操作会重新清理日志并重载任务调度器。'),
             actions: [
               TextButton(
@@ -660,6 +663,7 @@ class _PanelConfigViewState extends State<PanelConfigView> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('重新读取配置？'),
+        scrollable: true,
         content: const Text('当前未保存的修改将被舍弃。'),
         actions: [
           TextButton(
