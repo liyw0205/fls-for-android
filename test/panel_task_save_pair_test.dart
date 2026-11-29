@@ -310,7 +310,7 @@ void main() {
           (evidence['requests'] as List).cast<Map>().where(
             (row) => row['path'] == '/api/task-save/capabilities',
           ),
-          hasLength(2),
+          hasLength(3), // Explicit 404 probe, then one probe per create/edit.
         );
         expect(evidence['receipt_count'], 0);
       } finally {
