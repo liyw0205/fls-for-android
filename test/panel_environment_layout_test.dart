@@ -77,6 +77,9 @@ void main() {
         await pumpUntilFound(tester, find.text('核心依赖检测'));
         await revealScriptControl(tester, find.text('核心依赖检测'));
         await captureScriptLayout(tester, key, '$prefix-checks');
+        final diagnosis = find.text('optional-adapter · 不可用，请核对当前容器环境后安装');
+        await revealScriptControl(tester, diagnosis);
+        expectScriptTextUnclipped(tester, diagnosis);
         expect(checks, 1);
         final field = _field('依赖包名');
         await revealScriptControl(tester, field, delta: -100);

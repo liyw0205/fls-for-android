@@ -38,7 +38,10 @@ Map<String, Object?> _config() => {
 };
 
 Finder _field(String label) => find.byWidgetPredicate(
-  (widget) => widget is TextField && widget.decoration?.labelText == label,
+  (widget) =>
+      widget is TextField &&
+      (widget.decoration?.labelText == label ||
+          widget.key == ValueKey('config-field-$label')),
 );
 
 Future<void> _launch(

@@ -380,7 +380,14 @@ void main() {
         await tapScriptControl(tester, find.text('$_proxy · github').last);
         await tester.pumpAndSettle();
         await tapScriptControl(tester, find.text('结果未知'));
-        await pumpUntilFound(tester, find.text('结果未知'));
+        await pumpUntilFound(tester, find.text('脚本源同步状态'));
+        await pumpUntil(
+          tester,
+          () =>
+              tester.widget<IconButton>(find.byTooltip('刷新状态')).onPressed !=
+              null,
+        );
+        expect(find.text('结果未知'), findsOneWidget);
         await revealScriptControl(tester, find.textContaining('GET https://'));
         await captureScriptLayout(tester, key, '$prefix-refresh-history');
         expect(find.textContaining('fixture-secret'), findsNothing);
@@ -389,6 +396,7 @@ void main() {
           reads,
           contains('/api/online-scripts/refresh-status/$_requestId'),
         );
+        expect(reads, contains('/api/online-scripts/refresh-log/$_requestId'));
         expect(tester.takeException(), isNull);
       });
 

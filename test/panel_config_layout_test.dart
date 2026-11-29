@@ -43,6 +43,14 @@ void main() {
         final key = await _mount(tester, size, brightness, api);
         await _loaded(tester);
         await captureScriptLayout(tester, key, '$prefix-overview');
+        expect(
+          tester.getRect(_field('面板端口')).top -
+              tester
+                  .getRect(find.byType(DropdownButtonFormField<String>).first)
+                  .bottom,
+          greaterThanOrEqualTo(12),
+          reason: 'Adjacent configuration inputs need room for their labels',
+        );
         await tapScriptControl(
           tester,
           find.byType(DropdownButtonFormField<String>).first,
@@ -88,6 +96,8 @@ void main() {
           await _edit(tester, size, '在线脚本源', _source);
           _hideKeyboard(tester);
           await tester.pumpAndSettle();
+          await revealScriptControl(tester, _field('单个日志最大大小（MB）'));
+          expectScriptTextUnclipped(tester, find.text('单个日志最大大小（MB）'));
           await tapScriptControl(tester, find.text('清除登录 Token'));
           await tapScriptControl(tester, find.text('启用登录后安全验证'));
           await tapScriptControl(tester, find.text('保存配置'));
@@ -315,6 +325,9 @@ void main() {
           tester.widget<TextField>(_field('在线脚本源')).controller!.text,
           _source,
         );
+        final tokenHint = find.text('不会读取或回显现有 Token；留空表示保持不变。');
+        await revealScriptControl(tester, tokenHint);
+        expectScriptTextUnclipped(tester, tokenHint);
         await tapScriptControl(tester, find.text('启用登录后安全验证'));
         final securityMenu = find.byKey(ValueKey('security-$_revision'));
         await tapScriptControl(tester, securityMenu);
@@ -403,7 +416,10 @@ Future<GlobalKey> _mount(
 );
 
 Finder _field(String label) => find.byWidgetPredicate(
-  (widget) => widget is TextField && widget.decoration?.labelText == label,
+  (widget) =>
+      widget is TextField &&
+      (widget.decoration?.labelText == label ||
+          widget.key == ValueKey('config-field-$label')),
 );
 
 Future<void> _loaded(WidgetTester tester) async {
