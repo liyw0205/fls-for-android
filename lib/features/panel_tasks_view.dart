@@ -1305,20 +1305,33 @@ class _PanelTasksViewState extends State<PanelTasksView>
 
   Future<void> _createTask() async {
     final manager = _manager;
-    if (manager == null) return;
-    final created = await Navigator.of(context).push<bool>(
+    final api = _api;
+    if (manager == null || api == null) return;
+    final navigator = Navigator.of(context);
+    final panelRoute = ModalRoute.of(context);
+    final created = await navigator.push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => PanelTaskEditorView(
           manager: manager,
           onUnauthorized: (error) async {
-            if (await _expireSession(error) && mounted) {
-              Navigator.of(context).pop();
+            if (await _expireSession(
+                  error,
+                  candidate: api,
+                  expectedActive: api,
+                ) &&
+                mounted &&
+                navigator.mounted &&
+                panelRoute != null) {
+              navigator.popUntil((route) => route == panelRoute);
             }
           },
         ),
       ),
     );
-    if (created == true && mounted) {
+    if (created == true &&
+        mounted &&
+        identical(_manager, manager) &&
+        identical(_api, api)) {
       await _refresh();
       await _loadTaskPage();
     }

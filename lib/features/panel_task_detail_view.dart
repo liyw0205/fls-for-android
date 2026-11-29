@@ -212,20 +212,36 @@ class _PanelTaskDetailViewState extends State<PanelTaskDetailView>
   Future<void> _editTask() async {
     final task = _detail?.task;
     if (task == null) return;
-    final saved = await Navigator.of(context).push<bool>(
+    final manager = widget.manager;
+    final taskId = widget.taskId;
+    final navigator = Navigator.of(context);
+    final detailRoute = ModalRoute.of(context);
+    final saved = await navigator.push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => PanelTaskEditorView(
-          manager: widget.manager,
-          taskId: widget.taskId,
+          manager: manager,
+          taskId: taskId,
           initial: PanelTaskDraft.fromTask(task),
           onUnauthorized: (error) async {
+            if (!mounted ||
+                !identical(widget.manager, manager) ||
+                widget.taskId != taskId) {
+              return;
+            }
             await widget.onUnauthorized(error);
-            if (mounted) Navigator.of(context).maybePop();
+            if (mounted && navigator.mounted && detailRoute?.isActive == true) {
+              navigator.popUntil((route) => route == detailRoute);
+            }
           },
         ),
       ),
     );
-    if (saved == true && mounted) await _load();
+    if (saved == true &&
+        mounted &&
+        identical(widget.manager, manager) &&
+        widget.taskId == taskId) {
+      await _load();
+    }
   }
 
   Future<void> _editConfig() async {

@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../models/panel_task_draft.dart';
+import '../models/panel_task_save.dart';
 import '../services/panel_api_client.dart';
 import '../services/panel_tasks_manager.dart';
 
@@ -25,10 +26,8 @@ class PanelTaskEditorView extends StatefulWidget {
   State<PanelTaskEditorView> createState() => _PanelTaskEditorViewState();
 }
 
-class _PanelTaskEditorViewState extends State<PanelTaskEditorView> {
-  static const _hexDigits = '0123456789abcdef';
-  static final _secureRandom = Random.secure();
-
+class _PanelTaskEditorViewState extends State<PanelTaskEditorView>
+    with WidgetsBindingObserver {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _remark = TextEditingController();
@@ -39,12 +38,14 @@ class _PanelTaskEditorViewState extends State<PanelTaskEditorView> {
   final _retryAttempts = TextEditingController();
   final _retryInterval = TextEditingController();
   final _environmentRows = <_TaskEnvironmentRow>[];
-  final _requestId = List.generate(
-    32,
-    (_) => _hexDigits[_secureRandom.nextInt(_hexDigits.length)],
-  ).join();
+  String _requestId = PanelTasksManager.newRequestId();
 
-  late final PanelTaskDraft _initial;
+  late PanelTaskDraft _initial;
+  int _epoch = 0;
+  bool _foreground = true;
+  bool _pendingSave = false;
+  PanelTaskSaveReceipt? _saveReceipt;
+  String? _saveError;
   Set<String> _notifyIds = {};
   PanelTaskFormOptions? _options;
   String _collectionId = '';
@@ -63,6 +64,16 @@ class _PanelTaskEditorViewState extends State<PanelTaskEditorView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _resetDraft();
+    unawaited(_loadOptions());
+  }
+
+  void _resetDraft() {
+    for (final row in _environmentRows) {
+      row.dispose();
+    }
+    _environmentRows.clear();
     _initial = widget.initial ?? PanelTaskDraft.empty();
     _name.text = _initial.name;
     _remark.text = _initial.remark;
@@ -81,11 +92,57 @@ class _PanelTaskEditorViewState extends State<PanelTaskEditorView> {
     for (final entry in _initial.environment.entries) {
       _environmentRows.add(_TaskEnvironmentRow(entry.key, entry.value));
     }
-    unawaited(_loadOptions());
+  }
+
+  bool _current(int epoch, PanelTasksManager manager) =>
+      mounted &&
+      _foreground &&
+      epoch == _epoch &&
+      identical(widget.manager, manager);
+
+  @override
+  void didUpdateWidget(covariant PanelTaskEditorView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.manager, widget.manager) ||
+        oldWidget.taskId != widget.taskId) {
+      _epoch++;
+      _requestId = PanelTasksManager.newRequestId();
+      _pendingSave = false;
+      _saveReceipt = null;
+      _saveError = null;
+      _schedulerReloadRequired = false;
+      _schedulerReloadMessage = null;
+      _saving = false;
+      _options = null;
+      _resetDraft();
+      if (_foreground) unawaited(_loadOptions());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _epoch++;
+    setState(() {
+      _foreground = state == AppLifecycleState.resumed;
+      _saving = false;
+      _saveReceipt = null;
+      if (!_foreground) {
+        for (final controller in [_name, _remark, _command, _configPath]) {
+          controller.clear();
+        }
+        for (final row in _environmentRows) {
+          row.key.clear();
+          row.value.clear();
+        }
+      }
+    });
+    if (_foreground && _options == null) unawaited(_loadOptions());
   }
 
   @override
   void dispose() {
+    _epoch++;
+    WidgetsBinding.instance.removeObserver(this);
     _name.dispose();
     _remark.dispose();
     _command.dispose();
@@ -101,19 +158,21 @@ class _PanelTaskEditorViewState extends State<PanelTaskEditorView> {
   }
 
   Future<void> _loadOptions() async {
+    final epoch = ++_epoch;
+    final manager = widget.manager;
     setState(() {
       _loadingOptions = true;
       _optionsError = null;
     });
     try {
-      final options = await widget.manager.fetchTaskFormOptions();
-      if (!mounted) return;
+      final options = await manager.fetchTaskFormOptions();
+      if (!_current(epoch, manager)) return;
       setState(() {
         _options = options;
         _loadingOptions = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!_current(epoch, manager)) return;
       if (error is PanelApiException && error.statusCode == 401) {
         await widget.onUnauthorized(error);
         return;
@@ -126,7 +185,9 @@ class _PanelTaskEditorViewState extends State<PanelTaskEditorView> {
   }
 
   Future<void> _save() async {
-    if (_saving ||
+    if (!_foreground ||
+        _pendingSave ||
+        _saving ||
         _schedulerReloadRequired ||
         _options == null ||
         _formKey.currentState?.validate() != true) {
@@ -185,26 +246,48 @@ class _PanelTaskEditorViewState extends State<PanelTaskEditorView> {
       updatedAt: _initial.updatedAt,
     );
 
-    setState(() => _saving = true);
+    final epoch = ++_epoch;
+    final manager = widget.manager;
+    void beforeDispatch() {
+      if (!_current(epoch, manager)) {
+        throw const PanelApiException('任务页面已变化，未提交保存');
+      }
+    }
+
+    setState(() {
+      _saving = true;
+      _pendingSave = manager.hasTaskSaveRecovery;
+      _saveError = null;
+    });
     try {
       if (_isEditing) {
-        await widget.manager.updateTask(
+        await manager.updateTask(
           widget.taskId!,
           task,
           expectedUpdatedAt: _initial.updatedAt,
+          requestId: _requestId,
+          beforeDispatch: beforeDispatch,
         );
       } else {
-        await widget.manager.createTask(task, requestId: _requestId);
+        await manager.createTask(
+          task,
+          requestId: _requestId,
+          beforeDispatch: beforeDispatch,
+        );
       }
-      if (!mounted) return;
+      if (!mounted || !_current(epoch, manager)) return;
       Navigator.of(context).pop(true);
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || !_current(epoch, manager)) return;
+      if (manager.usesTaskSaveReceipts(_requestId) == false) {
+        setState(() => _pendingSave = false);
+      }
       if (error is PanelApiException && error.statusCode == 401) {
         await widget.onUnauthorized(error);
         return;
       }
-      if (error is PanelApiException &&
+      if (!_pendingSave &&
+          error is PanelApiException &&
           error.data?['saved'] == true &&
           error.data?['reload_required'] == true) {
         setState(() {
@@ -217,19 +300,49 @@ class _PanelTaskEditorViewState extends State<PanelTaskEditorView> {
         context,
       ).showSnackBar(SnackBar(content: Text(error.toString())));
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (_current(epoch, manager)) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _querySave() async {
+    if (!_foreground || _saving || !_pendingSave) return;
+    final epoch = ++_epoch;
+    final manager = widget.manager;
+    setState(() {
+      _saving = true;
+      _saveError = null;
+    });
+    try {
+      final receipt = await manager.queryTaskSave(_requestId);
+      if (!_current(epoch, manager)) return;
+      if (receipt.action != (_isEditing ? 'edit' : 'create') ||
+          receipt.taskId != (widget.taskId ?? _requestId)) {
+        throw const PanelApiException('原回执与当前保存请求不匹配');
+      }
+      setState(() => _saveReceipt = receipt);
+    } catch (error) {
+      if (!_current(epoch, manager)) return;
+      if (error is PanelApiException && error.statusCode == 401) {
+        await widget.onUnauthorized(error);
+        return;
+      }
+      setState(() => _saveError = error.toString());
+    } finally {
+      if (_current(epoch, manager)) setState(() => _saving = false);
     }
   }
 
   Future<void> _reloadScheduler() async {
-    if (_saving || !_schedulerReloadRequired) return;
+    if (!_foreground || _saving || !_schedulerReloadRequired) return;
+    final epoch = ++_epoch;
+    final manager = widget.manager;
     setState(() => _saving = true);
     try {
-      await widget.manager.reloadScheduler();
-      if (!mounted) return;
+      await manager.reloadScheduler();
+      if (!mounted || !_current(epoch, manager)) return;
       Navigator.of(context).pop(true);
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || !_current(epoch, manager)) return;
       if (error is PanelApiException && error.statusCode == 401) {
         await widget.onUnauthorized(error);
         return;
@@ -238,8 +351,36 @@ class _PanelTaskEditorViewState extends State<PanelTaskEditorView> {
         context,
       ).showSnackBar(SnackBar(content: Text(error.toString())));
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (_current(epoch, manager)) setState(() => _saving = false);
     }
+  }
+
+  Future<void> _confirmReload() async {
+    if (!_foreground || _saving || _saveReceipt?.reloadStatus != 'failed') {
+      return;
+    }
+    final epoch = _epoch;
+    final manager = widget.manager;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('重新加载当前调度器？'),
+        content: const Text('这将根据当前任务重新加载调度器，原次保存回执保持不变。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('重新加载'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !_current(epoch, manager)) return;
+    _schedulerReloadRequired = true;
+    await _reloadScheduler();
   }
 
   void _showSaveError(String message) {
@@ -253,12 +394,16 @@ class _PanelTaskEditorViewState extends State<PanelTaskEditorView> {
     final options = _options;
     return Scaffold(
       appBar: AppBar(title: Text(_isEditing ? '编辑任务' : '新建任务')),
-      body: _loadingOptions
+      body: !_foreground
+          ? const SizedBox.shrink()
+          : _pendingSave
+          ? _saveRecovery()
+          : _loadingOptions
           ? const Center(child: CircularProgressIndicator())
           : options == null
           ? _optionsFailure()
           : _buildForm(context, options),
-      bottomNavigationBar: options == null
+      bottomNavigationBar: !_foreground || _pendingSave || options == null
           ? null
           : Padding(
               padding: EdgeInsets.only(
@@ -294,6 +439,55 @@ class _PanelTaskEditorViewState extends State<PanelTaskEditorView> {
             ),
     );
   }
+
+  Widget _saveRecovery() => ListView(
+    padding: const EdgeInsets.all(16),
+    children: [
+      const Text('任务保存原请求'),
+      const SizedBox(height: 8),
+      SelectableText(_requestId),
+      const SizedBox(height: 12),
+      Text(
+        _saveReceipt?.saved == true
+            ? '原任务已保存'
+            : _saveReceipt?.saved == false
+            ? '原任务未保存'
+            : '原任务保存结果待核对',
+      ),
+      if (_saveReceipt case final receipt?) ...[
+        Text(switch (receipt.reloadStatus) {
+          'succeeded' => '原次调度器重载已完成',
+          'failed' => '原次调度器重载失败',
+          'not_attempted' => '原次未尝试重载调度器',
+          _ => '原次调度器重载结果未知',
+        }),
+        const Text('原回执不代表当前任务内容或调度器状态'),
+      ],
+      if (_saveError != null) Text(_saveError!),
+      const SizedBox(height: 16),
+      FilledButton.tonalIcon(
+        onPressed: _saving ? null : _querySave,
+        icon: const Icon(Icons.search),
+        label: Text(_saving ? '正在核对原保存' : '查询原保存结果'),
+      ),
+      if (_saveReceipt?.reloadStatus == 'failed') ...[
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: _saving ? null : _confirmReload,
+          icon: const Icon(Icons.refresh),
+          label: const Text('核对并重载调度器'),
+        ),
+      ],
+      const SizedBox(height: 8),
+      TextButton.icon(
+        onPressed: _saving
+            ? null
+            : () => Navigator.of(context).pop(_saveReceipt?.saved == true),
+        icon: const Icon(Icons.arrow_back),
+        label: const Text('返回任务列表'),
+      ),
+    ],
+  );
 
   Widget _optionsFailure() => Center(
     child: Padding(

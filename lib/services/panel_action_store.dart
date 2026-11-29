@@ -21,6 +21,7 @@ class PanelActionRecord {
   static const kinds = {
     'task',
     'task_config',
+    'task_save',
     'global_env',
     'config_save',
     'config_apply',

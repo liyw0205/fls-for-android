@@ -14,7 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-const _revision = '047ece6fe184d4cb92c616fe8df306101dd50159';
+const _revision = '094ebb5e6c75fbfeaed438fb9241787b21cbf74b';
 
 void main() {
   final backend = Platform.environment['FLS_PAIR_ROOT'];

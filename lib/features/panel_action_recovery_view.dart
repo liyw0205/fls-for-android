@@ -145,6 +145,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
     'collection_save' => '保存合集',
     'collection_delete' => '删除合集',
     'task_config' => '保存任务配置',
+    'task_save' => '任务新建或编辑',
     'global_env' => '全局变量操作',
     'config_save' => '保存应用配置',
     'config_apply' => '应用已保存配置',
@@ -281,6 +282,19 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                             ),
                           ),
                         if (receipt != null) ...[
+                          if (receipt.taskSave case final save?) ...[
+                            Text(
+                              save.action == 'create' ? '原请求新建任务' : '原请求编辑任务',
+                            ),
+                            SelectableText('任务：${save.taskId}'),
+                            Text(switch (save.reloadStatus) {
+                              'succeeded' => '原次调度器重载已完成',
+                              'failed' => '原次调度器重载失败',
+                              'not_attempted' => '原次未尝试重载调度器',
+                              _ => '原次调度器重载结果未知',
+                            }),
+                            const Text('原回执不代表当前任务内容或调度器状态'),
+                          ],
                           if (receipt.notifyDelivery case final delivery?) ...[
                             Text(
                               '${delivery.action == 'test' ? '测试通知' : '重新投递'} · 第 ${delivery.attempt} 次',

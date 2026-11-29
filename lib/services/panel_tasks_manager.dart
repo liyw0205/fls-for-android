@@ -6,6 +6,9 @@ import '../models/panel_task_config.dart';
 import '../models/panel_task_draft.dart';
 import '../models/panel_task_page.dart';
 import '../models/panel_task_summary.dart';
+import '../models/panel_task_save.dart';
+import 'panel_action_recovery.dart';
+import 'panel_action_store.dart';
 import 'panel_api_client.dart';
 
 class PanelTasksManager {
@@ -13,6 +16,49 @@ class PanelTasksManager {
 
   final PanelApiClient _api;
   final Map<String, PanelTaskConfigRecovery> _configRecoveries = {};
+  ({String requestId, bool recorded})? _lastTaskSaveProtocol;
+
+  bool get hasTaskSaveRecovery => _api.actionStore != null;
+  bool? usesTaskSaveReceipts(String requestId) =>
+      _lastTaskSaveProtocol?.requestId == requestId
+      ? _lastTaskSaveProtocol?.recorded
+      : null;
+
+  Future<PanelTaskSaveReceipt> queryTaskSave(String requestId) async {
+    final store = _api.actionStore;
+    if (store == null || !PanelActionRecord.validId(requestId)) {
+      throw const PanelApiException('未找到可核对的任务保存记录');
+    }
+    final rows = (await store.load(_api.panelId))
+        .where((row) => row.kind == 'task_save' && row.requestId == requestId)
+        .toList();
+    if (rows.length != 1) {
+      throw const PanelApiException('原保存记录缺失或身份不明确，结果仍未知');
+    }
+    return (await PanelActionRecoveryManager(
+      _api,
+      store,
+    ).query(rows.single)).taskSave!;
+  }
+
+  Future<bool> _taskSaveSupported() async {
+    if (!hasTaskSaveRecovery) return false;
+    const path = '/api/task-save/capabilities';
+    Object? result;
+    try {
+      result = await _api.getJson(path);
+    } on PanelApiException catch (error) {
+      if (error.statusCode == 404) return false;
+      rethrow;
+    }
+    if (result is! Map<String, dynamic> ||
+        result['ok'] != true ||
+        result['task_save_receipts'] is! int ||
+        result['task_save_receipts'] != 1) {
+      throw const PanelApiException('任务保存能力响应无效，未提交操作');
+    }
+    return true;
+  }
 
   PanelTaskConfigRecovery configRecoveryFor(String taskId) =>
       _configRecoveries.putIfAbsent(taskId, PanelTaskConfigRecovery.new);
@@ -258,11 +304,23 @@ class PanelTasksManager {
   Future<Map<String, dynamic>> createTask(
     PanelTaskDraft task, {
     required String requestId,
+    void Function()? beforeDispatch,
   }) async {
+    final guard = _api.captureMutationDispatch();
+    final recorded = await _taskSaveSupported();
+    _lastTaskSaveProtocol = (requestId: requestId, recorded: recorded);
+    void check() {
+      guard();
+      beforeDispatch?.call();
+    }
+
+    check();
     final payload = await _api.postJson('/api/tasks', {
       'request_id': requestId,
       'task': task.toJson(),
-    });
+      if (recorded) 'record_result': true,
+    }, beforeSend: check);
+    if (recorded) _validateSavedTask(payload, requestId, 'create', requestId);
     return _savedTaskPayload(payload, '/api/tasks');
   }
 
@@ -270,13 +328,51 @@ class PanelTasksManager {
     String taskId,
     PanelTaskDraft task, {
     required String expectedUpdatedAt,
+    String? requestId,
+    void Function()? beforeDispatch,
   }) async {
+    final guard = _api.captureMutationDispatch();
+    final recorded = await _taskSaveSupported();
+    void check() {
+      guard();
+      beforeDispatch?.call();
+    }
+
+    check();
+    final id = requestId ?? newRequestId();
+    _lastTaskSaveProtocol = (requestId: id, recorded: recorded);
     final path = '/api/tasks/${Uri.encodeComponent(taskId)}';
     final payload = await _api.putJson(path, {
       'expected_updated_at': expectedUpdatedAt,
       'task': task.toJson(),
-    });
+      if (recorded) 'record_result': true,
+      if (recorded) 'request_id': id,
+    }, beforeSend: check);
+    if (recorded) _validateSavedTask(payload, id, 'edit', taskId);
     return _savedTaskPayload(payload, path);
+  }
+
+  void _validateSavedTask(
+    Object? payload,
+    String requestId,
+    String action,
+    String taskId,
+  ) {
+    try {
+      final receipt = PanelTaskSaveReceipt.fromJson(
+        payload is Map<String, dynamic> ? payload['receipt'] : null,
+        requestId,
+      );
+      if (receipt.action != action ||
+          receipt.taskId != taskId ||
+          receipt.state != 'recorded' ||
+          receipt.saved != true ||
+          receipt.reloadStatus != 'succeeded') {
+        throw const FormatException('任务保存响应与原请求不匹配');
+      }
+    } on FormatException catch (error) {
+      throw PanelApiException(error.message);
+    }
   }
 
   Future<Map<String, dynamic>> reloadScheduler() async {

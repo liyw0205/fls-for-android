@@ -27,7 +27,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: liyw0205/fls
-          ref: 047ece6fe184d4cb92c616fe8df306101dd50159
+          ref: 094ebb5e6c75fbfeaed438fb9241787b21cbf74b
           path: .fls-pair
           persist-credentials: false
       - name: Check out exact older FLS for compatibility
@@ -53,6 +53,8 @@ jobs:
         run: flutter test test/panel_notify_recovery_test.dart test/panel_notify_recovery_view_test.dart
       - name: Verify original notification delivery recovery
         run: flutter test test/panel_notify_delivery_recovery_test.dart test/panel_notify_delivery_recovery_view_test.dart
+      - name: Verify original task save recovery
+        run: flutter test test/panel_task_save_recovery_test.dart test/panel_task_save_recovery_view_test.dart
       - run: flutter test
         env:
           FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair

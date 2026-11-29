@@ -253,9 +253,29 @@ class PanelApiClient {
     _mutationDispatchEnabled = enabled;
   }
 
-  String? _actionKind(String method, String path) {
-    if (method != 'POST') return null;
+  void Function() captureMutationDispatch() {
+    final generation = _mutationGeneration;
+    void check() {
+      if (_closed ||
+          !_mutationDispatchEnabled ||
+          generation != _mutationGeneration) {
+        throw const PanelApiException('页面状态已变化，未提交操作');
+      }
+    }
+
+    check();
+    return check;
+  }
+
+  String? _actionKind(String method, String path, Object? body) {
     final route = Uri.parse(path).path;
+    if (body is Map &&
+        body['record_result'] == true &&
+        (method == 'POST' && route == '/api/tasks' ||
+            method == 'PUT' && RegExp(r'^/api/tasks/[^/]+$').hasMatch(route))) {
+      return 'task_save';
+    }
+    if (method != 'POST') return null;
     if (route == '/api/env/mutate') return 'global_env';
     if (route == '/api/config/settings') return 'config_save';
     if (route == '/api/config/apply') return 'config_apply';
@@ -289,7 +309,12 @@ class PanelApiClient {
       throw const PanelApiException('操作标识无效，未提交操作');
     }
     final installation = await fetchInstallationIdentity();
-    if (installation == null) return null;
+    if (installation == null) {
+      if (kind == 'task_save') {
+        throw const PanelApiException('无法记录任务保存的面板身份，未提交操作');
+      }
+      return null;
+    }
     bool added;
     try {
       added = await actionStore!.add(
@@ -468,11 +493,17 @@ class PanelApiClient {
     }
   }
 
-  Future<Object?> postJson(String path, Object? body) =>
-      _sendJson('POST', path, body: body);
+  Future<Object?> postJson(
+    String path,
+    Object? body, {
+    void Function()? beforeSend,
+  }) => _sendJson('POST', path, body: body, beforeSend: beforeSend);
 
-  Future<Object?> putJson(String path, Object? body) =>
-      _sendJson('PUT', path, body: body);
+  Future<Object?> putJson(
+    String path,
+    Object? body, {
+    void Function()? beforeSend,
+  }) => _sendJson('PUT', path, body: body, beforeSend: beforeSend);
 
   Future<Object?> deleteJson(String path, Object? body) =>
       _sendJson('DELETE', path, body: body);
@@ -590,10 +621,12 @@ class PanelApiClient {
     List<String> redactValues = const [],
     bool setup = false,
     String? expectedInstallation,
+    void Function()? beforeSend,
   }) async {
     final uri = _apiUri(path);
     final generation = _mutationGeneration;
-    final kind = actionStore == null ? null : _actionKind(method, path);
+    beforeSend?.call();
+    final kind = actionStore == null ? null : _actionKind(method, path, body);
     if (kind != null) {
       if (_closed || !_mutationDispatchEnabled) {
         throw const PanelApiException('页面已离开前台，未提交操作');
@@ -605,6 +638,7 @@ class PanelApiClient {
         throw const PanelApiException('页面状态已变化，操作记录已保留，未提交操作');
       }
     }
+    beforeSend?.call();
     final request = http.Request(method, uri)
       ..headers.addAll({
         'Accept': 'application/json',
