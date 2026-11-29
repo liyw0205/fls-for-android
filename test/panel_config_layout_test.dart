@@ -5,6 +5,7 @@ import 'package:fls_for_android/services/panel_api_client.dart';
 import 'package:fls_for_android/services/panel_config_manager.dart';
 import 'package:fls_for_android/services/panel_credential_store.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
@@ -65,6 +66,7 @@ void main() {
         await tapScriptControl(tester, find.byTooltip('刷新配置'));
         await tester.pumpAndSettle();
         await captureScriptLayout(tester, key, '$prefix-refresh-confirm');
+        _expectDialogTextUnclipped(tester);
         await tapScriptControl(tester, find.text('取消'));
         await tester.pumpAndSettle();
         expect(controller.text, _source);
@@ -95,6 +97,7 @@ void main() {
           expect(find.textContaining('日志清理并重载任务调度器'), findsOneWidget);
           expect(find.textContaining('端口变更保存后需重启'), findsOneWidget);
           await captureScriptLayout(tester, key, '$prefix-save-confirm');
+          _expectDialogTextUnclipped(tester);
           await tapScriptControl(tester, find.text('取消'));
           await tester.pumpAndSettle();
           await revealScriptControl(tester, _field('面板端口'), delta: -100);
@@ -153,6 +156,7 @@ void main() {
           await tapScriptControl(tester, find.text('查看冲突项'));
           await tester.pumpAndSettle();
           await captureScriptLayout(tester, key, '$prefix-conflict');
+          _expectDialogTextUnclipped(tester);
           await tapScriptControl(tester, find.text('继续保留草稿'));
           await tester.pumpAndSettle();
           expect(saves, 1);
@@ -256,6 +260,7 @@ void main() {
         await tapScriptControl(tester, find.text('重新应用'));
         await tester.pumpAndSettle();
         await captureScriptLayout(tester, key, '$prefix-apply-confirm');
+        _expectDialogTextUnclipped(tester);
         await tapScriptControl(tester, find.text('取消'));
         await tester.pumpAndSettle();
         expect(applications, 0);
@@ -431,4 +436,23 @@ Future<void> _save(WidgetTester tester) async {
   await tapScriptControl(tester, find.text('保存配置'));
   await tester.pumpAndSettle();
   await tapScriptControl(tester, find.text('确认保存'));
+}
+
+void _expectDialogTextUnclipped(WidgetTester tester) {
+  final paragraphs = find.descendant(
+    of: find.byType(AlertDialog),
+    matching: find.byType(RichText),
+  );
+  for (final element in paragraphs.evaluate()) {
+    final paragraph = element.renderObject! as RenderParagraph;
+    final text = paragraph.text.toPlainText();
+    final boxes = paragraph.getBoxesForSelection(
+      TextSelection(baseOffset: 0, extentOffset: text.length),
+    );
+    expect(
+      boxes.every((box) => box.bottom <= paragraph.size.height + 1),
+      isTrue,
+      reason: 'Dialog text must fit its render bounds ${paragraph.size}: $text',
+    );
+  }
 }
