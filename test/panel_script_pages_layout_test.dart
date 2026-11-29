@@ -182,6 +182,7 @@ void main() {
           of: find.byType(AlertDialog),
           matching: find.byType(TextField),
         );
+        await captureScriptLayout(tester, key, '$prefix-create-before-focus');
         await focusScriptField(tester, field);
         await tester.enterText(field, 'archive-jobs');
         await captureScriptLayout(tester, key, '$prefix-create-keyboard');
@@ -276,6 +277,7 @@ void main() {
           of: find.byType(AlertDialog),
           matching: find.byType(TextField),
         );
+        await captureScriptLayout(tester, key, '$prefix-rename-before-focus');
         await focusScriptField(tester, name);
         await tester.enterText(name, 'renamed.py');
         await captureScriptLayout(tester, key, '$prefix-rename-keyboard');
@@ -389,7 +391,11 @@ void main() {
           'panel-script-pull-name': 'archive.py',
         }.entries) {
           final field = find.byKey(ValueKey(entry.key));
-          await revealScriptControl(tester, field);
+          await revealScriptControl(
+            tester,
+            field,
+            delta: entry.key.endsWith('-url') ? -100 : 100,
+          );
           await focusScriptField(tester, field);
           await tester.enterText(field, entry.value);
         }

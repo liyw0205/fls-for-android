@@ -121,19 +121,24 @@ Future<void> focusScriptField(WidgetTester tester, Finder field) async {
       .intersect(
         Rect.fromLTWH(0, 0, tester.view.physicalSize.width, keyboardTop),
       );
+  final geometry = <String>[
+    'editable=${tester.getRect(editable)}',
+    'keyboardTop=$keyboardTop',
+  ];
   for (final element
       in find
           .ancestor(of: editable, matching: find.byType(Scrollable))
           .evaluate()) {
     final object = element.findRenderObject();
     if (object is RenderBox) {
+      geometry.add('scroll=${object.localToGlobal(Offset.zero) & object.size}');
       visible = visible.intersect(
         object.localToGlobal(Offset.zero) & object.size,
       );
     }
   }
   expect(visible.width, greaterThanOrEqualTo(32));
-  expect(visible.height, greaterThanOrEqualTo(32));
+  expect(visible.height, greaterThanOrEqualTo(32), reason: geometry.join('; '));
   expect(
     tester.hitTestOnBinding(visible.center).path.map((entry) => entry.target),
     contains(tester.renderObject(editable)),
