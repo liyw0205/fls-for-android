@@ -758,24 +758,23 @@ class _CollectionEditDialogState extends State<_CollectionEditDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: Text(widget.name.isEmpty ? '新建合集' : '编辑合集'),
-    content: SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: _nameController,
-            autofocus: true,
-            onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(labelText: '合集名称'),
-          ),
-          TextField(
-            controller: _remarkController,
-            minLines: 2,
-            maxLines: 4,
-            decoration: const InputDecoration(labelText: '备注'),
-          ),
-        ],
-      ),
+    scrollable: true,
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextField(
+          controller: _nameController,
+          autofocus: true,
+          onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(labelText: '合集名称'),
+        ),
+        TextField(
+          controller: _remarkController,
+          minLines: 2,
+          maxLines: 4,
+          decoration: const InputDecoration(labelText: '备注'),
+        ),
+      ],
     ),
     actions: [
       TextButton(
