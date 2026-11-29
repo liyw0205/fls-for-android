@@ -1,0 +1,738 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:fls_for_android/features/panel_online_script_admin_view.dart';
+import 'package:fls_for_android/features/panel_online_scripts_view.dart';
+import 'package:fls_for_android/features/panel_script_debug_view.dart';
+import 'package:fls_for_android/features/panel_script_import_view.dart';
+import 'package:fls_for_android/services/panel_api_client.dart';
+import 'package:fls_for_android/services/panel_credential_store.dart';
+import 'package:fls_for_android/services/panel_online_scripts_manager.dart';
+import 'package:fls_for_android/services/panel_script_debug_manager.dart';
+import 'package:fls_for_android/services/panel_script_import_manager.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+
+import 'panel_test_http.dart';
+import 'script_layout_support.dart';
+
+const _script = '每日跨区域归档与同步结果核对脚本';
+const _proxy = '用于跨区域脚本下载与任务源同步的开发代理';
+const _task = '区域归档与完整性核对任务';
+const _path = 'regional/archive/daily-regional-archive-verification.py';
+const _draft = '[{"id":"draft","name":"本地草稿保留"}]';
+const _current = '[{"id":"current","name":"服务器最新缓存"}]';
+final _requestId = 'a' * 32;
+final _jobId = 'b' * 32;
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(loadScriptLayoutFonts);
+  for (final brightness in Brightness.values) {
+    for (final size in [
+      const Size(320, 640),
+      const Size(360, 640),
+      const Size(900, 360),
+      const Size(1280, 720),
+    ]) {
+      final prefix = 'online-${brightness.name}-${size.width.toInt()}';
+
+      testWidgets('$prefix catalog, document and install history', (
+        tester,
+      ) async {
+        final reads = <Uri>[];
+        final api = _api((request) async {
+          expect(request.method, 'GET');
+          reads.add(request.url);
+          return _browseResponse(request);
+        });
+        addTearDown(api.close);
+        final key = await mountScriptLayout(
+          tester,
+          size,
+          brightness,
+          _catalog(api),
+        );
+        await _loaded(tester);
+        await captureScriptLayout(tester, key, '$prefix-catalog');
+        await tapScriptControl(tester, find.byTooltip('下一页'));
+        await _loaded(tester);
+        expect(reads.last.queryParameters['page'], '2');
+        final search = find.byType(TextField);
+        await focusScriptField(tester, search);
+        await _keyboard(tester, size);
+        await focusScriptField(tester, search);
+        await tester.enterText(search, 'archive');
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await _loaded(tester);
+        expect(reads.last.queryParameters['q'], 'archive');
+        expect(reads.last.queryParameters['page'], '1');
+        await captureScriptLayout(tester, key, '$prefix-catalog-keyboard');
+        await tapScriptControl(tester, find.text(_script));
+        await pumpUntilFound(tester, find.text('每日归档结果。'));
+        _hideKeyboard(tester);
+        await tester.pumpAndSettle();
+        await revealScriptControl(tester, find.text('每日归档结果。'));
+        await captureScriptLayout(tester, key, '$prefix-document');
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tapScriptControl(tester, find.byTooltip('安装历史'));
+        await _loaded(tester);
+        await captureScriptLayout(tester, key, '$prefix-install-history');
+        await tapScriptControl(tester, find.byTooltip('下一页'));
+        await _loaded(tester);
+        final history = reads.lastWhere(
+          (uri) => uri.path.endsWith('/install-history'),
+        );
+        expect(history.queryParameters['offset'], '30');
+        expect(history.queryParameters['snapshot'], 'layout-snapshot');
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('$prefix install options and overwrite cancellation', (
+        tester,
+      ) async {
+        final writes = <Map<String, dynamic>>[];
+        final options = <Uri>[];
+        final api = _api((request) async {
+          if (request.method == 'GET') {
+            if (request.url.path.contains('/install-options/')) {
+              options.add(request.url);
+            }
+            return _browseResponse(request);
+          }
+          expect(request.method, 'POST');
+          expect(request.url.path, '/api/online-scripts/install/demo');
+          expect(request.headers['x-csrf-token'], 'online-layout-csrf');
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          expect(body['proxy_id'], 'long-proxy');
+          expect(body['import_task'], isTrue);
+          expect(body['enable_task'], isTrue);
+          expect(body['task_indexes'], ['1', '2']);
+          expect(body['force'], isFalse);
+          expect(body['request_id'], matches(RegExp(r'^[a-f0-9]{32}$')));
+          writes.add(body);
+          return _json({
+            'ok': false,
+            'confirm_required': true,
+            'retry_allowed': true,
+            'request_id': body['request_id'],
+            'msg': '目标已存在，请确认覆盖',
+          }, 409);
+        });
+        addTearDown(api.close);
+        final key = await mountScriptLayout(
+          tester,
+          size,
+          brightness,
+          _catalog(api),
+        );
+        await _loaded(tester);
+        await tapScriptControl(tester, find.text(_script));
+        await _loaded(tester);
+        await tapScriptControl(tester, find.text('安装 / 更新'));
+        await _loaded(tester);
+        await captureScriptLayout(tester, key, '$prefix-options');
+        await tapScriptControl(
+          tester,
+          find.byType(DropdownButtonFormField<String>),
+        );
+        await tester.pumpAndSettle();
+        await tapScriptControl(tester, find.text('$_proxy · github').last);
+        await tester.pumpAndSettle();
+        await tapScriptControl(tester, find.text('导入附带任务'));
+        await tester.pumpAndSettle();
+        await tapScriptControl(tester, find.text('导入后启用任务'));
+        await tapScriptControl(tester, find.text('$_task 1'));
+        await tapScriptControl(tester, find.byTooltip('下一页'));
+        await _loaded(tester);
+        await tapScriptControl(tester, find.text('$_task 2'));
+        final filter = find.byType(TextField);
+        await revealScriptControl(tester, filter, delta: -100);
+        await focusScriptField(tester, filter);
+        await _keyboard(tester, size);
+        await focusScriptField(tester, filter);
+        await tester.enterText(filter, 'archive');
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await _loaded(tester);
+        expect(options.last.queryParameters['q'], 'archive');
+        expect(options.last.queryParameters['page'], '1');
+        await captureScriptLayout(tester, key, '$prefix-options-keyboard');
+        expect(
+          writes,
+          isEmpty,
+          reason: 'Changing installation options must not install',
+        );
+        _hideKeyboard(tester);
+        await tester.pumpAndSettle();
+        await tapScriptControl(tester, find.text('继续 · 已选 2 个任务'));
+        await pumpUntilFound(tester, find.text('覆盖已有脚本？'));
+        await captureScriptLayout(tester, key, '$prefix-overwrite');
+        await tapScriptControl(tester, find.text('取消'));
+        await tester.pumpAndSettle();
+        expect(
+          writes,
+          hasLength(1),
+          reason: 'Cancellation must not force a second installation',
+        );
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('$prefix source conflict keeps draft after viewing current', (
+        tester,
+      ) async {
+        var reads = 0;
+        final writes = <Map<String, dynamic>>[];
+        final api = _api((request) async {
+          expect(request.url.path, '/api/online-scripts/source');
+          if (request.method == 'GET') {
+            reads++;
+            return _json({
+              'ok': true,
+              'json_text': reads == 1 ? '[{"id":"old"}]' : _current,
+              'cache_revision': (reads == 1 ? 'c' : 'd') * 64,
+            });
+          }
+          expect(request.method, 'PUT');
+          expect(request.headers['x-csrf-token'], 'online-layout-csrf');
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          expect(body, {'json_text': _draft, 'cache_revision': 'c' * 64});
+          writes.add(body);
+          return _json({'ok': false, 'msg': '缓存已变更，未保存'}, 409);
+        });
+        addTearDown(api.close);
+        final key = await mountScriptLayout(
+          tester,
+          size,
+          brightness,
+          Scaffold(
+            appBar: AppBar(title: const Text('源 JSON')),
+            body: PanelOnlineScriptSourceEditorView(
+              manager: PanelOnlineScriptsManager(api),
+              onUnauthorized: (_) async =>
+                  fail('Unexpected unauthorized response'),
+            ),
+          ),
+        );
+        await _loaded(tester);
+        final editor = find.byType(TextField);
+        await focusScriptField(tester, editor);
+        await _keyboard(tester, size);
+        await focusScriptField(tester, editor);
+        await tester.enterText(editor, _draft);
+        await captureScriptLayout(tester, key, '$prefix-source-keyboard');
+        await tapScriptControl(tester, find.text('保存'));
+        await pumpUntil(tester, () => reads == 2);
+        await pumpUntilFound(tester, find.text('查看当前'));
+        await captureScriptLayout(tester, key, '$prefix-source-conflict');
+        expect(tester.widget<TextField>(editor).controller!.text, _draft);
+        await tapScriptControl(tester, find.text('查看当前'));
+        await tester.pumpAndSettle();
+        await revealScriptControl(tester, find.text(_current));
+        await captureScriptLayout(tester, key, '$prefix-source-current');
+        await tapScriptControl(tester, find.text('关闭'));
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(editor).controller!.text, _draft);
+        expect(
+          tester
+              .widget<FilledButton>(find.widgetWithText(FilledButton, '保存'))
+              .onPressed,
+          isNull,
+        );
+        await tapScriptControl(tester, find.text('保留草稿并继续'));
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(editor).controller!.text, _draft);
+        expect(
+          tester
+              .widget<FilledButton>(find.widgetWithText(FilledButton, '保存'))
+              .onPressed,
+          isNotNull,
+        );
+        expect(reads, 2);
+        expect(writes, hasLength(1));
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('$prefix source refresh history stays read only', (
+        tester,
+      ) async {
+        final reads = <String>[];
+        final api = _api((request) async {
+          expect(
+            request.method,
+            'GET',
+            reason: 'Browsing source history must never synchronize',
+          );
+          reads.add(request.url.path);
+          switch (request.url.path) {
+            case '/api/online-scripts/refresh-options':
+              return _json({'ok': true, 'proxies': _proxies});
+            case '/api/online-scripts/refresh-history':
+              return _json({
+                'ok': true,
+                'items': [
+                  {
+                    'request_id': _requestId,
+                    'status': '结果未知',
+                    'running': false,
+                    'updated_at': '2026-11-29 10:00:00',
+                  },
+                ],
+              });
+            case '/api/online-scripts/refresh-status/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa':
+              return _json({
+                'ok': true,
+                'request_id': _requestId,
+                'status': 'unknown',
+                'running': false,
+                'active': false,
+                'task_link_failure_count': 0,
+              });
+            case '/api/online-scripts/refresh-log/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa':
+              return _json({
+                'ok': true,
+                'log':
+                    'GET https://user:fixture-secret@example.invalid/source?token=fixture-token',
+              });
+            case '/api/online-scripts/source':
+              return _json({
+                'ok': true,
+                'json_text': '[]',
+                'cache_revision': 'c' * 64,
+              });
+            case '/api/online-scripts/import-tasks-history':
+            case '/api/online-scripts/task-link-history':
+              return _json({'ok': true, 'items': [], 'has_more': false});
+            default:
+              fail('Unexpected request: ${request.url}');
+          }
+        });
+        addTearDown(api.close);
+        final key = await mountScriptLayout(
+          tester,
+          size,
+          brightness,
+          PanelOnlineScriptAdminView(
+            manager: PanelOnlineScriptsManager(api),
+            onUnauthorized: (_) async =>
+                fail('Unexpected unauthorized response'),
+          ),
+        );
+        await _loaded(tester);
+        await captureScriptLayout(tester, key, '$prefix-refresh');
+        await tapScriptControl(
+          tester,
+          find.byType(DropdownButtonFormField<String>),
+        );
+        await tester.pumpAndSettle();
+        await tapScriptControl(tester, find.text('$_proxy · github').last);
+        await tester.pumpAndSettle();
+        await tapScriptControl(tester, find.text('结果未知'));
+        await pumpUntilFound(tester, find.text('unknown'));
+        await revealScriptControl(tester, find.textContaining('GET https://'));
+        await captureScriptLayout(tester, key, '$prefix-refresh-history');
+        expect(find.textContaining('fixture-secret'), findsNothing);
+        expect(find.textContaining('fixture-token'), findsNothing);
+        expect(
+          reads,
+          contains('/api/online-scripts/refresh-status/$_requestId'),
+        );
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('$prefix task history and archive cancellation', (
+        tester,
+      ) async {
+        final reads = <String>[];
+        final api = _api((request) async {
+          expect(
+            request.method,
+            'GET',
+            reason: 'Cancelled archive must not change the original request',
+          );
+          reads.add(request.url.path);
+          if (request.url.path.endsWith('-history')) {
+            return _json({
+              'ok': true,
+              'items': [
+                {
+                  'request_id': _requestId,
+                  'state': 'unknown',
+                  'script_id': 'demo',
+                  'script_name': _script,
+                  'active': false,
+                  'updated_at': '2026-11-29 10:00:00',
+                },
+              ],
+              'has_more': false,
+            });
+          }
+          expect(
+            request.url.path,
+            '/api/online-scripts/task-link-status/$_requestId',
+          );
+          return _json({
+            'ok': true,
+            'request_id': _requestId,
+            'state': 'unknown',
+            'script_id': 'demo',
+            'script_name': _script,
+            'active': false,
+            'message':
+                'https://user:fixture-secret@example.invalid/task?token=fixture-token',
+          });
+        });
+        addTearDown(api.close);
+        final key = await mountScriptLayout(
+          tester,
+          size,
+          brightness,
+          Scaffold(
+            appBar: AppBar(title: const Text('任务记录')),
+            body: PanelOnlineScriptTaskHistoryView(
+              manager: PanelOnlineScriptsManager(api),
+              onUnauthorized: (_) async =>
+                  fail('Unexpected unauthorized response'),
+            ),
+          ),
+        );
+        await _loaded(tester);
+        await captureScriptLayout(tester, key, '$prefix-task-history');
+        await tapScriptControl(tester, find.text('外部任务同步'));
+        await _loaded(tester);
+        await tapScriptControl(tester, find.text(_script));
+        await pumpUntilFound(tester, find.text('外部任务同步记录'));
+        await revealScriptControl(tester, find.text('归档记录'));
+        await captureScriptLayout(tester, key, '$prefix-task-unknown');
+        expect(find.textContaining('fixture-secret'), findsNothing);
+        expect(find.textContaining('fixture-token'), findsNothing);
+        await tapScriptControl(tester, find.text('归档记录'));
+        await tester.pumpAndSettle();
+        await captureScriptLayout(tester, key, '$prefix-task-archive');
+        await tapScriptControl(tester, find.text('取消'));
+        await tester.pumpAndSettle();
+        expect(
+          reads,
+          contains('/api/online-scripts/task-link-status/$_requestId'),
+        );
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets(
+        '$prefix import upload and cancellation retain job identity',
+        (tester) async {
+          final temp = Directory.systemTemp.createTempSync(
+            'fls-layout-import-',
+          );
+          addTearDown(() => temp.deleteSync(recursive: true));
+          const filename = 'daily-regional-archive-verification.zip';
+          final source = File('${temp.path}/fixture.upload')
+            ..writeAsStringSync('fixture-archive-bytes');
+          final writes = <http.Request>[];
+          var cancelled = false;
+          var uploaded = false;
+          String? originalId;
+          final api = _api((request) async {
+            if (request.method == 'POST') {
+              expect(request.headers['x-csrf-token'], 'online-layout-csrf');
+              writes.add(request);
+              if (request.url.path == '/api/scripts/import') {
+                final body = utf8.decode(request.bodyBytes);
+                expect(body, contains('filename="$filename"'));
+                expect(body, contains('regional/archive/verified-archive'));
+                expect(body, contains('fixture-archive-bytes'));
+                originalId = RegExp(
+                  r'name="request_id"\r\n\r\n([a-f0-9]{32})',
+                ).firstMatch(body)?.group(1);
+                expect(originalId, isNotNull);
+                uploaded = true;
+              } else {
+                expect(request.url.path, '/api/scripts/import/$_jobId/cancel');
+                expect(jsonDecode(request.body), isEmpty);
+                cancelled = true;
+              }
+              return _json({
+                'ok': true,
+                'job': _importJob(originalId!, cancelled),
+              });
+            }
+            expect(request.method, 'GET');
+            if (request.url.path == '/api/scripts/import-history') {
+              return _json({
+                'ok': true,
+                'items': uploaded ? [_importJob(originalId!, cancelled)] : [],
+              });
+            }
+            expect(request.url.path, '/api/scripts/import/$_jobId');
+            return _json({
+              'ok': true,
+              'job': _importJob(originalId!, cancelled),
+            });
+          });
+          addTearDown(api.close);
+          final key = await mountScriptLayout(
+            tester,
+            size,
+            brightness,
+            PanelScriptImportView(
+              manager: PanelScriptImportManager(api),
+              currentPath: 'regional/archive',
+              onUnauthorized: (_) async =>
+                  fail('Unexpected unauthorized response'),
+              pickFile: () async => PanelScriptImportSource(
+                path: source.path,
+                filename: filename,
+                sizeBytes: source.lengthSync(),
+              ),
+            ),
+          );
+          await _loaded(tester);
+          await tapScriptControl(tester, find.byTooltip('选择文件'));
+          await pumpUntilFound(tester, find.text(filename));
+          final name = find.byType(TextField);
+          await focusScriptField(tester, name);
+          await _keyboard(tester, size);
+          await focusScriptField(tester, name);
+          await tester.enterText(name, 'verified-archive');
+          await captureScriptLayout(tester, key, '$prefix-import-keyboard');
+          await tapScriptControl(tester, find.text('上传并导入'));
+          await pumpUntilFound(tester, find.byTooltip('取消导入'));
+          await revealScriptControl(tester, find.byTooltip('取消导入'));
+          await captureScriptLayout(tester, key, '$prefix-import-processing');
+          await tapScriptControl(tester, find.byTooltip('取消导入'));
+          await pumpUntil(tester, () => cancelled);
+          await pumpUntilFound(tester, find.text('已取消'));
+          await captureScriptLayout(tester, key, '$prefix-import-cancelled');
+          expect(writes, hasLength(2));
+          expect(writes.last.url.path, '/api/scripts/import/$_jobId/cancel');
+          expect(tester.takeException(), isNull);
+        },
+      );
+
+      testWidgets('$prefix original debug request query never starts or stops', (
+        tester,
+      ) async {
+        final reads = <String>[];
+        final api = _api((request) async {
+          expect(
+            request.method,
+            'GET',
+            reason: 'Unknown debug results must remain read only',
+          );
+          reads.add(request.url.path);
+          if (request.url.path == '/api/scripts/debug-runs') {
+            return _json({
+              'ok': true,
+              'runs': [_debugRun()],
+            });
+          }
+          if (request.url.path == '/api/scripts/debug-requests/$_requestId') {
+            return _json({'ok': true, 'run': _debugRun()});
+          }
+          expect(request.url.path, '/api/scripts/debug-runs/$_jobId');
+          return _json({
+            'ok': true,
+            'run': _debugRun(),
+            'log':
+                'INFO archive checkpoint retained\nWARN process result unknown',
+          });
+        });
+        addTearDown(api.close);
+        final key = await mountScriptLayout(
+          tester,
+          size,
+          brightness,
+          PanelScriptDebugHistoryView(
+            manager: PanelScriptDebugManager(api),
+            onUnauthorized: (_) async =>
+                fail('Unexpected unauthorized response'),
+          ),
+        );
+        await _loaded(tester);
+        await captureScriptLayout(tester, key, '$prefix-debug-history');
+        await tapScriptControl(tester, find.byTooltip('查询原调试提交'));
+        await tester.pumpAndSettle();
+        await _keyboard(tester, size);
+        final field = find.byType(TextField);
+        await focusScriptField(tester, field);
+        await tester.enterText(field, _requestId);
+        await captureScriptLayout(tester, key, '$prefix-debug-query');
+        await tapScriptControl(tester, find.text('查询'));
+        await pumpUntilFound(tester, find.text('结果未知'));
+        _hideKeyboard(tester);
+        await tester.pumpAndSettle();
+        await captureScriptLayout(tester, key, '$prefix-debug-unknown');
+        expect(find.byTooltip('停止调试运行'), findsNothing);
+        expect(find.text('重新运行'), findsNothing);
+        expect(reads, contains('/api/scripts/debug-requests/$_requestId'));
+        expect(reads, contains('/api/scripts/debug-runs/$_jobId'));
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+}
+
+Widget _catalog(PanelApiClient api) => Scaffold(
+  appBar: AppBar(title: const Text('在线脚本')),
+  body: PanelOnlineScriptsView(
+    manager: PanelOnlineScriptsManager(api),
+    onUnauthorized: (_) async => fail('Unexpected unauthorized response'),
+    onOpenPanelFiles: () => fail('Unexpected panel files navigation'),
+  ),
+);
+
+PanelApiClient _api(Future<http.Response> Function(http.Request) handler) =>
+    PanelApiClient(
+      baseUrl: 'https://panel.example',
+      credentials: const PanelSessionCredentials(
+        cookie: 'fls_native_session=online-layout',
+        csrfToken: 'online-layout-csrf',
+      ),
+      client: panelMockClient((request) async {
+        expect(request.headers['cookie'], 'fls_native_session=online-layout');
+        return handler(request);
+      }),
+    );
+
+Future<void> _loaded(WidgetTester tester) async {
+  await pumpUntil(
+    tester,
+    () =>
+        find.byType(LinearProgressIndicator).evaluate().isEmpty &&
+        find.byType(CircularProgressIndicator).evaluate().isEmpty,
+  );
+  await tester.pump(const Duration(milliseconds: 350));
+}
+
+Future<void> _keyboard(WidgetTester tester, Size size) async {
+  tester.view.viewInsets = FakeViewPadding(bottom: size.height / 3);
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 350));
+}
+
+void _hideKeyboard(WidgetTester tester) {
+  tester.view.resetViewInsets();
+  FocusManager.instance.primaryFocus?.unfocus();
+}
+
+http.Response _json(Object body, [int status = 200]) => http.Response(
+  jsonEncode(body),
+  status,
+  headers: {'content-type': 'application/json'},
+);
+
+final _proxies = [
+  {'id': 'direct', 'name': '直连', 'type': ''},
+  {'id': 'long-proxy', 'name': _proxy, 'type': 'github'},
+];
+
+final _scriptData = {
+  'id': 'demo',
+  'name': _script,
+  'type': 'raw',
+  'link_name': 'regional/archive/daily-regional-archive-verification.py',
+  'description': '跨区域归档、同步并核对每日结果。',
+  'has_install': true,
+  'has_doc': true,
+  'has_tasks': true,
+  'task_count': 21,
+};
+
+http.Response _browseResponse(http.Request request) {
+  switch (request.url.path) {
+    case '/api/online-scripts/catalog':
+      return _json({
+        'ok': true,
+        'items': [_scriptData],
+        'page': int.parse(request.url.queryParameters['page']!),
+        'pages': 2,
+        'total': 21,
+      });
+    case '/api/online-scripts/detail/demo':
+      return _json({'ok': true, 'item': _scriptData});
+    case '/api/online-scripts/doc/demo':
+      return _json({
+        'ok': true,
+        'format': 'markdown',
+        'content': '# 归档核对\n\n每日归档结果。',
+        'source_url': 'https://example.invalid/README.md',
+        'size_bytes': 48,
+      });
+    case '/api/online-scripts/install-options/demo':
+      final page = int.parse(request.url.queryParameters['page']!);
+      return _json({
+        'ok': true,
+        'script_id': 'demo',
+        'proxies': _proxies,
+        'items': [
+          {
+            'index': page,
+            'name': '$_task $page',
+            'cron': '0 0 * * *',
+            'command': 'python scripts/archive.py --region=all',
+            'valid': true,
+            'variable_names': ['ARCHIVE_REGION'],
+          },
+        ],
+        'page': page,
+        'pages': 2,
+        'total': 21,
+      });
+    case '/api/online-scripts/install-history':
+      final offset = int.parse(request.url.queryParameters['offset']!);
+      return _json({
+        'ok': true,
+        'items': [
+          {
+            'id': _jobId,
+            'script_id': 'demo',
+            'script_name': _script,
+            'status': '已完成',
+            'running': false,
+            'start_time': '2026-11-29 10:00:00',
+          },
+        ],
+        'offset': offset,
+        'limit': 30,
+        'total': 31,
+        'has_more': offset == 0,
+        'snapshot': 'layout-snapshot',
+      });
+    default:
+      fail('Unexpected request: ${request.method} ${request.url}');
+  }
+}
+
+Map<String, dynamic> _importJob(String requestId, bool cancelled) => {
+  'id': _jobId,
+  'request_id': requestId,
+  'kind': 'zip',
+  'path': 'regional/archive/verified-archive',
+  'source_host': 'local-upload',
+  'status': cancelled ? 'cancelled' : 'processing',
+  'progress': {
+    'phase': cancelled ? 'cancelled' : 'extracting',
+    'uploaded_bytes': 21,
+    'processed_bytes': 12,
+    'total_bytes': null,
+    'total_files': null,
+  },
+  'error_code': '',
+  'created_at': '2026-11-29 10:00:00',
+  'updated_at': '2026-11-29 10:00:01',
+  'replayed': false,
+};
+
+Map<String, dynamic> _debugRun() => {
+  'id': _jobId,
+  'request_id': _requestId,
+  'path': _path,
+  'status': 'unknown',
+  'running': false,
+  'active': false,
+  'returncode': null,
+  'error': '',
+  'created_at': '2026-11-29 10:00:00',
+  'updated_at': '2026-11-29 10:00:01',
+};
