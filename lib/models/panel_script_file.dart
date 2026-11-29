@@ -218,6 +218,7 @@ class PanelScriptRenameOperation {
     required this.sourceExists,
     required this.destinationExists,
     required this.taskStates,
+    this.reloadAvailable = false,
   });
 
   final String id;
@@ -228,6 +229,7 @@ class PanelScriptRenameOperation {
   final bool sourceExists;
   final bool destinationExists;
   final List<Map<String, String>> taskStates;
+  final bool reloadAvailable;
 
   factory PanelScriptRenameOperation.fromJson(Object? value) {
     if (value is! Map<String, dynamic> ||
@@ -239,7 +241,9 @@ class PanelScriptRenameOperation {
         !_validRelativePath(value['destination'] as String) ||
         value['status'] is! String ||
         value['finished'] is! bool ||
-        value['actual'] is! Map<String, dynamic>) {
+        value['actual'] is! Map<String, dynamic> ||
+        value.containsKey('reload_available') &&
+            value['reload_available'] is! bool) {
       throw const FormatException('脚本改名操作格式无效');
     }
     final actual = value['actual'] as Map<String, dynamic>;
@@ -276,6 +280,7 @@ class PanelScriptRenameOperation {
       sourceExists: actual['source_exists'] as bool,
       destinationExists: actual['destination_exists'] as bool,
       taskStates: List.unmodifiable(states),
+      reloadAvailable: value['reload_available'] == true,
     );
   }
 }

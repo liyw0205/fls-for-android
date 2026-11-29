@@ -282,6 +282,14 @@ class PanelApiClient {
       return 'task_save';
     }
     if (method != 'POST') return null;
+    if (body is Map &&
+        body['record_result'] == true &&
+        (route == '/api/scripts/rename' ||
+            RegExp(
+              r'^/api/scripts/rename/[a-f0-9]{32}/recovery$',
+            ).hasMatch(route))) {
+      return 'script_rename';
+    }
     if (route == '/api/env/mutate') return 'global_env';
     if (route == '/api/config/settings') return 'config_save';
     if (route == '/api/config/apply') return 'config_apply';
@@ -308,7 +316,11 @@ class PanelApiClient {
     return null;
   }
 
-  Future<String?> _recordAction(String kind, Object? body) async {
+  Future<String?> _recordAction(
+    String kind,
+    Object? body, {
+    String? expectedInstallation,
+  }) async {
     if (body is! Map ||
         body['request_id'] is! String ||
         !PanelActionRecord.validId(body['request_id'] as String)) {
@@ -316,10 +328,13 @@ class PanelApiClient {
     }
     final installation = await fetchInstallationIdentity();
     if (installation == null) {
-      if ({'task_save', 'script_file'}.contains(kind)) {
+      if ({'task_save', 'script_file', 'script_rename'}.contains(kind)) {
         throw const PanelApiException('无法记录操作的面板身份，未提交操作');
       }
       return null;
+    }
+    if (expectedInstallation != null && installation != expectedInstallation) {
+      throw const PanelApiException('此地址的面板已更换，未提交操作');
     }
     bool added;
     try {
@@ -503,7 +518,14 @@ class PanelApiClient {
     String path,
     Object? body, {
     void Function()? beforeSend,
-  }) => _sendJson('POST', path, body: body, beforeSend: beforeSend);
+    String? expectedInstallation,
+  }) => _sendJson(
+    'POST',
+    path,
+    body: body,
+    beforeSend: beforeSend,
+    expectedInstallation: expectedInstallation,
+  );
 
   Future<Object?> putJson(
     String path,
@@ -640,7 +662,11 @@ class PanelApiClient {
       if (_closed || !_mutationDispatchEnabled) {
         throw const PanelApiException('页面已离开前台，未提交操作');
       }
-      expectedInstallation = await _recordAction(kind, body);
+      expectedInstallation = await _recordAction(
+        kind,
+        body,
+        expectedInstallation: expectedInstallation,
+      );
       if (_closed ||
           !_mutationDispatchEnabled ||
           generation != _mutationGeneration) {

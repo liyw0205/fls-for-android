@@ -13,6 +13,7 @@ import '../services/panel_script_debug_manager.dart';
 import 'panel_script_debug_view.dart';
 import 'panel_script_import_view.dart';
 import 'panel_script_pull_view.dart';
+import 'panel_script_rename_recovery_view.dart';
 
 class PanelScriptFilesView extends StatefulWidget {
   const PanelScriptFilesView({
@@ -51,8 +52,13 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView>
   ({String requestId, String action})? _filePending;
   PanelScriptFileReceipt? _fileReceipt;
   String? _fileError;
+  ({String requestId, bool legacy})? _renamePending;
 
-  bool get _canWrite => _foreground && !_fileBusy && _filePending == null;
+  bool get _canWrite =>
+      _foreground &&
+      !_fileBusy &&
+      _filePending == null &&
+      _renamePending == null;
   bool _current(int epoch, PanelScriptFilesManager manager) =>
       mounted &&
       _foreground &&
@@ -75,6 +81,7 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView>
       _epoch++;
       _request++;
       _filePending = null;
+      _renamePending = null;
       _fileReceipt = null;
       _fileError = null;
       _fileBusy = false;
@@ -211,81 +218,76 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView>
   }
 
   Future<void> _rename(PanelScriptFileItem item) async {
+    if (!_canWrite) return;
+    final epoch = ++_epoch;
+    final manager = widget.manager;
     final newName = await showDialog<String>(
       context: context,
       builder: (_) => _ScriptRenameNameDialog(initialName: item.name),
     );
-    if (newName == null || newName.isEmpty || !mounted) return;
+    if (newName == null || newName.isEmpty || !_current(epoch, manager)) return;
 
     try {
-      final preview = await widget.manager.previewRename(
+      final preview = await manager.previewRename(
         path: item.path,
         newName: newName,
       );
-      if (!mounted) return;
+      if (!mounted || !_current(epoch, manager)) return;
       final updates = await showDialog<List<PanelScriptRenameReferenceUpdate>>(
         context: context,
         builder: (_) => _ScriptRenameReviewDialog(preview: preview),
       );
-      if (updates == null || !mounted) return;
+      if (updates == null || !_current(epoch, manager)) return;
       final operationId = _newOperationId();
-      PanelScriptRenameOperation operation;
+      setState(() {
+        _fileBusy = true;
+        _renamePending = (
+          requestId: operationId,
+          legacy: !manager.hasRenameRecovery,
+        );
+      });
       try {
-        operation = await widget.manager.renameFile(
+        final operation = await manager.renameFile(
           path: item.path,
           newName: newName,
           revision: preview.revision,
           operationId: operationId,
           references: updates,
+          beforeDispatch: () {
+            if (!_current(epoch, manager)) {
+              throw const PanelApiException('改名确认已失效，未提交操作');
+            }
+          },
         );
+        if (!mounted || !_current(epoch, manager)) return;
+        if (operation.finished) {
+          setState(() => _renamePending = null);
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('改名已完成')));
+          await _load(page: 1);
+          return;
+        }
       } catch (error) {
+        if (!_current(epoch, manager)) return;
         if (error is PanelApiException && error.statusCode == 401) {
           await _handleUnauthorized(error, routesToClose: 1);
           return;
         }
-        if (error is PanelApiException &&
-            error.data?['operation'] is Map<String, dynamic>) {
-          operation = PanelScriptRenameOperation.fromJson(
-            error.data!['operation'],
-          );
-        } else if (error is PanelApiException &&
-            (error.statusCode == null || error.statusCode! >= 500)) {
-          try {
-            operation = await widget.manager.fetchRenameOperation(operationId);
-          } on PanelApiException catch (statusError) {
-            if (statusError.statusCode == 401) {
-              await _handleUnauthorized(statusError, routesToClose: 1);
-              return;
-            }
-            if (statusError.statusCode == 404) {
-              operation = await widget.manager.renameFile(
-                path: item.path,
-                newName: newName,
-                revision: preview.revision,
-                operationId: operationId,
-                references: updates,
-              );
-            } else {
-              rethrow;
-            }
-          }
-        } else {
-          rethrow;
-        }
       }
-      if (!mounted) return;
-      if (!operation.finished) {
-        await _showRenameOperation(operation);
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('已重命名为 ${operation.destination.split('/').last}'),
-          ),
+      if (!_current(epoch, manager)) return;
+      setState(() {
+        _fileBusy = false;
+        _renamePending = (
+          requestId: operationId,
+          legacy:
+              !manager.hasRenameRecovery ||
+              manager.usesRenameReceipts(operationId) == false,
         );
-      }
-      if (mounted) await _load(page: 1);
+      });
+      await _openRenameRecovery();
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || !_current(epoch, manager)) return;
       if (error is PanelApiException && error.statusCode == 401) {
         await _handleUnauthorized(error, routesToClose: 1);
         return;
@@ -293,7 +295,33 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView>
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
+      if (_current(epoch, manager)) setState(() => _fileBusy = false);
     }
+  }
+
+  Future<void> _openRenameRecovery() async {
+    final pending = _renamePending;
+    if (pending == null || !_foreground || _fileBusy) return;
+    final manager = widget.manager;
+    final completed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => PanelScriptRenameRecoveryView(
+          manager: manager,
+          requestId: pending.requestId,
+          operationId: pending.requestId,
+          legacy:
+              pending.legacy ||
+              manager.usesRenameReceipts(pending.requestId) == false,
+          isCurrent: () => mounted && identical(widget.manager, manager),
+          onUnauthorized: (error) =>
+              _handleUnauthorized(error, routesToClose: 2),
+        ),
+      ),
+    );
+    if (!mounted || !_foreground || !identical(widget.manager, manager)) return;
+    if (completed == true) setState(() => _renamePending = null);
+    await _load(page: 1);
   }
 
   Future<void> _delete(PanelScriptFileItem item) async {
@@ -451,85 +479,6 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView>
       ).showSnackBar(SnackBar(content: Text(error.toString())));
     } finally {
       if (_current(epoch, manager)) setState(() => _fileBusy = false);
-    }
-  }
-
-  Future<void> _showRenameOperation(PanelScriptRenameOperation initial) async {
-    var operation = initial;
-    while (mounted) {
-      if (!mounted) return;
-      final action = await showDialog<String>(
-        context: context,
-        barrierDismissible: operation.finished,
-        builder: (context) => AlertDialog(
-          title: const Text('改名状态'),
-          content: SizedBox(
-            width: 520,
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('${operation.source}  →  ${operation.destination}'),
-                  const SizedBox(height: 8),
-                  Text('状态：${_renameStatusLabel(operation.status)}'),
-                  Text('原路径：${operation.sourceExists ? "存在" : "不存在"}'),
-                  Text('目标路径：${operation.destinationExists ? "存在" : "不存在"}'),
-                  for (final task in operation.taskStates)
-                    Text(
-                      '任务 ${task['task_id']}：${_taskRenameLabel(task['state']!)}',
-                    ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, 'refresh'),
-              child: const Text('刷新状态'),
-            ),
-            if (!operation.finished) ...[
-              TextButton(
-                onPressed: () => Navigator.pop(context, 'rollback'),
-                child: const Text('回滚'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, 'resume'),
-                child: const Text('继续完成'),
-              ),
-            ] else
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('关闭'),
-              ),
-          ],
-        ),
-      );
-      if (action == null || !mounted) return;
-      try {
-        if (action == 'refresh') {
-          operation = await widget.manager.fetchRenameOperation(operation.id);
-        } else {
-          operation = await widget.manager.recoverRename(
-            operationId: operation.id,
-            action: action,
-          );
-        }
-      } catch (error) {
-        if (error is PanelApiException && error.statusCode == 401) {
-          await _handleUnauthorized(error, routesToClose: 1);
-          return;
-        }
-        try {
-          operation = await widget.manager.fetchRenameOperation(operation.id);
-        } catch (_) {
-          if (!mounted) return;
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(error.toString())));
-          return;
-        }
-      }
     }
   }
 
@@ -709,6 +658,18 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView>
             SliverToBoxAdapter(
               child: Column(
                 children: [
+                  if (_renamePending != null && _foreground)
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: _fileBusy ? null : _openRenameRecovery,
+                          icon: const Icon(Icons.drive_file_rename_outline),
+                          label: const Text('核对改名与恢复'),
+                        ),
+                      ),
+                    ),
                   if (_filePending case final pending?)
                     _FileActionRecovery(
                       requestId: pending.requestId,
@@ -908,23 +869,6 @@ String _newOperationId() {
   ).map((value) => value.toRadixString(16).padLeft(2, '0')).join();
 }
 
-String _renameStatusLabel(String status) => switch (status) {
-  'prepared' => '准备中',
-  'moved' => '文件已移动',
-  'tasks_saved' => '任务引用已更新，等待调度器恢复',
-  'succeeded' => '完成',
-  'rolled_back' => '已回滚',
-  _ => '状态待确认',
-};
-
-String _taskRenameLabel(String state) => switch (state) {
-  'updated' => '已更新',
-  'unchanged' => '尚未更新',
-  'missing' => '任务已不存在',
-  'conflict' => '与当前任务冲突',
-  _ => '未知',
-};
-
 class _ScriptRenameNameDialog extends StatefulWidget {
   const _ScriptRenameNameDialog({required this.initialName});
 
@@ -935,41 +879,60 @@ class _ScriptRenameNameDialog extends StatefulWidget {
       _ScriptRenameNameDialogState();
 }
 
-class _ScriptRenameNameDialogState extends State<_ScriptRenameNameDialog> {
+class _ScriptRenameNameDialogState extends State<_ScriptRenameNameDialog>
+    with WidgetsBindingObserver {
   late final TextEditingController _controller;
+  bool _valid = true;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _controller = TextEditingController(text: widget.initialName);
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) setState(() => _valid = false);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('重命名'),
-    scrollable: true,
-    content: TextField(
-      controller: _controller,
-      autofocus: true,
-      decoration: const InputDecoration(labelText: '新名称'),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('取消'),
-      ),
-      FilledButton(
-        onPressed: () => Navigator.pop(context, _controller.text.trim()),
-        child: const Text('检查引用'),
-      ),
-    ],
-  );
+  Widget build(BuildContext context) => !_valid
+      ? AlertDialog(
+          title: const Text('改名确认已失效'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('关闭'),
+            ),
+          ],
+        )
+      : AlertDialog(
+          title: const Text('重命名'),
+          scrollable: true,
+          content: TextField(
+            controller: _controller,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: '新名称'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, _controller.text.trim()),
+              child: const Text('检查引用'),
+            ),
+          ],
+        );
 }
 
 class _ScriptRenameReviewDialog extends StatefulWidget {
@@ -982,13 +945,16 @@ class _ScriptRenameReviewDialog extends StatefulWidget {
       _ScriptRenameReviewDialogState();
 }
 
-class _ScriptRenameReviewDialogState extends State<_ScriptRenameReviewDialog> {
+class _ScriptRenameReviewDialogState extends State<_ScriptRenameReviewDialog>
+    with WidgetsBindingObserver {
   late final List<TextEditingController> _commands;
   late final List<TextEditingController> _configs;
+  bool _valid = true;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _commands = widget.preview.references
         .map((reference) => TextEditingController(text: reference.afterCommand))
         .toList(growable: false);
@@ -1000,7 +966,13 @@ class _ScriptRenameReviewDialogState extends State<_ScriptRenameReviewDialog> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) setState(() => _valid = false);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     for (final controller in [..._commands, ..._configs]) {
       controller.dispose();
     }
@@ -1008,84 +980,100 @@ class _ScriptRenameReviewDialogState extends State<_ScriptRenameReviewDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    semanticLabel: '检查任务引用',
-    content: SizedBox(
-      width: 560,
-      height: 440,
-      child: CustomScrollView(
-        slivers: [
-          SliverToBoxAdapter(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '检查任务引用',
-                  style: Theme.of(context).textTheme.headlineSmall,
+  Widget build(BuildContext context) => !_valid
+      ? AlertDialog(
+          title: const Text('改名确认已失效'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('关闭'),
+            ),
+          ],
+        )
+      : AlertDialog(
+          semanticLabel: '检查任务引用',
+          content: SizedBox(
+            width: 560,
+            height: 440,
+            child: CustomScrollView(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '检查任务引用',
+                        style: Theme.of(context).textTheme.headlineSmall,
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        '${widget.preview.source}  →  ${widget.preview.destination}',
+                      ),
+                      const SizedBox(height: 8),
+                      if (widget.preview.references.isEmpty)
+                        const Text('没有检测到关联任务'),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 16),
-                Text(
-                  '${widget.preview.source}  →  ${widget.preview.destination}',
+                SliverList.builder(
+                  itemCount: widget.preview.references.length,
+                  itemBuilder: (context, index) {
+                    final reference = widget.preview.references[index];
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(reference.name),
+                          if (reference.manual)
+                            const Text('命令包含手动路径，请确认并修改为新路径。'),
+                          const SizedBox(height: 4),
+                          const Text('当前命令'),
+                          SelectableText(reference.beforeCommand, maxLines: 3),
+                          TextField(
+                            controller: _commands[index],
+                            minLines: 1,
+                            maxLines: 4,
+                            decoration: const InputDecoration(
+                              labelText: '改名后的命令',
+                            ),
+                          ),
+                          TextField(
+                            controller: _configs[index],
+                            decoration: const InputDecoration(
+                              labelText: '改名后的配置路径',
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
-                const SizedBox(height: 8),
-                if (widget.preview.references.isEmpty) const Text('没有检测到关联任务'),
               ],
             ),
           ),
-          SliverList.builder(
-            itemCount: widget.preview.references.length,
-            itemBuilder: (context, index) {
-              final reference = widget.preview.references[index];
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(reference.name),
-                    if (reference.manual) const Text('命令包含手动路径，请确认并修改为新路径。'),
-                    const SizedBox(height: 4),
-                    const Text('当前命令'),
-                    SelectableText(reference.beforeCommand, maxLines: 3),
-                    TextField(
-                      controller: _commands[index],
-                      minLines: 1,
-                      maxLines: 4,
-                      decoration: const InputDecoration(labelText: '改名后的命令'),
-                    ),
-                    TextField(
-                      controller: _configs[index],
-                      decoration: const InputDecoration(labelText: '改名后的配置路径'),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ],
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('取消'),
-      ),
-      FilledButton(
-        onPressed: () => Navigator.pop(
-          context,
-          List<PanelScriptRenameReferenceUpdate>.generate(
-            widget.preview.references.length,
-            (index) => PanelScriptRenameReferenceUpdate(
-              taskId: widget.preview.references[index].id,
-              command: _commands[index].text,
-              configPath: _configs[index].text,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消'),
             ),
-            growable: false,
-          ),
-        ),
-        child: const Text('确认改名'),
-      ),
-    ],
-  );
+            FilledButton(
+              onPressed: () => Navigator.pop(
+                context,
+                List<PanelScriptRenameReferenceUpdate>.generate(
+                  widget.preview.references.length,
+                  (index) => PanelScriptRenameReferenceUpdate(
+                    taskId: widget.preview.references[index].id,
+                    command: _commands[index].text,
+                    configPath: _configs[index].text,
+                  ),
+                  growable: false,
+                ),
+              ),
+              child: const Text('确认改名'),
+            ),
+          ],
+        );
 }
 
 class _CreateScriptEntry {

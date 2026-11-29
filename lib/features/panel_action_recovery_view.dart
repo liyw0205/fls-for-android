@@ -7,6 +7,8 @@ import '../models/panel_notify_delivery.dart';
 import '../services/panel_action_recovery.dart';
 import '../services/panel_action_store.dart';
 import '../services/panel_api_client.dart';
+import '../services/panel_script_files_manager.dart';
+import 'panel_script_rename_recovery_view.dart';
 
 class PanelActionRecoveryView extends StatefulWidget {
   const PanelActionRecoveryView({
@@ -147,6 +149,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
     'task_config' => '保存任务配置',
     'task_save' => '任务新建或编辑',
     'script_file' => '文件新建、编辑或删除',
+    'script_rename' => '改名与恢复操作',
     'global_env' => '全局变量操作',
     'config_save' => '保存应用配置',
     'config_apply' => '应用已保存配置',
@@ -164,6 +167,24 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
     'not_attempted' => '未尝试',
     _ => '结果未知',
   };
+
+  Future<void> _openRename(PanelActionReceipt receipt) async {
+    final manager = widget.manager;
+    final files = PanelScriptFilesManager(manager.api);
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => PanelScriptRenameRecoveryView(
+          manager: files,
+          requestId: receipt.record.requestId,
+          operationId: receipt.scriptRename!.operationId,
+          installationId: receipt.record.installationId,
+          isCurrent: () =>
+              mounted && _active && identical(widget.manager, manager),
+          onUnauthorized: widget.onUnauthorized,
+        ),
+      ),
+    );
+  }
 
   Future<void> _showResults(PanelActionReceipt receipt) =>
       showModalBottomSheet<void>(
@@ -283,6 +304,18 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                             ),
                           ),
                         if (receipt != null) ...[
+                          if (receipt.scriptRename case final rename?) ...[
+                            Text(rename.actionLabel),
+                            Text(rename.resultLabel),
+                            Text(rename.reloadLabel),
+                            TextButton.icon(
+                              onPressed: _active && _busy == null
+                                  ? () => _openRename(receipt)
+                                  : null,
+                              icon: const Icon(Icons.drive_file_rename_outline),
+                              label: const Text('查看改名与恢复'),
+                            ),
+                          ],
                           if (receipt.scriptFile case final file?) ...[
                             Text(file.actionLabel),
                             Text(file.resultLabel),
@@ -379,7 +412,8 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                           if (record.kind == 'config_apply')
                             const Text('本次仅应用此前已保存的配置')
                           else if (receipt.saved != null &&
-                              receipt.scriptFile == null)
+                              receipt.scriptFile == null &&
+                              receipt.scriptRename == null)
                             Text(receipt.saved! ? '原操作已保存' : '原操作未保存'),
                           if (receipt.applyStatus != null) ...[
                             Text(switch (receipt.applyStatus) {

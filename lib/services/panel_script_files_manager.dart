@@ -1,5 +1,6 @@
 import '../models/panel_script_file.dart';
 import '../models/panel_script_file_receipt.dart';
+import '../models/panel_script_rename_receipt.dart';
 import 'panel_action_recovery.dart';
 import 'panel_action_store.dart';
 import 'panel_api_client.dart';
@@ -9,6 +10,120 @@ class PanelScriptFilesManager {
 
   final PanelApiClient _api;
   ({String requestId, bool recorded})? _lastFileProtocol;
+  ({String requestId, bool recorded})? _lastRenameProtocol;
+
+  bool get hasRenameRecovery => _api.actionStore != null;
+  bool? usesRenameReceipts(String requestId) =>
+      _lastRenameProtocol?.requestId == requestId
+      ? _lastRenameProtocol?.recorded
+      : null;
+
+  Future<PanelActionRecord> renameRecord(String requestId) async {
+    final store = _api.actionStore;
+    if (store == null || !PanelActionRecord.validId(requestId)) {
+      throw const PanelApiException('未找到可核对的改名操作记录');
+    }
+    final rows = (await store.load(_api.panelId))
+        .where(
+          (row) => row.kind == 'script_rename' && row.requestId == requestId,
+        )
+        .toList();
+    if (rows.length != 1) {
+      throw const PanelApiException('原改名记录缺失或身份不明确，结果仍未知');
+    }
+    return rows.single;
+  }
+
+  Future<PanelScriptRenameReceipt> queryRenameAction(
+    String requestId, {
+    String? expectedInstallation,
+  }) async {
+    final record = await renameRecord(requestId);
+    if (expectedInstallation != null &&
+        record.installationId != expectedInstallation) {
+      throw const PanelApiException('原改名记录的面板身份已变化');
+    }
+    return (await PanelActionRecoveryManager(
+      _api,
+      _api.actionStore!,
+    ).query(record)).scriptRename!;
+  }
+
+  Future<Object?> _mutateRename(
+    String path,
+    Map<String, Object?> body, {
+    required String operationId,
+    required String action,
+    String? requestId,
+    String? expectedInstallation,
+    void Function()? beforeDispatch,
+  }) async {
+    final guard = _api.captureMutationDispatch();
+    void check() {
+      guard();
+      beforeDispatch?.call();
+    }
+
+    check();
+    var recorded = false;
+    if (hasRenameRecovery) {
+      if (requestId == null || !PanelActionRecord.validId(requestId)) {
+        throw const PanelApiException('改名操作标识无效，未提交操作');
+      }
+      Object? capability;
+      try {
+        capability = await _api.getJson(
+          '/api/script-rename-actions/capabilities',
+          expectedInstallation: expectedInstallation,
+        );
+        recorded = true;
+      } on PanelApiException catch (error) {
+        if (error.statusCode != 404) rethrow;
+      }
+      if (recorded &&
+          (capability is! Map<String, dynamic> ||
+              capability['ok'] != true ||
+              capability['script_rename_receipts'] is! int ||
+              capability['script_rename_receipts'] != 1)) {
+        throw const PanelApiException('改名操作能力响应无效，未提交操作');
+      }
+    }
+    if (requestId != null) {
+      _lastRenameProtocol = (requestId: requestId, recorded: recorded);
+    }
+    check();
+    if (action == 'reload' && !recorded) {
+      throw const PanelApiException('当前面板不支持单独重载，请升级 FLS');
+    }
+    final payload = await _api.postJson(
+      path,
+      {
+        ...body,
+        if (recorded) 'request_id': requestId,
+        if (recorded) 'record_result': true,
+      },
+      beforeSend: check,
+      expectedInstallation: expectedInstallation,
+    );
+    if (recorded) {
+      try {
+        final receipt = PanelScriptRenameReceipt.fromJson(
+          payload is Map<String, dynamic> ? payload['receipt'] : null,
+          requestId!,
+        );
+        if (receipt.operationId != operationId ||
+            receipt.action != action ||
+            receipt.state != 'recorded' ||
+            receipt.saved != true ||
+            receipt.reloadStatus != 'succeeded') {
+          throw const FormatException('改名响应与原请求不匹配');
+        }
+      } on FormatException catch (error) {
+        throw PanelApiException(error.message, path: path);
+      }
+    }
+    return payload;
+  }
 
   bool get hasFileRecovery => _api.actionStore != null;
   bool? usesFileReceipts(String requestId) =>
@@ -274,6 +389,7 @@ class PanelScriptFilesManager {
     required String revision,
     required String operationId,
     required List<PanelScriptRenameReferenceUpdate> references,
+    void Function()? beforeDispatch,
   }) async {
     _requireRelativePath(path);
     _requireName(newName);
@@ -282,43 +398,62 @@ class PanelScriptFilesManager {
         references.length > 200) {
       throw ArgumentError('脚本改名确认信息无效');
     }
-    final payload = await _api.postJson('/api/scripts/rename', {
-      'path': path,
-      'new_name': newName,
-      'revision': revision,
-      'operation_id': operationId,
-      'references': references
-          .map(
-            (reference) => {
-              'task_id': reference.taskId,
-              'command': reference.command,
-              'config_path': reference.configPath,
-            },
-          )
-          .toList(growable: false),
-    });
+    final payload = await _mutateRename(
+      '/api/scripts/rename',
+      {
+        'path': path,
+        'new_name': newName,
+        'revision': revision,
+        'operation_id': operationId,
+        'references': references
+            .map(
+              (reference) => {
+                'task_id': reference.taskId,
+                'command': reference.command,
+                'config_path': reference.configPath,
+              },
+            )
+            .toList(growable: false),
+      },
+      operationId: operationId,
+      action: 'rename',
+      requestId: operationId,
+      beforeDispatch: beforeDispatch,
+    );
     try {
       if (payload is! Map<String, dynamic> || payload['ok'] != true) {
         throw const FormatException('脚本改名响应格式无效');
       }
-      return PanelScriptRenameOperation.fromJson(payload['operation']);
+      final operation = PanelScriptRenameOperation.fromJson(
+        payload['operation'],
+      );
+      if (operation.id != operationId) throw const FormatException('改名操作身份不匹配');
+      return operation;
     } on FormatException catch (error) {
       throw PanelApiException(error.message, path: '/api/scripts/rename');
     }
   }
 
   Future<PanelScriptRenameOperation> fetchRenameOperation(
-    String operationId,
-  ) async {
+    String operationId, {
+    String? expectedInstallation,
+  }) async {
     if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(operationId)) {
       throw ArgumentError.value(operationId, 'operationId');
     }
-    final payload = await _api.getJson('/api/scripts/rename/$operationId');
+    final payload = await _api.getJson(
+      '/api/scripts/rename/$operationId',
+      expectedInstallation: expectedInstallation,
+    );
     try {
       if (payload is! Map<String, dynamic> || payload['ok'] != true) {
         throw const FormatException('脚本改名状态响应格式无效');
       }
-      return PanelScriptRenameOperation.fromJson(payload['operation']);
+      final operation = PanelScriptRenameOperation.fromJson(
+        payload['operation'],
+      );
+      if (operation.id != operationId) throw const FormatException('改名现场身份不匹配');
+      return operation;
     } on FormatException catch (error) {
       throw PanelApiException(error.message, path: '/api/scripts/rename');
     }
@@ -327,20 +462,33 @@ class PanelScriptFilesManager {
   Future<PanelScriptRenameOperation> recoverRename({
     required String operationId,
     required String action,
+    String? requestId,
+    String? expectedInstallation,
+    void Function()? beforeDispatch,
   }) async {
     if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(operationId) ||
-        !const {'resume', 'rollback'}.contains(action)) {
+        !const {'resume', 'rollback', 'reload'}.contains(action) ||
+        requestId != null && requestId == operationId) {
       throw ArgumentError('脚本改名恢复参数无效');
     }
-    final payload = await _api.postJson(
+    final payload = await _mutateRename(
       '/api/scripts/rename/$operationId/recovery',
       {'action': action},
+      operationId: operationId,
+      action: action,
+      requestId: requestId,
+      expectedInstallation: expectedInstallation,
+      beforeDispatch: beforeDispatch,
     );
     try {
       if (payload is! Map<String, dynamic> || payload['ok'] != true) {
         throw const FormatException('脚本改名恢复响应格式无效');
       }
-      return PanelScriptRenameOperation.fromJson(payload['operation']);
+      final operation = PanelScriptRenameOperation.fromJson(
+        payload['operation'],
+      );
+      if (operation.id != operationId) throw const FormatException('改名恢复身份不匹配');
+      return operation;
     } on FormatException catch (error) {
       throw PanelApiException(error.message, path: '/api/scripts/rename');
     }

@@ -23,6 +23,7 @@ class PanelActionRecord {
     'task_config',
     'task_save',
     'script_file',
+    'script_rename',
     'global_env',
     'config_save',
     'config_apply',

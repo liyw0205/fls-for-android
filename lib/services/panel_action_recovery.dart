@@ -2,6 +2,7 @@ import '../models/panel_proxy_check.dart';
 import '../models/panel_notify_delivery.dart';
 import '../models/panel_task_save.dart';
 import '../models/panel_script_file_receipt.dart';
+import '../models/panel_script_rename_receipt.dart';
 import 'panel_action_store.dart';
 import 'panel_api_client.dart';
 
@@ -22,6 +23,7 @@ class PanelActionReceipt {
     this.notifyDelivery,
     this.taskSave,
     this.scriptFile,
+    this.scriptRename,
   });
 
   final PanelActionRecord record;
@@ -38,6 +40,7 @@ class PanelActionReceipt {
   final PanelNotifyDeliveryReceipt? notifyDelivery;
   final PanelTaskSaveReceipt? taskSave;
   final PanelScriptFileReceipt? scriptFile;
+  final PanelScriptRenameReceipt? scriptRename;
   final List<({String targetId, String status})> results;
 
   factory PanelActionReceipt.fromJson(Object? value, PanelActionRecord record) {
@@ -45,6 +48,17 @@ class PanelActionReceipt {
       throw const FormatException('原操作查询响应无效');
     }
     final row = value['receipt'];
+    if (record.kind == 'script_rename') {
+      final rename = PanelScriptRenameReceipt.fromJson(row, record.requestId);
+      return PanelActionReceipt(
+        record: record,
+        state: rename.state,
+        saved: rename.saved,
+        results: const [],
+        action: rename.action,
+        scriptRename: rename,
+      );
+    }
     if (record.kind == 'script_file') {
       final file = PanelScriptFileReceipt.fromJson(row, record.requestId);
       return PanelActionReceipt(
@@ -290,6 +304,8 @@ class PanelActionRecoveryManager {
       'task_config' => '/api/task/config-requests/${record.requestId}',
       'task_save' => '/api/task/save-requests/${record.requestId}',
       'script_file' => '/api/script-file-actions/requests/${record.requestId}',
+      'script_rename' =>
+        '/api/script-rename-actions/requests/${record.requestId}',
       'global_env' => '/api/env/action-requests/${record.requestId}',
       'config_save' => '/api/config/action-requests/save/${record.requestId}',
       'config_apply' => '/api/config/action-requests/apply/${record.requestId}',

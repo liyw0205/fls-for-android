@@ -27,7 +27,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: liyw0205/fls
-          ref: c0816e0d791b50d60f7bd25a86387f3c8c207a4c
+          ref: 1beeb38ce8ceac2c4818be09d461061d011aa211
           path: .fls-pair
           persist-credentials: false
       - name: Check out exact older FLS for compatibility
@@ -57,6 +57,8 @@ jobs:
         run: flutter test test/panel_task_save_recovery_test.dart test/panel_task_save_recovery_view_test.dart
       - name: Verify original script file recovery
         run: flutter test test/panel_script_file_recovery_test.dart test/panel_script_file_recovery_view_test.dart
+      - name: Verify original rename and explicit recovery
+        run: flutter test test/panel_script_rename_recovery_test.dart test/panel_script_rename_recovery_view_test.dart
       - run: flutter test
         env:
           FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
