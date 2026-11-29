@@ -394,6 +394,7 @@ void main() {
                   .onPressed !=
               null,
         );
+        await tester.pumpAndSettle();
         expect(find.text('结果未知'), findsOneWidget);
         await revealScriptControl(tester, find.textContaining('GET https://'));
         await captureScriptLayout(tester, key, '$prefix-refresh-history');
