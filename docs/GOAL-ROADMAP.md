@@ -1,5 +1,10 @@
 # FLS APP 全量原生前端路线
 
+本批任务新建/编辑原回执与五字段索引已实现并推 develop，FLS `094ebb5` / `.5`
+配 APP `9b5ad6f` / `.131+145` 正在完整 CI，尚不计成功交付；准确状态见
+[任务保存恢复规格](PANEL-TASK-SAVE-RECOVERY-PLAN.md)。下一批继续
+[文件与脚本作业恢复](PANEL-FILE-RECOVERY-PLAN.md)，M6/M7 与原合并门槛不变。
+
 最新自动化成功配对为 FLS `047ece6` / `20261130.3`（208）与 APP `191ad89` / `0.1.130+144`：Native `46293588853` attempt2 全17 jobs及三打包成功，Android [46295442053](https://github.com/liyw0205/fls-for-android/actions/runs/46295442053)通过51项代理、87项通知配置、73项投递恢复门禁、全部1419项测试/格式/分析/APK。投递两次尝试独立原回执、八组实际HTTP、APK `15324183170`及16图基础检查/有限审阅见[通知恢复规格](PANEL-NOTIFY-RECOVERY-PLAN.md)，首轮进程就绪超时也保留。继续M5其他域、全量M6与M7，不能合并发布。
 
 2026-11-30 APP`.128`的87项门禁通过，但完整测试1344通过/1真实HTTP失败，暴露后端通知首次使用缺省字段503。FLS`.2`已按失败回归修复，APP`.129`重新配对完整成功，终态见文首；准确失败链和边界见[通知恢复规格](PANEL-NOTIFY-RECOVERY-PLAN.md)。单批通过不代替全量验收。

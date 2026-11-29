@@ -1,5 +1,11 @@
 # 原操作持久恢复
 
+新 task_save 类别的五字段索引及独立历史 DTO 已接入任务表单和本页，
+FLS `094ebb5` / `.5`、APP `9b5ad6f` / `.131+145` 正在完整 CI；本机真实新旧 HTTP
+已通过，尚未替代下述成功配对。见[任务保存恢复规格](PANEL-TASK-SAVE-RECOVERY-PLAN.md)。
+之后按[文件与脚本作业恢复方案](PANEL-FILE-RECOVERY-PLAN.md)继续，文件现值/改名 actual
+以及拉取加载时的现值推断均不能替代独立原回执。
+
 最新M5通知投递恢复配对：FLS `047ece6` / `20261130.3`，APP `191ad89` / `.130+144`。
 Android `46295442053`全部1419项/APK、Native `46293588853` attempt2 全17 jobs及三打包成功。
 配置/投递独立历史DTO与五字段索引、两次投递丢回复/清历史实际HTTP、开发APK
