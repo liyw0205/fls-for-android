@@ -54,7 +54,7 @@ def main():
                 for path in (base / '.task_config_requests').glob('*.json'):
                     originals[str(path)] = path.read_bytes()
                 if request.path != '/api/collection/save' and not (
-                        request.path == '/api/env/mutate' and request.json.get('request_id') == 'f' * 32):
+                        request.path == '/api/env/mutate' and (response.get_json(silent=True) or {}).get('request_id') == 'f' * 32):
                     response = jsonify(ok=False, msg='fixture response lost after commit')
                     response.status_code = 503
             return response
