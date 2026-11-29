@@ -1,0 +1,143 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:fls_for_android/main.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Future<void> loadScriptLayoutFonts() async {
+  final path = Platform.environment['FLS_UI_FONT'];
+  if (path == null) return;
+  await (FontLoader('Roboto')..addFont(
+        Future.value(ByteData.sublistView(await File(path).readAsBytes())),
+      ))
+      .load();
+  final mono = Platform.environment['FLS_UI_MONO_FONT'];
+  if (mono != null) {
+    await (FontLoader('monospace')..addFont(
+          Future.value(ByteData.sublistView(await File(mono).readAsBytes())),
+        ))
+        .load();
+  }
+  await (FontLoader(
+    'MaterialIcons',
+  )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
+}
+
+Future<GlobalKey> mountScriptLayout(
+  WidgetTester tester,
+  Size size,
+  Brightness brightness,
+  Widget home,
+) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  addTearDown(tester.view.resetViewInsets);
+  final key = GlobalKey();
+  await tester.pumpWidget(
+    RepaintBoundary(
+      key: key,
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: buildFlsTheme(brightness),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: home,
+      ),
+    ),
+  );
+  return key;
+}
+
+Future<void> captureScriptLayout(
+  WidgetTester tester,
+  GlobalKey key,
+  String name,
+) async {
+  final directory = Platform.environment['FLS_UI_ARTIFACT_DIR'];
+  if (directory == null) return;
+  await tester.runAsync(() async {
+    final image =
+        await (key.currentContext!.findRenderObject()! as RenderRepaintBoundary)
+            .toImage();
+    try {
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      await Directory(directory).create(recursive: true);
+      await File(
+        '$directory/$name.png',
+      ).writeAsBytes(data!.buffer.asUint8List());
+    } finally {
+      image.dispose();
+    }
+  });
+}
+
+Future<void> revealScriptControl(
+  WidgetTester tester,
+  Finder target, {
+  double delta = 100,
+}) async {
+  if (target.evaluate().isEmpty) {
+    final scrollable = find
+        .byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        )
+        .first;
+    await tester.scrollUntilVisible(target, delta, scrollable: scrollable);
+  }
+  await tester.ensureVisible(target);
+  await tester.pump(const Duration(milliseconds: 350));
+}
+
+Future<void> tapScriptControl(WidgetTester tester, Finder target) async {
+  await revealScriptControl(tester, target);
+  expect(target.hitTestable(), findsOneWidget);
+  await tester.tap(target);
+  await tester.pump();
+}
+
+Future<void> focusScriptField(WidgetTester tester, Finder field) async {
+  final editable = find.descendant(
+    of: field,
+    matching: find.byType(EditableText),
+  );
+  await tester.ensureVisible(editable);
+  await tester.pump(const Duration(milliseconds: 350));
+  final keyboardTop =
+      tester.view.physicalSize.height - tester.view.viewInsets.bottom;
+  var visible = tester
+      .getRect(editable)
+      .intersect(
+        Rect.fromLTWH(0, 56, tester.view.physicalSize.width, keyboardTop - 56),
+      );
+  for (final element
+      in find
+          .ancestor(of: editable, matching: find.byType(Scrollable))
+          .evaluate()) {
+    final object = element.findRenderObject();
+    if (object is RenderBox) {
+      visible = visible.intersect(
+        object.localToGlobal(Offset.zero) & object.size,
+      );
+    }
+  }
+  expect(visible.width, greaterThanOrEqualTo(32));
+  expect(visible.height, greaterThanOrEqualTo(32));
+  expect(
+    tester.hitTestOnBinding(visible.center).path.map((entry) => entry.target),
+    contains(tester.renderObject(editable)),
+  );
+  await tester.tapAt(visible.center);
+  await tester.pump(const Duration(milliseconds: 350));
+  expect(tester.widget<EditableText>(editable).focusNode.hasFocus, isTrue);
+}
