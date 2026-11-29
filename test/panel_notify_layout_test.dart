@@ -388,7 +388,9 @@ void main() {
           await _reveal(tester, find.text(_body));
           await captureScriptLayout(tester, key, '$prefix-revealed-body');
           final editable = find.descendant(
-            of: find.text(_body),
+            of: find.byWidgetPredicate(
+              (widget) => widget is SelectableText && widget.data == _body,
+            ),
             matching: find.byType(EditableText),
           );
           final rendered = tester
