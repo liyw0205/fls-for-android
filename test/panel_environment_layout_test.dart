@@ -153,6 +153,9 @@ void main() {
         await tapScriptControl(tester, find.text('运行器').first);
         await pumpUntilFound(tester, find.text('Node.js'));
         await captureScriptLayout(tester, key, '$prefix-runtimes');
+        final detail = find.text('.js · 当前容器尚未安装此运行器，将在当前环境补充安装');
+        await revealScriptControl(tester, detail);
+        expectScriptTextUnclipped(tester, detail);
         await tapScriptControl(tester, find.byTooltip('安装Node.js'));
         await pumpUntilFound(tester, find.text('运行器安装'));
         await _jobReady(tester, '已完成 · succeeded');
@@ -189,9 +192,11 @@ void main() {
         final key = await _mount(tester, size, brightness, api);
         await _packagesReady(tester);
         await _environmentTop(tester);
+        expectScriptSingleLineLabel(tester, find.text('运行器'));
         await tapScriptControl(tester, find.text('历史'));
         await pumpUntilFound(tester, find.textContaining('依赖安装 ·'));
         await captureScriptLayout(tester, key, '$prefix-history');
+        expectScriptSingleLineLabel(tester, find.text('运行器').last);
         await tapScriptControl(tester, find.text('运行器').last);
         await pumpUntilFound(tester, find.textContaining('运行器安装 ·'));
         await tapScriptControl(tester, find.text('依赖').last);

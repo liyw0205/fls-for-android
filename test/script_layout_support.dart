@@ -200,6 +200,43 @@ void expectScriptFieldTextVisible(
   );
 }
 
+void expectScriptSingleLineLabel(WidgetTester tester, Finder label) {
+  final paragraph = tester.renderObject<RenderParagraph>(
+    find.descendant(of: label, matching: find.byType(RichText)).first,
+  );
+  final natural = TextPainter(
+    text: paragraph.text,
+    textDirection: paragraph.textDirection,
+    textScaler: paragraph.textScaler,
+  )..layout();
+  expect(
+    paragraph.size.width + 1,
+    greaterThanOrEqualTo(natural.width),
+    reason: 'Option must fit without breaking: ${paragraph.text.toPlainText()}',
+  );
+  natural.dispose();
+}
+
+void expectScriptTextUnclipped(WidgetTester tester, Finder text) {
+  final paragraph = tester.renderObject<RenderParagraph>(
+    find.descendant(of: text, matching: find.byType(RichText)).first,
+  );
+  final natural = TextPainter(
+    text: paragraph.text,
+    textDirection: paragraph.textDirection,
+    textAlign: paragraph.textAlign,
+    textScaler: paragraph.textScaler,
+    strutStyle: paragraph.strutStyle,
+    textHeightBehavior: paragraph.textHeightBehavior,
+  )..layout(maxWidth: paragraph.size.width);
+  expect(
+    paragraph.size.height + 1,
+    greaterThanOrEqualTo(natural.height),
+    reason: 'Full text must remain readable: ${paragraph.text.toPlainText()}',
+  );
+  natural.dispose();
+}
+
 Future<void> expectScriptCjkGlyphs(WidgetTester tester, Finder field) async {
   if (Platform.environment['FLS_UI_FONT'] == null) return;
   final editable = find.descendant(

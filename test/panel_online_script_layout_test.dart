@@ -450,6 +450,8 @@ void main() {
         );
         await _loaded(tester);
         await captureScriptLayout(tester, key, '$prefix-task-history');
+        expectScriptSingleLineLabel(tester, find.text('任务导入'));
+        expectScriptSingleLineLabel(tester, find.text('外部任务同步'));
         await tapScriptControl(tester, find.text('外部任务同步'));
         await _loaded(tester);
         await tapScriptControl(tester, find.text(_script));
