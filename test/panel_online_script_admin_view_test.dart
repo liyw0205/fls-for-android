@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 
 import 'panel_test_http.dart';
+import 'script_layout_support.dart';
 
 void main() {
   const oldJson = '[{"id":"old"}]';
@@ -109,10 +110,8 @@ void main() {
 
     expect(find.text('缓存已被其他操作修改。当前草稿保留；可查看新版本后决定是否替换。'), findsOneWidget);
     expect(find.text('查看当前'), findsOneWidget);
-    expect(
-      tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      '[{"id":"draft"}]',
-    );
+    expect(editor.controller!.text, '[{"id":"draft"}]');
+    await revealScriptControl(tester, find.text('保存'));
     expect(
       tester
           .widget<FilledButton>(find.widgetWithText(FilledButton, '保存'))
@@ -121,15 +120,21 @@ void main() {
     );
     expect(sourceReads, 2);
 
-    await tester.tap(find.text('查看当前'));
+    await revealScriptControl(tester, find.text('查看当前'), delta: -100);
+    await tapScriptControl(tester, find.text('查看当前'));
     await tester.pump();
-    await tester.tap(find.text('使用服务器版本').last);
+    await tester.pump(const Duration(milliseconds: 350));
+    await tapScriptControl(
+      tester,
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('使用服务器版本'),
+      ),
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(
-      tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      currentJson,
-    );
+    expect(editor.controller!.text, currentJson);
+    await revealScriptControl(tester, find.text('保存'));
     expect(
       tester
           .widget<FilledButton>(find.widgetWithText(FilledButton, '保存'))

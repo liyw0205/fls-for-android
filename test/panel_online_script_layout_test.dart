@@ -72,7 +72,10 @@ void main() {
         await tapScriptControl(tester, find.text(_script));
         await _loaded(tester);
         _hideKeyboard(tester);
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await revealScriptControl(tester, find.text('文档'));
+        await pumpUntilFound(tester, find.text('每日归档结果。'));
         await revealScriptControl(tester, find.text('每日归档结果。'));
         await captureScriptLayout(tester, key, '$prefix-document');
         await tester.pageBack();
@@ -217,6 +220,7 @@ void main() {
         );
         await _loaded(tester);
         final editor = find.byType(TextField);
+        final draftController = tester.widget<TextField>(editor).controller!;
         await focusScriptField(tester, editor);
         await _keyboard(tester, size);
         await focusScriptField(tester, editor);
@@ -224,25 +228,28 @@ void main() {
         await captureScriptLayout(tester, key, '$prefix-source-keyboard');
         await tapScriptControl(tester, find.text('保存'));
         await pumpUntil(tester, () => reads == 2);
-        await pumpUntilFound(tester, find.text('查看当前'));
+        await revealScriptControl(tester, find.text('查看当前'), delta: -100);
         await captureScriptLayout(tester, key, '$prefix-source-conflict');
-        expect(tester.widget<TextField>(editor).controller!.text, _draft);
+        expect(draftController.text, _draft);
         await tapScriptControl(tester, find.text('查看当前'));
         await tester.pumpAndSettle();
         await revealScriptControl(tester, find.text(_current));
         await captureScriptLayout(tester, key, '$prefix-source-current');
         await tapScriptControl(tester, find.text('关闭'));
         await tester.pumpAndSettle();
-        expect(tester.widget<TextField>(editor).controller!.text, _draft);
+        expect(draftController.text, _draft);
+        await revealScriptControl(tester, find.text('保存'));
         expect(
           tester
               .widget<FilledButton>(find.widgetWithText(FilledButton, '保存'))
               .onPressed,
           isNull,
         );
+        await revealScriptControl(tester, find.text('保留草稿并继续'), delta: -100);
         await tapScriptControl(tester, find.text('保留草稿并继续'));
         await tester.pumpAndSettle();
-        expect(tester.widget<TextField>(editor).controller!.text, _draft);
+        expect(draftController.text, _draft);
+        await revealScriptControl(tester, find.text('保存'));
         expect(
           tester
               .widget<FilledButton>(find.widgetWithText(FilledButton, '保存'))

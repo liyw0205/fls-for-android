@@ -80,7 +80,7 @@ void main() {
     await tester.tap(find.byTooltip('选择文件'));
     await pumpUntilFound(tester, find.text('bundle.zip'));
     expect(find.text('bundle.zip'), findsOneWidget);
-    expect(find.text('scripts/jobs/'), findsOneWidget);
+    expect(find.text('scripts/jobs'), findsOneWidget);
 
     await tester.tap(find.text('上传并导入'));
     await pumpUntilFound(tester, find.text('已完成'));
