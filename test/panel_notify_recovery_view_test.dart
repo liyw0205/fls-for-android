@@ -297,8 +297,9 @@ void main() {
         baseUrl: 'https://fls.example',
         actionStore: store,
         client: panelMockClient((request) async {
-          if (request.url.path.endsWith('/installation'))
+          if (request.url.path.endsWith('/installation')) {
             return installationResponse();
+          }
           if (request.method == 'POST') {
             posts++;
             id = (jsonDecode(request.body) as Map)['request_id'] as String;
@@ -316,10 +317,12 @@ void main() {
               },
             });
           }
-          if (request.url.path.endsWith('/schema'))
+          if (request.url.path.endsWith('/schema')) {
             return _json(notifySchemaFixture());
-          if (request.url.path.endsWith('/settings/n'))
+          }
+          if (request.url.path.endsWith('/settings/n')) {
             return _json({'ok': true, 'item': notifyItemFixture()});
+          }
           return _json(notifyPageFixture());
         }),
       );
