@@ -217,7 +217,7 @@ void main() {
                 await pumpUntilFound(tester, find.text('Lost response'));
                 await tester.tap(find.text('查询原保存结果'));
               }
-              await tester.runAsync(() => entered.future);
+              await pumpUntil(tester, () => entered.isCompleted);
               if (interruption == 'background') {
                 await _background(tester);
                 expect(find.text('Private task'), findsNothing);
