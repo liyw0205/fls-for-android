@@ -353,6 +353,8 @@ void main() {
           );
           expect(label.hitTestable(), findsOneWidget);
           await tester.tap(label);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 350));
           await _loaded(tester);
           expect(
             DefaultTabController.of(tester.element(label)).index,

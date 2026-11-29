@@ -63,6 +63,8 @@ void main() {
           await revealScriptControl(tester, _field('变量名'));
           await focusScriptField(tester, _field('变量名'));
           await tester.enterText(_field('变量名'), 'ARCHIVE_LAYOUT_ENDPOINT');
+          await tester.pumpAndSettle();
+          await captureScriptLayout(tester, key, '$prefix-new-before-reveal');
           await tapScriptControl(tester, find.byTooltip('显示变量值'));
           await revealScriptControl(tester, _field('变量值'));
           await focusScriptField(tester, _field('变量值'));
