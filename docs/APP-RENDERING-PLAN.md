@@ -4,6 +4,8 @@
 
 M6首批五域导航、分组入口、管理页、列表状态保留、宽屏侧栏与系统/浅/深外观见 [工作区规格](PANEL-WORKSPACE-PLAN.md)，概览资源/异常及认证弹窗历史证据见 [概览规格](PANEL-DASHBOARD-PLAN.md)。接续脚本和管理等其余全部页面，并继续M5其他域恢复及M7固定签名/覆盖升级/用户验收。不合并main、不正式发布，下文较早批次保留为历史证据。
 
+当前脚本候选 `a4179a2` / `.107+121` 的 Android `46216999897` 终态失败，614项通过、4项失败，无新APK；最近成功包仍为`.105`。初始输入聚焦和拉取取消已通过，短横屏类型选择与改名引用编辑继续定位。新增56项布局用例、修正、失败证据与未覆盖页面见[脚本页面规格](PANEL-SCRIPT-PAGES-PLAN.md)，不计整个脚本域适配完成。
+
 > 最终目标是 Flutter 原生覆盖 FLS Web 中所有适用页面、表单、状态和操作；本文件记录原生信息架构、本机保留能力和当前/下一批对接。业务域全量清单、推进顺序与双仓合并门槛见 [GOAL-ROADMAP.md](GOAL-ROADMAP.md) 和 [FLS-FEATURE-MATRIX.md](FLS-FEATURE-MATRIX.md)。WebView 只作显式兼容入口，不计入原生覆盖。
 
 两仓继续使用各自 `develop`，最新候选见下段。历史 B2 配对基线为 FLS `ec318d8` / `20261126.12`、APP `394993b` / `0.1.56+70`，相关工作流与 214 项 APP 测试已通过，证据见 [备份规格](PANEL-BACKUP-PLAN.md#当前推进状态)。后续批次从 [DEVELOPMENT-GOALS.md](DEVELOPMENT-GOALS.md) 推进。全量目标仍是所有适用 FLS Web 业务原生渲染，不限版本或在线脚本；DeepSeek chat-demo 的主题方向也须统一覆盖所有已有和新迁移页面。
