@@ -89,6 +89,12 @@ void main() {
 
           for (final entry in ['面板控制', '面板时间']) {
             await _tap(tester, find.text(entry));
+            await pumpUntilFound(
+              tester,
+              entry == '面板控制'
+                  ? find.byType(PanelControlView)
+                  : find.byType(PanelTimeView),
+            );
             await _ready(tester);
             final title = _within(find.byType(AppBar), find.text(entry));
             expectScriptSingleLineLabel(tester, title);
@@ -111,8 +117,8 @@ void main() {
         final key = await _mount(tester, size, brightness, fixture, 'source');
         await _ready(tester);
         await _reveal(tester, find.text('源码维护作业'));
-        expectScriptSingleLineLabel(tester, find.text('源码维护作业'));
         await captureScriptLayout(tester, key, '$prefix-source-history');
+        expectScriptSingleLineLabel(tester, find.text('源码维护作业'));
         await _tap(tester, find.byTooltip('下一页作业'));
         final record = find.byKey(ValueKey('source-job-$_sourcePageId'));
         await pumpUntilFound(tester, record);
@@ -343,9 +349,14 @@ void main() {
           expect(fields, findsNWidgets(2));
           _keyboard(tester, size);
           await tester.pumpAndSettle();
-          await focusScriptField(tester, fields.at(0));
+          await captureScriptLayout(
+            tester,
+            key,
+            '$prefix-time-clock-before-input',
+          );
+          await _focusTimeField(tester, fields.at(0));
           await tester.enterText(fields.at(0), '9');
-          await focusScriptField(tester, fields.at(1));
+          await _focusTimeField(tester, fields.at(1));
           await tester.enterText(fields.at(1), '45');
           await tester.pump();
           expectScriptFieldTextVisible(tester, fields.at(1), '45');
@@ -441,6 +452,31 @@ void main() {
       );
     }
   }
+
+  testWidgets('time picker closes when the owning page is replaced', (
+    tester,
+  ) async {
+    final fixture = _Fixture();
+    await _mount(
+      tester,
+      const Size(320, 640),
+      Brightness.light,
+      fixture,
+      'time',
+    );
+    await _ready(tester);
+    await _select(
+      tester,
+      find.byKey(const ValueKey('time-mode')),
+      timeModeLabel('custom'),
+    );
+    await _tap(tester, find.byTooltip('选择时间'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TimePickerDialog), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    _expectReadOnly(tester, fixture);
+  });
 }
 
 String _id(int value) => value.toRadixString(16).padLeft(32, '0');
@@ -480,12 +516,15 @@ Future<GlobalKey> _mount(
 }
 
 Future<void> _ready(WidgetTester tester) async {
-  await pumpUntil(
-    tester,
-    () =>
-        find.byType(CircularProgressIndicator).evaluate().isEmpty &&
-        find.byType(LinearProgressIndicator).evaluate().isEmpty,
-  );
+  await pumpUntil(tester, () {
+    final refresh = find.byWidgetPredicate(
+      (widget) =>
+          widget is IconButton &&
+          const {'重新读取服务端信息', '重新读取面板信息', '重新读取面板时间'}.contains(widget.tooltip),
+    );
+    return refresh.evaluate().length == 1 &&
+        tester.widget<IconButton>(refresh).onPressed != null;
+  });
   await tester.pumpAndSettle();
 }
 
@@ -594,13 +633,60 @@ Future<void> _original(
     isNull,
   );
   await tester.enterText(field, id);
+  await tester.pump();
   await tester.pump(const Duration(milliseconds: 350));
-  expectScriptFieldTextVisible(tester, field, id);
   await captureScriptLayout(tester, key, image);
+  expectScriptFieldTextVisible(tester, field, id);
   await _tap(tester, _dialog(find.text('查询')));
   tester.view.resetViewInsets();
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 350));
+}
+
+Future<void> _focusTimeField(WidgetTester tester, Finder field) async {
+  final editable = _within(field, find.byType(EditableText));
+  await tester.ensureVisible(editable);
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 350));
+  final render = tester.state<EditableTextState>(editable).renderEditable;
+  final rect = render.localToGlobal(Offset.zero) & render.size;
+  var visible = rect.intersect(
+    Rect.fromLTWH(
+      0,
+      0,
+      tester.view.physicalSize.width,
+      tester.view.physicalSize.height - tester.view.viewInsets.bottom,
+    ),
+  );
+  for (final element
+      in find
+          .ancestor(of: editable, matching: find.byType(Scrollable))
+          .evaluate()) {
+    final scroll = element.findRenderObject()!;
+    if (scroll is RenderBox) {
+      visible = visible.intersect(
+        scroll.localToGlobal(Offset.zero) & scroll.size,
+      );
+    }
+  }
+  expect(
+    visible.width,
+    greaterThanOrEqualTo(32),
+    reason: '$rect, visible=$visible',
+  );
+  expect(
+    visible.height,
+    greaterThanOrEqualTo(32),
+    reason: '$rect, visible=$visible',
+  );
+  expect(
+    tester.hitTestOnBinding(visible.center).path.map((entry) => entry.target),
+    contains(render),
+    reason: 'Time input $rect, visible=$visible',
+  );
+  await tester.tapAt(visible.center);
+  await tester.pump();
+  expect(tester.widget<EditableText>(editable).focusNode.hasFocus, isTrue);
 }
 
 Future<void> _select(WidgetTester tester, Finder dropdown, String label) async {
