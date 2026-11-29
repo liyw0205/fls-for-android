@@ -96,7 +96,7 @@ class PanelScriptRenameReceipt {
 
   String get resultLabel => saved == true
       ? action == 'reload'
-            ? '原次重载检查点已保存'
+            ? '原次重载请求已处理'
             : '原次文件和任务引用已保存'
       : saved == false
       ? '原请求未执行写入'

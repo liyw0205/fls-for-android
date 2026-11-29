@@ -190,7 +190,14 @@ void main() {
             'rename-original-${brightness.name}-${size.width.toInt()}',
           );
           await tapScriptControl(tester, find.text('检查当前状态'));
-          await pumpUntilFound(tester, find.text('任务引用已保存，调度器待恢复'));
+          await pumpUntil(
+            tester,
+            () =>
+                liveReads == 1 &&
+                find.byType(LinearProgressIndicator).evaluate().isEmpty,
+          );
+          await revealScriptControl(tester, find.text('任务引用已保存，调度器待恢复'));
+          expect(find.text('任务引用已保存，调度器待恢复'), findsOneWidget);
           await revealScriptControl(tester, find.text('重载调度器'));
           await captureScriptLayout(
             tester,
