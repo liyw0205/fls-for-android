@@ -256,6 +256,7 @@ class PanelApiClient {
   String? _actionKind(String method, String path) {
     if (method != 'POST') return null;
     final route = Uri.parse(path).path;
+    if (route == '/api/env/mutate') return 'global_env';
     if (route == '/api/task/bulk-action' ||
         route.startsWith('/api/task/action/') ||
         route.startsWith('/api/collection/add-task/')) {

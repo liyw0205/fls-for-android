@@ -35,6 +35,7 @@ def main():
         app = load_app()
         from fls_manager import models
         models.save_tasks([sample_task('task-a', env={'PRIVATE': 'must-not-return'}, config_path='conf/recovery.yml')])
+        models.save_global_env({'PRIVATE_KEY': 'private-original'})
         config = base / 'scripts' / 'conf' / 'recovery.yml'
         config.parent.mkdir(parents=True, exist_ok=True)
         config.write_text('private=original\n', encoding='utf-8')
@@ -46,23 +47,31 @@ def main():
 
         @app.after_request
         def lose_reply(response):
-            if request.method == 'POST' and request.path.startswith(('/api/task/', '/api/collection/', '/api/tasks/')):
-                for directory in ('task_bulk_requests', 'collection_save_requests', 'collection_delete_requests'):
+            if request.method == 'POST' and request.path.startswith(('/api/task/', '/api/collection/', '/api/tasks/', '/api/env/mutate')):
+                for directory in ('task_bulk_requests', 'collection_save_requests', 'collection_delete_requests', 'global_env_requests'):
                     for path in (base / 'data' / directory).glob('*.json'):
-                        originals[str(path)] = path.read_bytes()
+                        originals.setdefault(str(path), path.read_bytes())
                 for path in (base / '.task_config_requests').glob('*.json'):
                     originals[str(path)] = path.read_bytes()
-                if request.path != '/api/collection/save':
+                if request.path != '/api/collection/save' and not (
+                        request.path == '/api/env/mutate' and request.json.get('request_id') == 'f' * 32):
                     response = jsonify(ok=False, msg='fixture response lost after commit')
                     response.status_code = 503
             return response
 
         control = Flask('action-evidence')
+        env_snapshot = {}
 
         @control.get('/evidence')
         def evidence():
+            env_files = {str(path): path.read_bytes() for path in (base / 'data').rglob('*')
+                         if path.is_file() and (path.name == 'global_env.json' or path.parent.name == 'global_env_requests')}
+            if not env_snapshot:
+                env_snapshot.update(env_files)
             return jsonify(requests=list(calls), pinned=models.get_task('task-a').get('pinned'),
                 config_saved=config.read_text(encoding='utf-8') == 'private=config-saved\n',
+                env_saved=models.load_global_env() == {'PRIVATE_KEY': 'private-later'},
+                env_files_unchanged=env_files == env_snapshot,
                 receipt_bytes_unchanged=all(Path(path).read_bytes() == raw for path, raw in originals.items()))
 
         server = make_server('127.0.0.1', 0, DispatcherMiddleware(control, {'/action-pair': app}), request_handler=QuietHandler)

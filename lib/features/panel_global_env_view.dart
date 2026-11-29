@@ -465,7 +465,12 @@ class _EnvWriteViewState extends State<_EnvWriteView>
         _pending = null;
       }
       _conflict = result?.conflict == true && result?.resolved == true;
-      _retryAllowed = result?.confirmRequired == true;
+      _retryAllowed =
+          result?.confirmRequired == true &&
+          _pending != null &&
+          await widget.manager.canRetryRequest(
+            _pending!['request_id'] as String,
+          );
       await _handleError(error);
     } catch (error) {
       await _handleError(error);
@@ -506,10 +511,14 @@ class _EnvWriteViewState extends State<_EnvWriteView>
         _finish(result);
         return;
       }
+      final retryAllowed =
+          (result.saved == false || result.state == 'missing') &&
+          await widget.manager.canRetryRequest(pending['request_id'] as String);
+      if (!mounted) return;
       setState(() {
-        _retryAllowed = result.saved == false || result.state == 'missing';
+        _retryAllowed = retryAllowed;
         _conflict = result.state == 'unknown';
-        _error = _retryAllowed ? '尚未确认保存，可核对后重试原提交。' : '结果未知且变量已变化，请核对面板当前内容。';
+        _error = _retryAllowed ? '尚未确认保存，可核对后重试原提交。' : '结果仍未知，请核对面板当前内容和原操作记录。';
       });
     } catch (error) {
       await _handleError(error);

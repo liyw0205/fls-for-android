@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:math';
 
 import '../models/panel_global_env.dart';
+import 'panel_action_recovery.dart';
+import 'panel_action_store.dart';
 import 'panel_api_client.dart';
 
 class PanelGlobalEnvManager {
@@ -52,6 +54,20 @@ class PanelGlobalEnvManager {
 
   Future<PanelEnvResult> status(String requestId) async {
     _id(requestId);
+    final record = await _recoveryRecord(requestId);
+    if (record != null) {
+      final receipt = await PanelActionRecoveryManager(
+        _api,
+        _api.actionStore!,
+      ).query(record);
+      return PanelEnvResult(
+        saved: receipt.saved,
+        resolved: receipt.state == 'recorded',
+        state: receipt.saved == true ? 'completed' : 'unknown',
+        changed: receipt.changedCount ?? 0,
+        skipped: receipt.skippedCount ?? 0,
+      );
+    }
     final path = '/api/env/requests/$requestId';
     final value = await _api.getJson(path);
     if (value is! Map<String, dynamic> ||
@@ -66,6 +82,30 @@ class PanelGlobalEnvManager {
       throw PanelApiException('变量提交状态格式无效', path: path);
     }
     return PanelEnvResult.fromJson(value);
+  }
+
+  Future<PanelActionRecord?> _recoveryRecord(String requestId) async {
+    final store = _api.actionStore;
+    if (store == null) return null;
+    try {
+      for (final record in await store.load(_api.panelId)) {
+        if (record.kind == 'global_env' && record.requestId == requestId) {
+          return record;
+        }
+      }
+    } catch (_) {
+      throw const PanelApiException('手机操作记录无法读取，未继续提交或推断结果');
+    }
+    return null;
+  }
+
+  Future<bool> canRetryRequest(String requestId) async {
+    _id(requestId);
+    try {
+      return await _recoveryRecord(requestId) == null;
+    } on PanelApiException {
+      return false;
+    }
   }
 
   Future<PanelEnvResult> mutate(Map<String, Object?> input) async {

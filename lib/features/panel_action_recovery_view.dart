@@ -131,6 +131,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
     'collection_save' => '保存合集',
     'collection_delete' => '删除合集',
     'task_config' => '保存任务配置',
+    'global_env' => '全局变量操作',
     _ => '任务操作',
   };
 
@@ -262,6 +263,20 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                         if (receipt != null) ...[
                           if (receipt.saved != null)
                             Text(receipt.saved! ? '原操作已保存' : '原操作未保存'),
+                          if (record.kind == 'global_env') ...[
+                            Text(switch (receipt.action) {
+                              'new' => '新增变量',
+                              'edit' => '编辑变量',
+                              'delete' => '删除变量',
+                              'replace' => '替换全部变量',
+                              'import' => '从任务导入变量',
+                              _ => '变量操作',
+                            }),
+                            if (receipt.changedCount != null)
+                              Text(
+                                '变更 ${receipt.changedCount} 项，跳过 ${receipt.skippedCount} 项',
+                              ),
+                          ],
                           if (receipt.reloadRequired)
                             const Text('原回执记录调度器仍需重新加载，请先核对当前状态'),
                           if (receipt.cleanupRequired)

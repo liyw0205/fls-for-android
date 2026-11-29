@@ -10,6 +10,8 @@ class PanelActionReceipt {
     this.action,
     this.reloadRequired = false,
     this.cleanupRequired = false,
+    this.changedCount,
+    this.skippedCount,
   });
 
   final PanelActionRecord record;
@@ -18,6 +20,8 @@ class PanelActionReceipt {
   final String? action;
   final bool reloadRequired;
   final bool cleanupRequired;
+  final int? changedCount;
+  final int? skippedCount;
   final List<({String targetId, String status})> results;
 
   factory PanelActionReceipt.fromJson(Object? value, PanelActionRecord record) {
@@ -32,7 +36,7 @@ class PanelActionReceipt {
         !row.containsKey('saved') ||
         (row['saved'] != null && row['saved'] is! bool) ||
         row['results'] is! List ||
-        (row['results'] as List).isEmpty ||
+        (record.kind != 'global_env' && (row['results'] as List).isEmpty) ||
         (row['results'] as List).length > 10000 ||
         (row.containsKey('reload_required') &&
             row['reload_required'] is! bool) ||
@@ -54,6 +58,26 @@ class PanelActionReceipt {
           'clear_collection',
         }.contains(row['action'])) {
       throw const FormatException('原任务操作无效');
+    }
+    if (record.kind == 'global_env' &&
+        (!const {
+              'new',
+              'edit',
+              'delete',
+              'replace',
+              'import',
+            }.contains(row['action']) ||
+            (row['results'] as List).isNotEmpty ||
+            (row['state'] == 'recorded'
+                ? row['saved'] != true ||
+                      row['changed_count'] is! int ||
+                      (row['changed_count'] as int) < 0 ||
+                      row['skipped_count'] is! int ||
+                      (row['skipped_count'] as int) < 0
+                : row['saved'] != null ||
+                      row['changed_count'] != null ||
+                      row['skipped_count'] != null))) {
+      throw const FormatException('原变量操作结论无效');
     }
     final results = <({String targetId, String status})>[];
     final ids = <String>{};
@@ -92,7 +116,15 @@ class PanelActionReceipt {
       record: record,
       state: row['state'] as String,
       saved: row['saved'] as bool?,
-      action: record.kind == 'task' ? row['action'] as String : null,
+      action: {'task', 'global_env'}.contains(record.kind)
+          ? row['action'] as String
+          : null,
+      changedCount: record.kind == 'global_env'
+          ? row['changed_count'] as int?
+          : null,
+      skippedCount: record.kind == 'global_env'
+          ? row['skipped_count'] as int?
+          : null,
       reloadRequired: row['reload_required'] == true,
       cleanupRequired: row['cleanup_required'] == true,
       results: List.unmodifiable(results),
@@ -122,6 +154,7 @@ class PanelActionRecoveryManager {
     final path = switch (record.kind) {
       'task' => '/api/task/requests/${record.requestId}',
       'task_config' => '/api/task/config-requests/${record.requestId}',
+      'global_env' => '/api/env/action-requests/${record.requestId}',
       'collection_save' => '/api/collection/requests/save/${record.requestId}',
       _ => '/api/collection/requests/delete/${record.requestId}',
     };

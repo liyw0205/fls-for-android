@@ -6,11 +6,12 @@ import 'package:fls_for_android/services/panel_action_recovery.dart';
 import 'package:fls_for_android/services/panel_action_store.dart';
 import 'package:fls_for_android/services/panel_api_client.dart';
 import 'package:fls_for_android/services/panel_tasks_manager.dart';
+import 'package:fls_for_android/services/panel_global_env_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-const _revision = 'af24e5eab9bb6e2902a8da949cd94e0f538a372a';
+const _revision = '081ac8d3332a0b850127550c0c12d1110599575e';
 
 void main() {
   final backend = Platform.environment['FLS_PAIR_ROOT'];
@@ -103,6 +104,32 @@ void main() {
           ),
           throwsA(isA<PanelApiException>()),
         );
+        final variables = PanelGlobalEnvManager(api);
+        final originalEnv = await variables.fetchContent(key: 'PRIVATE_KEY');
+        await expectLater(
+          variables.mutate({
+            'action': 'edit',
+            'request_id': 'e' * 32,
+            'version': originalEnv.version,
+            'original_key': 'PRIVATE_KEY',
+            'key': 'PRIVATE_KEY',
+            'value': 'private-first',
+          }),
+          throwsA(isA<PanelApiException>()),
+        );
+        final laterEnv = await variables.fetchContent(key: 'PRIVATE_KEY');
+        await variables.mutate({
+          'action': 'edit',
+          'request_id': 'f' * 32,
+          'version': laterEnv.version,
+          'original_key': 'PRIVATE_KEY',
+          'key': 'PRIVATE_KEY',
+          'value': 'private-later',
+        });
+        final beforeRecovery = await http.get(
+          Uri.parse(fixture['evidence_url'] as String),
+        );
+        expect(beforeRecovery.statusCode, 200);
         final credentials = api.sessionCredentials;
         api.close();
         api = PanelApiClient(
@@ -116,12 +143,18 @@ void main() {
           const SharedPanelActionStore(),
         );
         final records = await manager.load();
-        expect(records, hasLength(4));
+        expect(records, hasLength(6));
         for (final record in records) {
           final result = await manager.query(record);
           expect(result.saved, isTrue);
           expect(result.state, 'recorded');
-          expect(result.results.single.status, 'succeeded');
+          if (record.kind == 'global_env') {
+            expect(result.action, 'edit');
+            expect(result.changedCount, 1);
+            expect(result.results, isEmpty);
+          } else {
+            expect(result.results.single.status, 'succeeded');
+          }
         }
         final prefs = await SharedPreferences.getInstance();
         final local = prefs.getString(SharedPanelActionStore.storageKey)!;
@@ -129,6 +162,8 @@ void main() {
         expect(local, isNot(contains('must-not-return')));
         expect(local, isNot(contains('config-saved')));
         expect(local, isNot(contains('recovery.yml')));
+        expect(local, isNot(contains('PRIVATE_KEY')));
+        expect(local, isNot(contains(originalEnv.version)));
         final evidence =
             jsonDecode(
                   (await http.get(
@@ -138,6 +173,8 @@ void main() {
                 as Map<String, dynamic>;
         expect(evidence['pinned'], isTrue);
         expect(evidence['config_saved'], isTrue);
+        expect(evidence['env_saved'], isTrue);
+        expect(evidence['env_files_unchanged'], isTrue);
         expect(evidence['receipt_bytes_unchanged'], isTrue);
         final mutations = (evidence['requests'] as List)
             .cast<Map>()
@@ -152,10 +189,19 @@ void main() {
           '/api/collection/save',
           '/api/collection/delete/${details.collection.id}',
           '/api/tasks/task-a/config-file',
+          '/api/env/mutate',
+          '/api/env/mutate',
         ]);
         expect(
           (await manager.load()).map((record) => record.requestId),
-          unorderedEquals(['a' * 32, 'b' * 32, 'c' * 32, 'd' * 32]),
+          unorderedEquals([
+            'a' * 32,
+            'b' * 32,
+            'c' * 32,
+            'd' * 32,
+            'e' * 32,
+            'f' * 32,
+          ]),
         );
       } finally {
         api?.close();

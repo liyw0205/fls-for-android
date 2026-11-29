@@ -21,6 +21,7 @@ class PanelActionRecord {
   static const kinds = {
     'task',
     'task_config',
+    'global_env',
     'collection_save',
     'collection_delete',
   };
