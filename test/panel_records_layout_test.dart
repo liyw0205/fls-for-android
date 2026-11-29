@@ -252,6 +252,7 @@ void main() {
         await _reveal(tester, find.text('没有匹配的日志内容'), PanelLogFileView);
         expect(find.text('没有匹配的日志内容').hitTestable(), findsOneWidget);
         await _capture(tester, key, '$prefix-log-empty-keyboard');
+        await _reveal(tester, field, PanelLogFileView, delta: -100);
         await _focus(tester, field);
         await _tap(tester, find.byTooltip('清除搜索'), PanelLogFileView);
         FocusManager.instance.primaryFocus?.unfocus();
@@ -387,6 +388,7 @@ void main() {
           );
           await _tap(tester, find.text('确认清理'), PanelLogCleanupView);
           await tester.pumpAndSettle();
+          await _readDeletionWarning(tester);
           expect(find.text('确认删除').hitTestable(), findsOneWidget);
           expect(find.text('取消').hitTestable(), findsOneWidget);
           await _capture(
@@ -415,7 +417,12 @@ Finder _line(String text) => find.byWidgetPredicate(
       widget.textSpan?.toPlainText().contains(text) == true,
 );
 
-Future<void> _reveal(WidgetTester tester, Finder target, Type page) async {
+Future<void> _reveal(
+  WidgetTester tester,
+  Finder target,
+  Type page, {
+  double delta = 100,
+}) async {
   if (target.hitTestable().evaluate().isEmpty) {
     final scrollable = find
         .descendant(
@@ -427,7 +434,7 @@ Future<void> _reveal(WidgetTester tester, Finder target, Type page) async {
           ),
         )
         .first;
-    await tester.scrollUntilVisible(target, 100, scrollable: scrollable);
+    await tester.scrollUntilVisible(target, delta, scrollable: scrollable);
   }
   await tester.ensureVisible(target);
   await tester.pumpAndSettle();
@@ -467,6 +474,34 @@ Future<void> _focus(WidgetTester tester, Finder field) async {
   await tester.tapAt(visible.center);
   await tester.pumpAndSettle();
   expect(tester.widget<EditableText>(editable).focusNode.hasFocus, isTrue);
+}
+
+Future<void> _readDeletionWarning(WidgetTester tester) async {
+  const warning = '删除后无法恢复。';
+  final text = find.byWidgetPredicate(
+    (widget) => widget is Text && (widget.data?.endsWith(warning) ?? false),
+  );
+  await Scrollable.ensureVisible(tester.element(text), alignment: 1);
+  await tester.pumpAndSettle();
+  final paragraph = tester.renderObject<RenderParagraph>(text);
+  final length = tester.widget<Text>(text).data!.length;
+  final boxes = paragraph.getBoxesForSelection(
+    TextSelection(baseOffset: length - warning.length, extentOffset: length),
+  );
+  final scroller = find
+      .ancestor(of: text, matching: find.byType(SingleChildScrollView))
+      .first;
+  final viewport = tester.getRect(scroller);
+  for (final box in boxes) {
+    final rect = box.toRect().shift(paragraph.localToGlobal(Offset.zero));
+    expect(viewport.intersect(rect).height, closeTo(rect.height, 1));
+    expect(viewport.intersect(rect).width, closeTo(rect.width, 1));
+    expect(
+      tester.hitTestOnBinding(rect.center).path.map((entry) => entry.target),
+      contains(paragraph),
+    );
+  }
+  expect(boxes, isNotEmpty);
 }
 
 Future<GlobalKey> _mount(

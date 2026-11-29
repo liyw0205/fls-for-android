@@ -767,20 +767,31 @@ class PanelRecordsViewState extends State<PanelRecordsView>
 
   Widget _detailRow(String label, String value) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 5),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 74,
-          child: Text(
-            label,
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
+    child: LayoutBuilder(
+      builder: (context, constraints) {
+        final scaler = MediaQuery.textScalerOf(context);
+        final labelWidget = Text(
+          label,
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
-        ),
-        Expanded(child: SelectableText(value.isEmpty ? '-' : value)),
-      ],
+        );
+        final valueWidget = SelectableText(value.isEmpty ? '-' : value);
+        if (constraints.maxWidth < scaler.scale(320)) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [labelWidget, const SizedBox(height: 4), valueWidget],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(width: scaler.scale(92), child: labelWidget),
+            const SizedBox(width: 12),
+            Expanded(child: valueWidget),
+          ],
+        );
+      },
     ),
   );
 }
