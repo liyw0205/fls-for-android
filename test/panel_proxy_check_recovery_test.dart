@@ -30,7 +30,7 @@ Map<String, dynamic> checkReceipt({
   'retry_of': retryOf,
   'completed': status == 'unknown' ? 1 : 2,
   'total': 2,
-  'items': [
+  'items': <Map<String, dynamic>>[
     for (var index = 1; index <= 2; index++)
       {
         'index': index,
@@ -221,7 +221,7 @@ void main() {
       row['error_code'] = 'start_failed';
       row['completed'] = 0;
       for (final item in row['items'] as List) {
-        (item as Map).addAll({
+        (item as Map<String, dynamic>).addAll({
           'status': 'unknown',
           'reachable': null,
           'http_success': null,
@@ -281,7 +281,7 @@ void main() {
       ]) {
         final row = checkReceipt();
         (row['items'] as List)[0] = {
-          ...(row['items'] as List)[0] as Map,
+          ...(row['items'] as List)[0] as Map<String, dynamic>,
           ...change,
         };
         expect(

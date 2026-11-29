@@ -328,7 +328,7 @@ void main() {
             responseStatus,
           ),
         );
-        await tester.pumpAndSettle();
+        await pumpUntilFound(tester, find.text('未提交'));
         expect(posts, 1);
         expect(unauthorized, 0);
         expect(
@@ -336,8 +336,10 @@ void main() {
           hasLength(1),
         );
         expect(find.text('未提交'), findsOneWidget);
+        expect(find.text('受理结果待核对'), findsOneWidget);
+        expect(find.text('已处理 0 / 2'), findsOneWidget);
         await foreground(tester);
-        await tester.pumpAndSettle();
+        await pumpUntilFound(tester, find.text('已处理 1 / 2'));
         expect(posts, 1);
         expect(unauthorized, 0);
         expect(find.text('已处理 1 / 2'), findsOneWidget);
@@ -404,7 +406,8 @@ void main() {
             responseStatus,
           ),
         );
-        await tester.pumpAndSettle();
+        await pumpUntil(tester, () => body.isEmpty);
+        expect(reads, 0);
         expect(unauthorized, 0);
         expect(find.text('old-reply'), findsNothing);
         expect(body, isEmpty);
