@@ -56,7 +56,7 @@ void main() {
         });
         addTearDown(api.close);
         final key = await _mount(tester, size, brightness, api);
-        await pumpUntilFound(tester, find.text(_package));
+        await _packagesReady(tester);
         await captureScriptLayout(tester, key, '$prefix-dependencies');
         expect(tester.takeException(), isNull);
         await tapScriptControl(tester, find.byTooltip('下一页'));
@@ -148,7 +148,8 @@ void main() {
         });
         addTearDown(api.close);
         final key = await _mount(tester, size, brightness, api);
-        await pumpUntilFound(tester, find.text(_package));
+        await _packagesReady(tester);
+        await _environmentTop(tester);
         await tapScriptControl(tester, find.text('运行器').first);
         await pumpUntilFound(tester, find.text('Node.js'));
         await captureScriptLayout(tester, key, '$prefix-runtimes');
@@ -186,7 +187,8 @@ void main() {
         });
         addTearDown(api.close);
         final key = await _mount(tester, size, brightness, api);
-        await pumpUntilFound(tester, find.text(_package));
+        await _packagesReady(tester);
+        await _environmentTop(tester);
         await tapScriptControl(tester, find.text('历史'));
         await pumpUntilFound(tester, find.textContaining('依赖安装 ·'));
         await captureScriptLayout(tester, key, '$prefix-history');
@@ -243,7 +245,7 @@ void main() {
         await tapScriptControl(tester, find.text('取消作业'));
         await tester.pump(const Duration(milliseconds: 350));
         await tapScriptControl(tester, find.text('请求取消'));
-        await pumpUntilFound(tester, find.text('已取消 · cancelled'));
+        await _jobReady(tester, '已取消 · cancelled');
         expect(cancels, 1);
         expect(queries, 1);
         expect(tester.takeException(), isNull);
@@ -313,7 +315,7 @@ void main() {
         await tapScriptControl(tester, find.text('明确重试'));
         await tester.pumpAndSettle();
         await tapScriptControl(tester, find.text('确认重试'));
-        await pumpUntilFound(tester, find.text('已完成 · succeeded'));
+        await _jobReady(tester, '已完成 · succeeded');
         expect(confirmations, 1);
         expect(retries, 1);
         expect(tester.takeException(), isNull);
@@ -370,6 +372,23 @@ Finder _field(String label) => find.byWidgetPredicate(
 Finder _hint(String hint) => find.byWidgetPredicate(
   (widget) => widget is TextField && widget.decoration?.hintText == hint,
 );
+
+Future<void> _packagesReady(WidgetTester tester) async {
+  await pumpUntilFound(tester, find.byType(SliverList));
+  await revealScriptControl(tester, find.text(_package));
+}
+
+Future<void> _environmentTop(WidgetTester tester) async {
+  final scrollable = find
+      .descendant(
+        of: find.byType(CustomScrollView),
+        matching: find.byType(Scrollable),
+      )
+      .first;
+  final position = tester.state<ScrollableState>(scrollable).position;
+  position.jumpTo(position.minScrollExtent);
+  await tester.pump(const Duration(milliseconds: 350));
+}
 
 Future<void> _jobReady(WidgetTester tester, String status) async {
   await tester.pump();
