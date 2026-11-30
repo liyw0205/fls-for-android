@@ -277,7 +277,7 @@ void main() {
             null,
       );
       await tapScriptControl(tester, find.text('核对剩余范围'));
-      await pumpUntilFound(tester, find.text('继续删除'));
+      await pumpUntilFound(tester, find.text('剩余删除范围'));
       await tapScriptControl(tester, find.byType(CheckboxListTile));
       await tapScriptControl(tester, find.text('继续删除'));
       await tapScriptControl(tester, find.text('确认删除'));
