@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:fls_for_android/features/panel_backup_view.dart';
+import 'package:fls_for_android/features/panel_action_recovery_view.dart';
+import 'package:fls_for_android/services/panel_action_recovery.dart';
 import 'package:fls_for_android/services/panel_action_store.dart';
 import 'package:fls_for_android/services/panel_backup_manager.dart';
 import 'package:flutter/material.dart';
@@ -13,6 +15,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'panel_backup_action_recovery_test.dart';
 import 'panel_backup_preflight_recovery_test.dart';
+import 'panel_backup_original_view_test.dart' show waitForBackupQuery;
+import 'panel_backup_preflight_view_test.dart' show savePreflightIdentity;
+import 'panel_action_recovery_test.dart' show requestId;
 import 'panel_test_http.dart';
 import 'script_layout_support.dart';
 
@@ -95,6 +100,60 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   testWidgets(
+    'reconstructed index opens checked ready archive without uploading or restoring',
+    (tester) async {
+      await savePreflightIdentity();
+      final fixture = PreflightFlowFixture()..uploadId = requestId;
+      final api = recordedBackupApi((request) async {
+        if (request.url.path.endsWith('/preflights/$requestId')) {
+          fixture.calls.add(request);
+          return backupJson(currentPreflightPayload());
+        }
+        return fixture.handle(request);
+      });
+      addTearDown(api.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PanelActionRecoveryView(
+            manager: PanelActionRecoveryManager(
+              api,
+              const SharedPanelActionStore(),
+            ),
+            onUnauthorized: (_) async {},
+          ),
+        ),
+      );
+      await pumpUntilFound(tester, find.text('备份预检查上传与取消'));
+      expect(fixture.calls, isEmpty);
+      await tapScriptControl(tester, find.byTooltip('查询原请求'));
+      await pumpUntilFound(tester, find.text('预检查上传已受理'));
+      expect(find.text('打开预检查'), findsNothing);
+      await tapScriptControl(tester, find.byTooltip('核对当前预检查'));
+      await pumpUntilFound(tester, find.text('打开预检查'));
+      await waitForBackupQuery(tester);
+      await tapScriptControl(tester, find.text('打开预检查'));
+      await pumpUntilFound(tester, find.text('恢复范围'));
+      await tester.pumpAndSettle();
+      expect(find.text('private.zip'), findsOneWidget);
+      expect(find.text('配置数据'), findsOneWidget);
+      expect(fixture.calls.every((call) => call.method == 'GET'), true);
+      expect(
+        fixture.calls
+            .where((call) => call.url.path.endsWith('/preflights/$requestId'))
+            .length,
+        1,
+      );
+      expect(
+        (await const SharedPanelActionStore().load(
+          api.panelId,
+        )).single.toJson().length,
+        5,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'native upload and cancel lost replies query only original until explicit current click',
     (tester) async {
       final directory = await tester.runAsync(
@@ -140,6 +199,19 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('预检查备份'));
       await pumpUntilFound(tester, find.byTooltip('查询原预检查结果'));
+      await pumpUntil(
+        tester,
+        () =>
+            tester
+                .widget<IconButton>(
+                  find.byWidgetPredicate(
+                    (widget) =>
+                        widget is IconButton && widget.tooltip == '查询原预检查结果',
+                  ),
+                )
+                .onPressed !=
+            null,
+      );
       await tester.pumpAndSettle();
       expect(
         fixture.calls.where((r) => r.url.path.contains('/preflights/')),
@@ -160,6 +232,22 @@ void main() {
         () =>
             fixture.cancelId != null &&
             find.byTooltip('查询原预检查结果').evaluate().length == 2,
+      );
+      await pumpUntil(
+        tester,
+        () =>
+            tester
+                .widget<IconButton>(
+                  find
+                      .byWidgetPredicate(
+                        (widget) =>
+                            widget is IconButton &&
+                            widget.tooltip == '查询原预检查结果',
+                      )
+                      .last,
+                )
+                .onPressed !=
+            null,
       );
       await tester.pumpAndSettle();
       expect(fixture.calls.where((r) => r.method == 'POST').length, 2);

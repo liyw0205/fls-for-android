@@ -98,6 +98,64 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
   for (final action in ['upload', 'cancel']) {
     test(
+      '$action direct response records admission without reading current state',
+      () async {
+        final file = await preflightArchive();
+        var posts = 0;
+        final api = recordedBackupApi((request) async {
+          if (request.url.path.endsWith('/preflight-action-capabilities')) {
+            return backupJson(preflightCapabilities());
+          }
+          expect(request.method, 'POST');
+          posts++;
+          return backupJson({
+            'ok': true,
+            'receipt': preflightOriginal(action: action),
+          }, 202);
+        });
+        addTearDown(api.close);
+        final manager = PanelBackupManager(api);
+        final result =
+            await submitPreflight(manager, file, action)
+                as PanelBackupPreflightReceipt;
+        expect(result.status, 'accepted');
+        expect(
+          manager.recovery.find(requestId)!.preflightOriginal,
+          same(result),
+        );
+        expect(manager.recovery.find(requestId)!.canReview, true);
+        expect(posts, 1);
+      },
+    );
+
+    test(
+      '$action explicit recorded request cannot bypass missing phone store',
+      () async {
+        final file = await preflightArchive();
+        var calls = 0;
+        final api = recordedBackupApi((_) async {
+          calls++;
+          return backupJson({'ok': false});
+        }, store: null);
+        addTearDown(api.close);
+        final pending = action == 'upload'
+            ? api.postMultipartFile(
+                '/api/backup/native/preflights',
+                filePath: file.path,
+                filename: 'private.zip',
+                fields: {'preflight_id': requestId, 'record_result': 'true'},
+                onProgress: (_, _) {},
+              )
+            : api.postJson(
+                '/api/backup/native/preflights/$preflightTarget/cancel',
+                {'request_id': requestId, 'record_result': true},
+              );
+        await expectLater(pending, throwsA(isA<PanelApiException>()));
+        expect(calls, 0);
+      },
+    );
+
+    test(
       '$action exact DTO refuses cross protocol, invalid target and outcome',
       () {
         final row = preflightOriginal(action: action);

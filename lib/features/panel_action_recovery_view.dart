@@ -19,6 +19,7 @@ import '../services/panel_log_cleanup_actions.dart';
 import 'panel_log_cleanup_recovery.dart';
 import '../services/panel_backup_manager.dart';
 import 'panel_backup_original_view.dart';
+import 'panel_backup_view.dart';
 
 class PanelActionRecoveryView extends StatefulWidget {
   const PanelActionRecoveryView({
@@ -369,6 +370,21 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                                   _active &&
                                   _records?.contains(record) == true,
                               onUnauthorized: widget.onUnauthorized,
+                              onOpenPreflight: (current) {
+                                final manager = PanelBackupManager(
+                                  widget.manager.api,
+                                );
+                                final onUnauthorized = widget.onUnauthorized;
+                                Navigator.of(context).push<void>(
+                                  MaterialPageRoute(
+                                    builder: (_) => PanelBackupView(
+                                      manager: manager,
+                                      initialPreflight: current,
+                                      onUnauthorized: onUnauthorized,
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
                           if (receipt.backup case final backup?)
                             PanelBackupOriginalView(

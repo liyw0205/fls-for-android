@@ -80,6 +80,7 @@ void main() {
                     expectedInstallation: installationId,
                     isCurrent: () => true,
                     onUnauthorized: (_) async {},
+                    onOpenPreflight: action == 'upload' ? (_) {} : null,
                   ),
                 ),
               ),

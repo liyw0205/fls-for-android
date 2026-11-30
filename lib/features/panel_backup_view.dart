@@ -18,16 +18,19 @@ class PanelBackupView extends StatelessWidget {
     super.key,
     required this.manager,
     required this.onUnauthorized,
+    this.initialPreflight,
   });
 
   final PanelBackupManager manager;
   final Future<void> Function(Object error) onUnauthorized;
+  final PanelBackupPreflight? initialPreflight;
 
   @override
   Widget build(BuildContext context) => _PanelBackupSession(
     key: ObjectKey(manager),
     manager: manager,
     onUnauthorized: onUnauthorized,
+    initialPreflight: initialPreflight,
   );
 }
 
@@ -36,10 +39,12 @@ class _PanelBackupSession extends StatefulWidget {
     super.key,
     required this.manager,
     required this.onUnauthorized,
+    this.initialPreflight,
   });
 
   final PanelBackupManager manager;
   final Future<void> Function(Object error) onUnauthorized;
+  final PanelBackupPreflight? initialPreflight;
 
   @override
   State<_PanelBackupSession> createState() => _PanelBackupViewState();
@@ -94,7 +99,18 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     _background = lifecycle != null && lifecycle != AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
-    _tabs = TabController(length: 4, vsync: this);
+    final initial = widget.initialPreflight;
+    if (initial != null) {
+      _preflight = initial;
+      _preflightRequestId = initial.requestId;
+      _preflightQueryAvailable = true;
+      _restoreItems.addAll(initial.items);
+    }
+    _tabs = TabController(
+      length: 4,
+      initialIndex: initial == null ? 0 : 2,
+      vsync: this,
+    );
     unawaited(_load());
   }
 

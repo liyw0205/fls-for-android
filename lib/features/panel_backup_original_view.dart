@@ -19,7 +19,8 @@ class PanelBackupOriginalView extends StatefulWidget {
   }) : preflight = false,
        initialPreflightReceipt = null,
        onPreflightReceipt = null,
-       onCurrentPreflight = null;
+       onCurrentPreflight = null,
+       onOpenPreflight = null;
 
   const PanelBackupOriginalView.preflight({
     super.key,
@@ -31,6 +32,7 @@ class PanelBackupOriginalView extends StatefulWidget {
     this.initialPreflightReceipt,
     this.onPreflightReceipt,
     this.onCurrentPreflight,
+    this.onOpenPreflight,
   }) : preflight = true,
        initialReceipt = null,
        onReceipt = null;
@@ -46,6 +48,7 @@ class PanelBackupOriginalView extends StatefulWidget {
   final PanelBackupPreflightReceipt? initialPreflightReceipt;
   final ValueChanged<PanelBackupPreflightReceipt>? onPreflightReceipt;
   final ValueChanged<PanelBackupPreflight>? onCurrentPreflight;
+  final ValueChanged<PanelBackupPreflight>? onOpenPreflight;
 
   @override
   State<PanelBackupOriginalView> createState() =>
@@ -145,6 +148,7 @@ class _PanelBackupOriginalViewState extends State<PanelBackupOriginalView>
       _busy = true;
       if (current) {
         _currentError = null;
+        _currentPreflight = null;
       } else {
         _originalError = null;
       }
@@ -349,6 +353,18 @@ class _PanelBackupOriginalViewState extends State<PanelBackupOriginalView>
             Text(
               _currentError!,
               style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          if (_currentPreflight?.status == 'ready' &&
+              widget.onOpenPreflight != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _visible && !_busy
+                    ? () => widget.onOpenPreflight!(_currentPreflight!)
+                    : null,
+                icon: const Icon(Icons.open_in_new),
+                label: const Text('打开预检查'),
+              ),
             ),
         ],
         if (_busy) const LinearProgressIndicator(),
