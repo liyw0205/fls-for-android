@@ -285,12 +285,14 @@ void main() {
       expect(posts, 1);
       expect(remaining, 1);
       expect(continued, isNot(requestId));
-      final original = await tester.runAsync(
-        () => PanelDirectoryDeleteManager(
-          api,
-        ).original(requestId, installationId),
+      String? originalStatus;
+      unawaited(
+        PanelDirectoryDeleteManager(api)
+            .original(requestId, installationId)
+            .then((receipt) => originalStatus = receipt.status),
       );
-      expect(original!.status, 'partial');
+      await pumpUntil(tester, () => originalStatus != null);
+      expect(originalStatus, 'partial');
       expect(tester.takeException(), isNull);
     },
   );
