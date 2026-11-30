@@ -1,5 +1,39 @@
 # 备份恢复与现场维护的跨重启恢复
 
+2026-12-01 R1 修正候选：APP `0.1.149+163` 接续三动作独立原结果、五字段索引、
+确认与发送门禁、原生原结果/当前恢复及统一恢复入口。全部 18 份新端 HTTP 测试
+固定 FLS `fc986f6ff94fcca6f3e75f4c51379ad21206b759` / `20261201.6`（237）；
+上一协议 `6efd7df` 和未开放恢复的 `ec318d8` 保持固定。本候选尚未完整验证，
+三条入口暂不关闭，备份剩余十条和全量 M5/M6/M7 继续开放。
+
+上一 APP `6cd7976` / `0.1.148+162` 的 Android `46522831634` 终态失败：恢复
+专项 86 通过、22 失败，后续全量测试/APK 未执行。十二项 manager 替换等待未
+完成真实异步响应，八项断言误将合法 POST 算作当前 GET；另两项真实 HTTP 暴露
+脚本事务 prepared 时的 Cookie 认证阻断及上一协议的相同限制，不能全归为测试问题。
+修正测试等待和 GET 过滤后保留零额外 POST、迟到回包隔离及精确动作次数断言。
+
+FLS `.6` 只为认证配置和只读原生会话显式允许未影响 data 的脚本事务，仍持有共享
+目录租约；普通读写、会话写入、数据事务、坏事务和锁升级继续阻断。新增无环境
+Token、Cookie/CSRF、安装身份、验证/过期/凭据变更、损坏事务和嵌套访问回归。
+本机相关 135 项/161 子用例及另增嵌套访问 1 项通过；修复前确切 `6a972e7`
+重新运行新增 Cookie 测试仍为 503。Native `46525864387` 和三打包正在验证。
+
+FLS `6a972e7ad722ed79bd27defede1c5ced4b86eb65` 的 Native `46519706422` 已终态
+21/21 jobs 成功；Linux 完整回归 1256 passed、1 skipped、1226 subtests，双平台
+备份原结果专项各 108 项（Linux 206、Windows 205 子用例）。Module `46519706412`、
+Desktop `46519706630`、EXE `46519706362` 实际打包成功，正式发布跳过。
+前一 R1 后端 `9296e6f` / `.4` 的 Native `46514565988` 为 20/21 成功，Linux
+1254 passed、1 failed、1 skipped；失败是旧在线安装停止测试假定请求线程先结束
+进程。`.5` 以 Event 固定请求先停止和 worker 先停止两种路径，保留真实 SIGTERM、
+线程退出和持久终态断言，产品停止逻辑未改；本机相关 119 项/43 子用例通过。
+
+隔离 HTTP fixture 改用真实 Cookie/CSRF 自测：新 `.6` 八场景通过，包含真实归档、
+脚本目录提交/回滚/终态收尾、人工声明保存和三动作效果后原结果保存失败。上一
+协议五场景中四项实际完成，一项 prepared 脚本返回 panel_storage_busy，验证原
+事务、记录和两份目录均未改变；不伪装为旧版恢复成功，也不绕过认证。最旧端能力
+404 且 restore_enabled=false。请求在认证前计数，只遮蔽成功 POST 的响应，错误
+保持真实；尚不等于 Flutter 配对测试或 Android 用户验收通过。
+
 本方案接续[备份规格](PANEL-BACKUP-PLAN.md)中的预检查上传/取消，覆盖其余十条
 写入口。预检查已由 APP `4e14746` / FLS `6efd7df` 的完整 CI/APK 和有限画面审阅
 完成自动化配对。源码核对基线为 FLS `6efd7df37d06b95abdd53eca9eb8d1b6e4431511`，实际
@@ -19,7 +53,7 @@
 ## R1 接口与接入点
 
 R1 采用独立 `backup_restore` 协议，不扩大现有 `backup` 或 `backup_preflight`
-的严格动作集合。计划新增 `GET /restore-action-capabilities` 和
+的严格动作集合。已新增 `GET /restore-action-capabilities` 和
 `GET /restore-action-requests/<request_id>`，路径前缀仍为 `/api/backup/native`。
 能力版本为 1，动作集合固定为 `submit`、`resolve`、`recover_directories`，声明独立
 原结果、4096 条及单条 16 KiB 上限、不自动淘汰；适用现有认证、安装身份和占用门禁。
@@ -92,6 +126,40 @@ APP 复用当前表单与确认流程，派发前持久登记并再次核对身�
 原请求结果与明确点击读取的当前恢复/现场分区展示；受理不显示为全部恢复完成。
 后台、覆盖页、切面板或新会话后的迟到 200/401 不改写当前页面。重建 manager 后
 从五字段索引恢复查询，查询未知结果不再次 POST；新尝试必须明确确认并使用新身份。
+
+## R2 实施入口
+
+此节为下一批契约设计，尚未实现；不扩大 R1 的严格动作集合，也不改变本批固定
+后端 SHA。源码核对基线 `6a972e7`：`_claim_restore_followup` 共用后续处理身份/
+租约与有界操作记录，`_replay_restore_followup` 读取可变快照。调度器在路由内同步
+调用 `reload_scheduler`；依赖路由启动 `_run_native_restore_dependencies`，命令退出
+和清理分别在 worker 完成。清理路由既可能直接调用 `_complete_dependency_cleanup`，
+也可能只向原 owner 发布 `_publish_dependency_cleanup_intent`。
+
+采用新 `backup_followup` 能力/原结果协议，拟定路径
+`GET /followup-action-capabilities`、`GET /followup-action-requests/<request_id>`。
+动作固定 `reload_scheduler/install_dependencies/cleanup_dependencies`；DTO 为
+`request_id/kind/action/state/status/restore_id/operation_id/code` 八字段。手机仍只存
+既有五字段索引；原恢复 ID 和目标后续 operation ID 由服务端结果绑定。启动动作的
+新 request ID 与新 operation ID 相同且不同于 restore ID；清理使用独立新 request ID，
+目标 operation ID 保留为原安装身份。旧 POST 无 `record_result` 时保留旧协议。
+
+| 动作 | 可记录的直接证据 | 不得推断的结果 |
+| --- | --- | --- |
+| reload_scheduler | 本次重载实际返回及保存操作结果；实际异常与结果保存分别处理 | 当前 scheduler_state 已 succeeded 不证明新请求重载过 |
+| install_dependencies | 本次实际 Thread.start 返回后的受理，启动异常单独保存 | 受理不证明 pip 启动、命令成功或资源已清理 |
+| cleanup_dependencies | 直接资源清理与清理结果保存完成，或原 owner 清理意图已持久发布 | 发布意图不是清理完成，清理完成不是安装成功；既有清理终态不是本次效果 |
+
+继续复用 `backup_actions` 有界私有存储、独立签名域和预留锁，保留 RESTORE_LOCK /
+进程租约顺序；不在原结果 GET 读取当前恢复、进程或现场。旧 operation 已存在、
+原清理已完成或缺独立证据时返回原结果未知，不由当前状态补算。结果保存失败要在
+旧执行器的异常清理之外处理，防止已启动依赖线程却释放其租约或删除归档。
+
+先补后端精确结果组合与路由/worker 故障测试，再接 APP DTO、manager、原生确认和
+独立原结果/明确当前查询。测试须覆盖跨 worker 的 intent 受理和真实 owner 完成、
+Thread.start 后保存失败、实际受监管命令成功/失败、原记录损坏/删除、原 operation
+被新尝试替换、缺归档、占用/容量/confirm_retry、认证和安装身份。新旧 HTTP 配对
+核对进程退出、reader 关闭、工作目录清理及精确 POST 次数；通过后才关闭 R2 三条。
 
 ## 退出验证
 

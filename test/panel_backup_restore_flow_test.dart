@@ -193,6 +193,9 @@ void main() {
               }
               await tester.pump();
               release.complete();
+              if (lifecycle == 'replacement') {
+                await pumpUntilFound(tester, control);
+              }
               await tester.pumpAndSettle();
               if (lifecycle == 'background') {
                 await resumeBackupView(tester);
@@ -252,7 +255,10 @@ void main() {
                   1,
                 );
                 expect(
-                  fixture.calls.where((r) => r.url.path.contains('/restores/')),
+                  fixture.calls.where(
+                    (r) =>
+                        r.method == 'GET' && r.url.path.contains('/restores/'),
+                  ),
                   isEmpty,
                 );
               }

@@ -42,6 +42,7 @@ def main():
             from fls_manager import backup_commit
         from fls_manager.routes.backup import native_api as native, restore
         calls, originals, effects, entries = [], {}, {}, []
+        pending_snapshots, preserved = {}, {}
         failed_ids = set()
         fixture = NativeBackupApiTests()
 
@@ -70,19 +71,23 @@ def main():
 
             overrides.enter_context(patch.object(backup_actions, '_write', side_effect=write_result))
 
-        @app.before_request
-        def record():
-            calls.append(dict(method=request.method, path=request.path))
-
         @app.after_request
         def lose_response(response):
             if '/restore-action-requests/' in request.path and response.status_code == 200:
                 row = response.get_json()['receipt']
                 path = base / '.backup_action_requests' / (row['request_id'] + '.json')
                 originals.setdefault(path, path.read_bytes())
-            if not args.legacy and request.method == 'POST' and '/restores' in request.path:
+            if (not args.legacy and request.method == 'POST' and '/restores' in request.path
+                    and 200 <= response.status_code < 300):
                 response = jsonify(ok=False, msg='fixture restore response lost')
                 response.status_code = 503
+            call = request.environ.get('restore_pair_call')
+            if call is not None:
+                call['status'] = response.status_code
+                if response.is_json:
+                    payload = response.get_json()
+                    if isinstance(payload, dict) and payload.get('code') == 'panel_storage_busy':
+                        call['code'] = payload['code']
             return response
 
         control = Flask('restore-evidence')
@@ -142,6 +147,9 @@ def main():
                     assert backup_commit.recover(base, identifier) == 'not_applied'
             else:
                 raise AssertionError('Unknown fixture mode')
+            if args.legacy and mode == 'prepared':
+                journal = base / backup_commit.JOURNAL_NAME / (identifier + '.json')
+                pending_snapshots[identifier] = (journal.read_bytes(), native._native_restore_path(identifier).read_bytes())
             return jsonify(ok=True)
 
         @control.post('/capture')
@@ -150,6 +158,16 @@ def main():
             body = request.get_json()
             identifier, mode = body['restore_id'], body['mode']
             row = native._read_native_restore(identifier)
+            if args.legacy and mode == 'prepared':
+                journal = base / backup_commit.JOURNAL_NAME / (identifier + '.json')
+                entry = next(entry for key, _, entry in entries if key == identifier)
+                valid = ((journal.read_bytes(), native._native_restore_path(identifier).read_bytes()) == pending_snapshots[identifier]
+                         and (entry['workspace'] / 'previous/original.py').read_bytes() == b'original-script\n'
+                         and (entry['workspace'] / 'replacement/replacement.py').read_bytes() == b'replacement-script\n'
+                         and not (base / 'scripts').exists())
+                preserved[identifier] = bool(valid)
+                assert valid, (identifier, mode, row)
+                return jsonify(ok=True)
             if mode == 'submit':
                 valid = row['state'] == 'restored' and (base / 'scripts/example.py').read_bytes() == b"print('ok')\n"
             elif mode == 'resolve':
@@ -181,10 +199,20 @@ def main():
 
         @control.get('/evidence')
         def evidence():
-            return jsonify(calls=calls, effects=effects, originals=len(originals),
+            return jsonify(calls=calls, effects=effects, preserved=preserved, originals=len(originals),
                            unchanged=all(path.read_bytes() == raw for path, raw in originals.items()))
 
-        server = make_server('127.0.0.1', 0, DispatcherMiddleware(control, {'/restore-pair': app}), request_handler=QuietHandler)
+        application = DispatcherMiddleware(control, {'/restore-pair': app})
+
+        def observed(environ, start_response):
+            path = environ.get('PATH_INFO', '')
+            if path.startswith('/restore-pair/'):
+                call = dict(method=environ['REQUEST_METHOD'], path=path[len('/restore-pair'):])
+                calls.append(call)
+                environ['restore_pair_call'] = call
+            return application(environ, start_response)
+
+        server = make_server('127.0.0.1', 0, observed, request_handler=QuietHandler)
         origin = 'http://127.0.0.1:' + str(server.server_port)
         print(json.dumps(dict(restore_ready=True, revision=actual, origin=origin,
                               base_url=origin + '/restore-pair', token=TOKEN)), flush=True)
@@ -194,15 +222,18 @@ def main():
             else:
                 worker = threading.Thread(target=server.serve_forever, daemon=True)
                 worker.start()
+                import http.cookiejar
                 import urllib.error
                 import urllib.request
-                headers = {'X-Token': TOKEN}
+                headers = {}
+                opener = urllib.request.build_opener(
+                    urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 
                 def send(path, data=None):
                     req = urllib.request.Request(origin + path, data=None if data is None else json.dumps(data).encode(),
                                                  headers={**headers, 'Content-Type': 'application/json'})
                     try:
-                        response = urllib.request.urlopen(req, timeout=30)
+                        response = opener.open(req, timeout=30)
                     except urllib.error.HTTPError as error:
                         response = error
                     with response:
@@ -210,11 +241,15 @@ def main():
                         return response.status, json.loads(raw) if response.headers.get_content_type() == 'application/json' else dict(error=raw.decode())
 
                 root = '/restore-pair/api/backup/native'
+                status, login = send('/restore-pair/api/auth/session', {'token': TOKEN, 'remember': False})
+                assert status == 200 and login['authenticated'], login
+                headers['X-CSRF-Token'] = login['csrf_token']
                 assert send(root + '/restore-action-capabilities')[0] == (404 if args.legacy else 200)
                 if not args.legacy:
                     headers['X-FLS-Installation'] = send('/restore-pair/api/about/native/installation')[1]['installation']['installation_id']
                 identifiers = []
-                modes = [] if args.unsupported else ['submit', 'resolve', 'prepared', 'committed', 'rolled_back']
+                modes = ([] if args.unsupported else ['submit', 'resolve', 'committed', 'rolled_back', 'prepared']
+                         if args.legacy else ['submit', 'resolve', 'prepared', 'committed', 'rolled_back'])
                 cases = [(mode, False) for mode in modes]
                 if not args.legacy:
                     cases += [(mode, True) for mode in ['submit', 'resolve', 'prepared']]
@@ -237,7 +272,10 @@ def main():
                     if not args.legacy:
                         body.update(request_id=identifier, record_result=True)
                     status, result = send(path, body)
-                    assert status == (503 if not args.legacy else 202 if mode == 'submit' else 200), result
+                    blocked = args.legacy and mode == 'prepared'
+                    assert status == (503 if not args.legacy or blocked else 202 if mode == 'submit' else 200), result
+                    if blocked:
+                        assert result['code'] == 'panel_storage_busy', result
                     assert send('/capture', setup)[0] == 200
                     if not args.legacy:
                         identifiers.append(identifier)
@@ -254,8 +292,12 @@ def main():
                     assert send(root + '/capabilities')[1]['restore_enabled'] is False
                 proof = send('/evidence')[1]
                 assert proof['unchanged'] and all(proof['effects'].values()), proof
-                assert len(proof['effects']) == len(cases), proof
+                assert len(proof['effects']) == len(cases) - (1 if args.legacy and not args.unsupported else 0), proof
+                assert len(proof['preserved']) == (1 if args.legacy and not args.unsupported else 0), proof
+                assert all(proof['preserved'].values()), proof
                 assert proof['originals'] == (0 if args.legacy else len(cases)), proof
+                assert sum(call['method'] == 'POST' and '/restores' in call['path'] for call in proof['calls']) == len(cases), proof
+                assert not any(call['method'] == 'GET' and '/restores/' in call['path'] for call in proof['calls']), proof
                 print(json.dumps(dict(restore_self_test=True, legacy=args.legacy, cases=len(cases))), flush=True)
                 server.shutdown()
                 worker.join(5)

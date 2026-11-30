@@ -11,7 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-const _revision = '6a972e7ad722ed79bd27defede1c5ced4b86eb65';
+const _revision = 'fc986f6ff94fcca6f3e75f4c51379ad21206b759';
 const _previous = '6efd7df37d06b95abdd53eca9eb8d1b6e4431511';
 const _oldest = 'ec318d8659fad6c9fd75b97e18fe6978c735e8a1';
 
@@ -113,6 +113,8 @@ void main() {
           final expected = <String, String>{};
           final modes = unsupported
               ? <String>[]
+              : legacy
+              ? ['submit', 'resolve', 'committed', 'rolled_back', 'prepared']
               : ['submit', 'resolve', 'prepared', 'committed', 'rolled_back'];
           final cases = [
             for (final mode in modes) (mode, false),
@@ -174,10 +176,27 @@ void main() {
             }
 
             if (legacy) {
-              await submit();
+              if (mode == 'prepared') {
+                await expectLater(
+                  submit(),
+                  throwsA(
+                    isA<PanelApiException>().having(
+                      (e) => e.statusCode,
+                      'statusCode',
+                      503,
+                    ),
+                  ),
+                );
+              } else {
+                await submit();
+              }
             } else {
               await expectLater(submit(), throwsA(isA<PanelApiException>()));
-              final operation = manager.recovery.find(id)!;
+              final operation = manager.recovery.find(id);
+              expect(operation, isNotNull, reason: '$mode fail_result=$fail');
+              if (operation == null) {
+                throw StateError('Restore was not dispatched');
+              }
               expect(operation.dispatchAttempted, true);
               final original = await manager.restoreOriginalResult(operation);
               expected[id] = fail
@@ -247,12 +266,18 @@ void main() {
                   )
                   as Map<String, dynamic>;
           expect(proof['unchanged'], true);
-          expect((proof['effects'] as Map).length, cases.length);
+          final blocked = legacy && !unsupported ? 1 : 0;
+          expect((proof['effects'] as Map).length, cases.length - blocked);
           expect(
             (proof['effects'] as Map).values.every((v) => v == true),
             true,
           );
           expect(proof['originals'], legacy ? 0 : 8);
+          expect((proof['preserved'] as Map).length, blocked);
+          expect(
+            (proof['preserved'] as Map).values.every((v) => v == true),
+            true,
+          );
           final calls = (proof['calls'] as List).cast<Map<String, dynamic>>();
           final posts = calls.where(
             (r) =>
@@ -260,6 +285,15 @@ void main() {
                 (r['path'] as String).contains('/restores'),
           );
           expect(posts.length, cases.length);
+          expect(
+            posts
+                .where(
+                  (r) =>
+                      r['status'] == 503 && r['code'] == 'panel_storage_busy',
+                )
+                .length,
+            blocked,
+          );
           final current = calls.where(
             (r) =>
                 r['method'] == 'GET' &&
