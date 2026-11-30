@@ -15,6 +15,7 @@ class PanelLogCleanupOperation {
   PanelLogCleanupReceipt? _receipt;
   bool? _recorded;
   bool _submitted = false;
+  bool _dispatched = false;
   int _generation = 0;
   PanelLogCleanupResult? get result => _result;
   PanelLogCleanupReceipt? get receipt => _receipt;
@@ -204,7 +205,7 @@ class PanelLogCleanupManager {
         },
         beforeSend: check,
         beforeAcceptResponse: check,
-        onDispatch: () => actions.markDispatchAttempt(operation.requestId),
+        onDispatch: () => _markDispatched(operation),
       );
       operation._receipt = actions.parse(
         payload,
@@ -228,7 +229,7 @@ class PanelLogCleanupManager {
 
   bool releaseUnsent(PanelLogCleanupOperation operation) {
     _owned(operation);
-    if (actions.dispatchAttempted(operation.requestId)) return false;
+    if (operation._dispatched) return false;
     recovery._operations.remove(operation.requestId);
     if (!operation.preview.expired) {
       _previews[operation.preview.id] = operation.preview;
@@ -283,6 +284,11 @@ class PanelLogCleanupManager {
     if (!owns(operation)) throw ArgumentError('日志清理请求不属于当前面板');
   }
 
+  void _markDispatched(PanelLogCleanupOperation operation) {
+    operation._dispatched = true;
+    actions.markDispatchAttempt(operation.requestId);
+  }
+
   Future<PanelLogCleanupResult> _result(
     PanelLogCleanupOperation operation,
     String path, {
@@ -298,8 +304,7 @@ class PanelLogCleanupManager {
               body,
               beforeSend: beforeDispatch,
               beforeAcceptResponse: beforeDispatch,
-              onDispatch: () =>
-                  actions.markDispatchAttempt(operation.requestId),
+              onDispatch: () => _markDispatched(operation),
             );
       final result = PanelLogCleanupResult.fromJson(
         payload,

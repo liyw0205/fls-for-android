@@ -414,6 +414,13 @@ void main() {
             expect(find.text('independent route'), findsOneWidget);
           }
         }
+        await tester.pump(const Duration(milliseconds: 350));
+        if (interruption == 'covered replace') {
+          expect(find.text('independent route'), findsOneWidget);
+          navigator.currentState!.pop();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 350));
+        }
         expect(find.text('确认核对'), findsNothing);
         expect(writes, 0);
         expect(

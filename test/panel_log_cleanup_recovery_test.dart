@@ -284,6 +284,14 @@ void main() {
         throwsA(isA<PanelApiException>()),
       );
       expect(manager.releaseUnsent(operation), isFalse);
+      final renewed = PanelLogCleanupManager(
+        api,
+        panelId: api.panelId,
+        panelLabel: '重新连接',
+        recovery: manager.recovery,
+      );
+      expect(renewed.releaseUnsent(operation), isFalse);
+      expect(renewed.recovery.operations.single, same(operation));
       expect(operation.usesReceipts, isTrue);
       expect(operation.result, isNull);
       calls.clear();

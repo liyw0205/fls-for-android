@@ -235,19 +235,21 @@ class _PanelLogCleanupViewState extends State<PanelLogCleanupView>
       _busy = true;
       _error = null;
     });
+    PanelLogCleanupOperation? submitting;
     try {
       final operation = manager.prepare(preview);
+      submitting = operation;
       setState(() => _operation = operation);
       await manager.submit(operation, beforeDispatch: () => _check(generation));
       if (_current(generation)) setState(() {});
     } catch (error) {
-      final operation = _operation;
-      if (identical(manager, widget.manager) &&
-          operation != null &&
+      final operation = submitting;
+      if (operation != null &&
           manager.owns(operation) &&
-          manager.releaseUnsent(operation) &&
-          _current(generation)) {
-        setState(() => _operation = null);
+          manager.releaseUnsent(operation)) {
+        if (identical(manager, widget.manager) && _current(generation)) {
+          setState(() => _operation = null);
+        }
       }
       await _fail(error, generation);
     } finally {
