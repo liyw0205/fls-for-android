@@ -340,8 +340,9 @@ void main() {
       expect(find.text(id), findsOneWidget);
       expect(posts, 1);
       await tester.tap(find.text('重启 · 结果未确认'));
-      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.byTooltip('核对此控制请求'));
+      await tester.pump();
       final check = find.byTooltip('核对此控制请求').hitTestable();
       expect(check, findsOneWidget);
       expect(queries, 0);

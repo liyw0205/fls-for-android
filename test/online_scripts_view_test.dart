@@ -201,12 +201,14 @@ void main() {
       await tester.tap(find.text('Daily check-in'));
       await tester.pump();
       await _pumpUntilVisible(tester, find.text('脚本文档'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('安装脚本'));
       await tester.pump();
       await tester.tap(find.text('确认安装'));
       await tester.pump();
       await manager.installStarted.future;
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
 
       expect(find.text('0.5 MB / -- MB'), findsOneWidget);
       expect(
