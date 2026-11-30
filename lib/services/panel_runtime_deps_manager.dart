@@ -322,8 +322,8 @@ class PanelRuntimeDepsManager {
 
   static void _independentRequest(String installId, String requestId) {
     _validateId(installId);
-    if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(requestId) ||
-        requestId == installId) {
+    final validRequestId = RegExp(r'^[a-f0-9]{32}$').hasMatch(requestId);
+    if (!validRequestId || requestId == installId) {
       throw ArgumentError.value(requestId, 'requestId', '操作需要独立标识');
     }
   }

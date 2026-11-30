@@ -200,7 +200,8 @@ void main() {
         });
         await pumpUntilFound(tester, button);
         await tapScriptControl(tester, button);
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
         await tapScriptControl(
           tester,
           find.text(switch (action) {
