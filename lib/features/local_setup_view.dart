@@ -358,6 +358,12 @@ class _LocalSetupViewState extends State<LocalSetupView>
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        titlePadding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        titleTextStyle: Theme.of(
+          dialogContext,
+        ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
         title: const Text('FLS 版本与更新日志'),
         content: SizedBox(
           width: 520,
