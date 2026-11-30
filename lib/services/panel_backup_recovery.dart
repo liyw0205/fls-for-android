@@ -1,5 +1,6 @@
 import '../models/panel_backup.dart';
 import '../models/panel_backup_receipt.dart';
+import '../models/panel_backup_preflight_receipt.dart';
 
 class PanelBackupOperation {
   PanelBackupOperation._({
@@ -27,6 +28,7 @@ class PanelBackupOperation {
   final bool? directoriesRestored;
   PanelBackupRequest? _result;
   PanelBackupReceipt? _original;
+  PanelBackupPreflightReceipt? _preflightOriginal;
   bool usesReceipts = false;
   bool dispatchAttempted = false;
   String? _status;
@@ -38,9 +40,17 @@ class PanelBackupOperation {
   String get rootId => rootRequestId ?? requestId;
   PanelBackupRequest? get result => _result;
   PanelBackupReceipt? get original => _original;
-  String? get status => _original?.status ?? _result?.status ?? _status;
+  PanelBackupPreflightReceipt? get preflightOriginal => _preflightOriginal;
+  String? get status =>
+      _preflightOriginal?.status ??
+      _original?.status ??
+      _result?.status ??
+      _status;
   bool get canReview => usesReceipts
-      ? _original != null && _original!.status != 'unknown'
+      ? isPreflight
+            ? _preflightOriginal != null &&
+                  _preflightOriginal!.status != 'unknown'
+            : _original != null && _original!.status != 'unknown'
       : _result?.terminal ?? _terminal;
   bool get canRetryFollowup =>
       canReview || status == 'unknown' && !_cleanupRequired;
@@ -48,6 +58,20 @@ class PanelBackupOperation {
   bool get isFileRequest => kind == 'create' || kind == 'delete';
 
   int beginObservation() => ++_observation;
+
+  void acceptPreflightOriginal(
+    PanelBackupPreflightReceipt value,
+    int observation,
+  ) {
+    if (!usesReceipts ||
+        !isPreflight ||
+        value.requestId != requestId ||
+        value.action != (kind == 'preflight' ? 'upload' : 'cancel') ||
+        value.preflightId != rootId) {
+      throw const FormatException('原预检查回执与操作身份不一致');
+    }
+    if (observation == _observation) _preflightOriginal = value;
+  }
 
   void acceptOriginal(PanelBackupReceipt value, int observation) {
     if (!usesReceipts ||
@@ -328,7 +352,8 @@ class PanelBackupRecovery {
     if (!identical(_operations[operation.key], operation) ||
         !operation.usesReceipts ||
         operation.dispatchAttempted ||
-        operation.original != null) {
+        operation.original != null ||
+        operation.preflightOriginal != null) {
       return false;
     }
     _operations.remove(operation.key);

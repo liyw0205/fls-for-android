@@ -29,6 +29,7 @@ class PanelActionRecord {
     'environment',
     'log_cleanup',
     'backup',
+    'backup_preflight',
     'global_env',
     'config_save',
     'config_apply',

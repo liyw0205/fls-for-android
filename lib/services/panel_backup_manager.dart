@@ -3,11 +3,13 @@ import 'dart:math';
 
 import '../models/panel_backup.dart';
 import '../models/panel_backup_receipt.dart';
+import '../models/panel_backup_preflight_receipt.dart';
 import '../models/panel_directory_maintenance.dart';
 import '../models/panel_dependency_maintenance.dart';
 import 'panel_api_client.dart';
 import 'panel_backup_recovery.dart';
 import 'panel_backup_actions.dart';
+import 'panel_backup_preflight_actions.dart';
 
 class PanelBackupManager {
   PanelBackupManager(this._api, {PanelBackupRecovery? recovery})
@@ -20,6 +22,198 @@ class PanelBackupManager {
   final PanelApiClient _api;
   final PanelBackupRecovery recovery;
   late final actions = PanelBackupActions(_api);
+  late final preflightActions = PanelBackupPreflightActions(_api);
+
+  Future<bool> preparePreflightAction({void Function()? beforeDispatch}) {
+    final generation = recovery.generation;
+    return preflightActions.prepare(
+      beforeDispatch: () {
+        if (generation != recovery.generation) {
+          throw const PanelApiException('备份页面状态已改变，未提交操作');
+        }
+        beforeDispatch?.call();
+      },
+    );
+  }
+
+  Future<PanelBackupPreflightReceipt> preflightOriginalResult(
+    PanelBackupOperation operation, {
+    void Function()? beforeAcceptResponse,
+  }) async {
+    if (!identical(
+          recovery.find(operation.requestId, kind: operation.kind),
+          operation,
+        ) ||
+        !operation.usesReceipts ||
+        !operation.isPreflight) {
+      throw ArgumentError('原预检查记录不属于当前面板');
+    }
+    final generation = recovery.generation;
+    final observation = operation.beginObservation();
+    void check() {
+      if (generation != recovery.generation) {
+        throw const PanelApiException('备份页面状态已改变，已忽略迟到响应');
+      }
+      beforeAcceptResponse?.call();
+    }
+
+    final result = await preflightActions.original(
+      operation.requestId,
+      beforeAcceptResponse: check,
+    );
+    check();
+    operation.acceptPreflightOriginal(result, observation);
+    return result;
+  }
+
+  Future<void> _requirePreflightOriginal(
+    String requestId,
+    void Function() check,
+  ) async {
+    _validateRequestId(requestId);
+    check();
+    if (recovery.find(requestId) != null) {
+      throw StateError('该操作已有原请求，请先查询并核对结果');
+    }
+    if (!await preparePreflightAction(beforeDispatch: check)) {
+      throw const PanelApiException('当前面板不支持独立预检查结果，请升级 FLS');
+    }
+    check();
+  }
+
+  Future<PanelBackupPreflightReceipt> createPreflightRecorded({
+    required String filePath,
+    required String filename,
+    required String requestId,
+    required int maxBytes,
+    required void Function(int sentBytes, int totalBytes) onProgress,
+    void Function()? beforeDispatch,
+  }) async {
+    _validateRequestId(requestId);
+    _validateArchiveFilename(filename);
+    if (maxBytes < 1) throw ArgumentError.value(maxBytes, 'maxBytes');
+    final generation = recovery.generation;
+    final guard = _api.captureMutationDispatch();
+    void check() {
+      guard();
+      if (generation != recovery.generation) {
+        throw const PanelApiException('备份页面状态已改变，未提交操作');
+      }
+      beforeDispatch?.call();
+    }
+
+    check();
+    final size = await File(filePath).length();
+    check();
+    if (size < 1 || size > maxBytes) {
+      throw const PanelApiException('备份文件超过面板有效上传上限', statusCode: 413);
+    }
+    await _requirePreflightOriginal(requestId, check);
+    final operation = recovery.admitPreflight(requestId, filename)
+      ..usesReceipts = true;
+    final observation = operation.beginObservation();
+    try {
+      final payload = await _api.postMultipartFile(
+        '/api/backup/native/preflights',
+        filePath: filePath,
+        filename: filename,
+        fields: {'preflight_id': requestId, 'record_result': 'true'},
+        onProgress: onProgress,
+        timeout: const Duration(minutes: 30),
+        beforeSend: check,
+        beforeAcceptResponse: check,
+        onDispatch: () {
+          if (operation.dispatchAttempted) throw StateError('请查询原请求，不能重复上传');
+          operation.dispatchAttempted = true;
+        },
+      );
+      check();
+      final result = preflightActions.parse(
+        payload,
+        requestId,
+        'upload',
+        requestId,
+      );
+      operation.acceptPreflightOriginal(result, observation);
+      return result;
+    } catch (_) {
+      releaseUnsent(operation);
+      rethrow;
+    }
+  }
+
+  Future<PanelBackupPreflightReceipt> cancelPreflightRecorded({
+    required String requestId,
+    required String preflightId,
+    void Function()? beforeDispatch,
+  }) async {
+    _validateRequestId(preflightId);
+    if (preflightId == requestId) throw ArgumentError('取消需要独立的新请求标识');
+    final generation = recovery.generation;
+    final guard = _api.captureMutationDispatch();
+    void check() {
+      guard();
+      if (generation != recovery.generation) {
+        throw const PanelApiException('备份页面状态已改变，未提交操作');
+      }
+      beforeDispatch?.call();
+    }
+
+    await _requirePreflightOriginal(requestId, check);
+    final operation = recovery.admitAction(
+      kind: 'preflight-cancel',
+      rootId: preflightId,
+      operationId: requestId,
+    )..usesReceipts = true;
+    final observation = operation.beginObservation();
+    try {
+      final payload = await _api.postJson(
+        '/api/backup/native/preflights/$preflightId/cancel',
+        {'request_id': requestId, 'record_result': true},
+        beforeSend: check,
+        beforeAcceptResponse: check,
+        onDispatch: () {
+          if (operation.dispatchAttempted) throw StateError('请查询原请求，不能重复取消');
+          operation.dispatchAttempted = true;
+        },
+      );
+      check();
+      final result = preflightActions.parse(
+        payload,
+        requestId,
+        'cancel',
+        preflightId,
+      );
+      operation.acceptPreflightOriginal(result, observation);
+      return result;
+    } catch (_) {
+      releaseUnsent(operation);
+      rethrow;
+    }
+  }
+
+  Future<PanelBackupPreflight> currentPreflight(
+    String preflightId, {
+    required String expectedInstallation,
+    void Function()? beforeAcceptResponse,
+  }) async {
+    _validateRequestId(preflightId);
+    final path = '/api/backup/native/preflights/$preflightId';
+    try {
+      final result = _parsePreflight(
+        await _api.getJson(
+          path,
+          expectedInstallation: expectedInstallation,
+          beforeAcceptResponse: beforeAcceptResponse,
+        ),
+        preflightId,
+      );
+      beforeAcceptResponse?.call();
+      return result;
+    } on FormatException catch (error) {
+      throw PanelApiException(error.message, path: path);
+    }
+  }
 
   Future<bool> prepareAction(
     String requestId, {
@@ -296,8 +490,8 @@ class PanelBackupManager {
       throw PanelApiException('备份文件超过面板有效上传上限', statusCode: 413);
     }
     const path = '/api/backup/native/preflights';
-    late PanelBackupOperation operation;
-    late int observation;
+    PanelBackupOperation? operation;
+    int? observation;
     try {
       final result = _parsePreflight(
         await _api.postMultipartFile(
@@ -312,13 +506,13 @@ class PanelBackupManager {
               throw const PanelApiException('备份页面状态已改变，请重新选择文件');
             }
             // File preparation can outlive the page that requested the upload.
-            operation = recovery.admitPreflight(requestId, filename);
-            observation = operation.beginObservation();
+            operation ??= recovery.admitPreflight(requestId, filename);
+            observation ??= operation!.beginObservation();
           },
         ),
         requestId,
       );
-      operation.acceptPreflight(result, observation);
+      operation!.acceptPreflight(result, observation!);
       return result;
     } on FormatException catch (error) {
       throw PanelApiException(error.message, path: path);
@@ -388,7 +582,11 @@ class PanelBackupManager {
     )) {
       throw ArgumentError('原请求记录不属于当前面板');
     }
-    if (operation.usesReceipts) return originalResult(operation);
+    if (operation.usesReceipts) {
+      return operation.isPreflight
+          ? preflightOriginalResult(operation)
+          : originalResult(operation);
+    }
     if (operation.isFileRequest) return requestStatus(operation.requestId);
     if (operation.kind == 'job-cancel') return fetchJob(operation.rootId);
     if (operation.isPreflight) return fetchPreflight(operation.rootId);

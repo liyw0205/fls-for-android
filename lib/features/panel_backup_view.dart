@@ -63,6 +63,8 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
   int _foregroundGeneration = 0;
   Route<dynamic>? _confirmationRoute;
   String? _preflightRequestId;
+  String? _recordedPreflightId;
+  String? _recordedPreflightCancelId;
   String? _restoreRequestId;
   String? _preflightError;
   bool _preflightQueryAvailable = false;
@@ -233,15 +235,25 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
         title: const Text('备份结果'),
         content: SizedBox(
           width: double.maxFinite,
-          child: PanelBackupOriginalView(
-            manager: widget.manager,
-            requestId: requestId,
-            initialReceipt: operation?.original,
-            isCurrent: () => _canObserve(generation),
-            onUnauthorized: (error) async {
-              await _handleUnauthorized(error, generation: generation);
-            },
-          ),
+          child: operation?.isPreflight == true
+              ? PanelBackupOriginalView.preflight(
+                  manager: widget.manager,
+                  requestId: requestId,
+                  initialPreflightReceipt: operation?.preflightOriginal,
+                  isCurrent: () => _canObserve(generation),
+                  onUnauthorized: (error) async {
+                    await _handleUnauthorized(error, generation: generation);
+                  },
+                )
+              : PanelBackupOriginalView(
+                  manager: widget.manager,
+                  requestId: requestId,
+                  initialReceipt: operation?.original,
+                  isCurrent: () => _canObserve(generation),
+                  onUnauthorized: (error) async {
+                    await _handleUnauthorized(error, generation: generation);
+                  },
+                ),
         ),
         actions: [
           TextButton(
@@ -458,7 +470,22 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
                             SelectableText('恢复请求：${operation.rootId}'),
                           if (operation.version != null)
                             SelectableText(operation.version!),
-                          if (operation.usesReceipts)
+                          if (operation.usesReceipts && operation.isPreflight)
+                            PanelBackupOriginalView.preflight(
+                              key: ValueKey(operation.key),
+                              manager: widget.manager,
+                              requestId: operation.requestId,
+                              initialPreflightReceipt:
+                                  operation.preflightOriginal,
+                              isCurrent: () => _canInteract,
+                              onPreflightReceipt: (_) {
+                                if (dialogContext.mounted) update(() {});
+                              },
+                              onUnauthorized: (error) async {
+                                await _handleUnauthorized(error);
+                              },
+                            )
+                          else if (operation.usesReceipts)
                             PanelBackupOriginalView(
                               key: ValueKey(operation.key),
                               manager: widget.manager,
@@ -585,6 +612,8 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
     if (!_canInteract || selected == null) return;
     setState(() {
       if (selected is PanelBackupPreflight) {
+        _recordedPreflightId = null;
+        _recordedPreflightCancelId = null;
         _preflight = selected;
         _preflightRequestId = selected.requestId;
         _preflightQueryAvailable = true;
@@ -596,6 +625,8 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
         _restore = null;
         _restoreRequestId = null;
       } else if (selected is PanelBackupRestore) {
+        _recordedPreflightId = null;
+        _recordedPreflightCancelId = null;
         _restore = selected;
         _restoreRequestId = selected.requestId;
         _preflight = null;
@@ -787,6 +818,7 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
 
     final requestId = PanelBackupManager.newRequestId();
     String? temporaryPath;
+    var recorded = false;
     setState(() {
       _busy = 'preflight';
       _preflight = null;
@@ -795,6 +827,8 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
       _restoreItems.clear();
       _restoreDependencies = false;
       _preflightRequestId = requestId;
+      _recordedPreflightId = null;
+      _recordedPreflightCancelId = null;
       _preflightError = null;
       _preflightQueryAvailable = false;
       _stagingArchive = true;
@@ -816,6 +850,34 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
         _stagingArchive = false;
         _uploadTotalBytes = size;
       });
+      recorded = await widget.manager.preparePreflightAction(
+        beforeDispatch: () => _checkDispatch(generation),
+      );
+      _checkDispatch(generation);
+      if (recorded) {
+        try {
+          await widget.manager.createPreflightRecorded(
+            filePath: temporaryPath,
+            filename: picked.name,
+            requestId: requestId,
+            maxBytes: capabilities.uploadLimitBytes,
+            beforeDispatch: () => _checkDispatch(generation),
+            onProgress: (sent, total) {
+              if (!_canObserve(generation)) return;
+              setState(() {
+                _uploadSentBytes = sent;
+                _uploadTotalBytes = total;
+              });
+            },
+          );
+        } finally {
+          if (_canObserve(generation) &&
+              widget.manager.recovery.find(requestId)?.usesReceipts == true) {
+            setState(() => _recordedPreflightId = requestId);
+          }
+        }
+        return;
+      }
       _preflightQueryAvailable = true;
       final result = await widget.manager.createPreflight(
         filePath: temporaryPath,
@@ -852,6 +914,10 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
     } catch (error) {
       if (!_canObserve(generation)) return;
       if (await _handleUnauthorized(error, generation: generation)) return;
+      if (recorded) {
+        setState(() => _preflightError = _messageFor(error));
+        return;
+      }
       if (!_preflightQueryAvailable ||
           (error is PanelApiException &&
               error.statusCode != null &&
@@ -968,7 +1034,23 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
     final requestId = _preflightRequestId;
     if (!_canInteract || requestId == null) return;
     final generation = _foregroundGeneration;
+    String? cancelId;
     try {
+      final recorded = await widget.manager.preparePreflightAction(
+        beforeDispatch: () => _checkDispatch(generation),
+      );
+      _checkDispatch(generation);
+      if (recorded) {
+        if (_busy != null) return;
+        cancelId = PanelBackupManager.newRequestId();
+        setState(() => _busy = 'preflight-cancel');
+        await widget.manager.cancelPreflightRecorded(
+          requestId: cancelId,
+          preflightId: requestId,
+          beforeDispatch: () => _checkDispatch(generation),
+        );
+        return;
+      }
       final result = await widget.manager.cancelPreflight(requestId);
       if (!_canObserve(generation)) return;
       setState(() {
@@ -978,7 +1060,50 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
     } catch (error) {
       if (!_canObserve(generation)) return;
       if (await _handleUnauthorized(error, generation: generation)) return;
-      setState(() => _preflightError = '无法确认取消请求；请查询原预检查状态。');
+      setState(
+        () => _preflightError = cancelId == null
+            ? '无法确认取消请求；请查询原预检查状态。'
+            : _messageFor(error),
+      );
+    } finally {
+      if (cancelId != null && _canObserve(generation)) {
+        setState(() {
+          if (widget.manager.recovery.find(cancelId!)?.usesReceipts == true) {
+            _recordedPreflightCancelId = cancelId;
+          }
+          if (_busy == 'preflight-cancel') _busy = null;
+        });
+      }
+    }
+  }
+
+  Iterable<Widget> _preflightOriginalWidgets() sync* {
+    for (final id in [_recordedPreflightId, _recordedPreflightCancelId]) {
+      if (id == null) continue;
+      final operation = widget.manager.recovery.find(id);
+      final generation = _foregroundGeneration;
+      yield PanelBackupOriginalView.preflight(
+        key: ValueKey('preflight-original-$id'),
+        manager: widget.manager,
+        requestId: id,
+        initialPreflightReceipt: operation?.preflightOriginal,
+        isCurrent: () => _canObserve(generation) && _busy == null,
+        onCurrentPreflight: (value) {
+          if (!_canObserve(generation) || _busy != null) return;
+          setState(() {
+            _preflight = value;
+            _restoreItems
+              ..clear()
+              ..addAll(value.items);
+            _restoreDependencies = false;
+            _preflightError = null;
+          });
+        },
+        onUnauthorized: (error) async {
+          await _handleUnauthorized(error, generation: generation);
+        },
+      );
+      yield const Divider();
     }
   }
 
@@ -1843,11 +1968,12 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          ..._preflightOriginalWidgets(),
           if (busy) _preflightProgress(),
           if (_preflightError != null) ...[
             Text(_preflightError!),
             const SizedBox(height: 8),
-            if (_preflightQueryAvailable)
+            if (_preflightQueryAvailable && _recordedPreflightId == null)
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
@@ -1880,6 +2006,7 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          ..._preflightOriginalWidgets(),
           Text(
             preflight.filename,
             maxLines: 2,
@@ -1901,7 +2028,9 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
-                onPressed: _cancelPreflight,
+                onPressed: _recordedPreflightCancelId == null
+                    ? _cancelPreflight
+                    : null,
                 icon: const Icon(Icons.cancel_outlined),
                 label: const Text('取消预检查'),
               ),
@@ -1911,7 +2040,7 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
             const SizedBox(height: 16),
             _restoreResultWidget(_restore!),
           ],
-          if (_busy == null)
+          if (_busy == null && _recordedPreflightId == null)
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
@@ -1936,6 +2065,7 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        ..._preflightOriginalWidgets(),
         Text(
           preflight.filename,
           style: Theme.of(context).textTheme.titleMedium,

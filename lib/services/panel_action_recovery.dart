@@ -8,6 +8,7 @@ import '../models/panel_script_transfer_receipt.dart';
 import '../models/panel_environment_receipt.dart';
 import '../models/panel_log_cleanup_receipt.dart';
 import '../models/panel_backup_receipt.dart';
+import '../models/panel_backup_preflight_receipt.dart';
 import 'panel_action_store.dart';
 import 'panel_api_client.dart';
 
@@ -34,6 +35,7 @@ class PanelActionReceipt {
     this.environment,
     this.logCleanup,
     this.backup,
+    this.backupPreflight,
   });
 
   final PanelActionRecord record;
@@ -56,6 +58,7 @@ class PanelActionReceipt {
   final PanelEnvironmentReceipt? environment;
   final PanelLogCleanupReceipt? logCleanup;
   final PanelBackupReceipt? backup;
+  final PanelBackupPreflightReceipt? backupPreflight;
   final List<({String targetId, String status})> results;
 
   factory PanelActionReceipt.fromJson(Object? value, PanelActionRecord record) {
@@ -63,6 +66,20 @@ class PanelActionReceipt {
       throw const FormatException('原操作查询响应无效');
     }
     final row = value['receipt'];
+    if (record.kind == 'backup_preflight') {
+      final preflight = PanelBackupPreflightReceipt.fromJson(
+        row,
+        record.requestId,
+      );
+      return PanelActionReceipt(
+        record: record,
+        state: preflight.status == 'unknown' ? 'unknown' : preflight.state,
+        saved: null,
+        results: const [],
+        action: preflight.action,
+        backupPreflight: preflight,
+      );
+    }
     if (record.kind == 'backup') {
       final backup = PanelBackupReceipt.fromJson(row, record.requestId);
       return PanelActionReceipt(
@@ -397,6 +414,8 @@ class PanelActionRecoveryManager {
       'environment' => '/api/deps/action-requests/${record.requestId}',
       'log_cleanup' => '/api/logs/cleanup/action-requests/${record.requestId}',
       'backup' => '/api/backup/native/action-requests/${record.requestId}',
+      'backup_preflight' =>
+        '/api/backup/native/preflight-action-requests/${record.requestId}',
       'global_env' => '/api/env/action-requests/${record.requestId}',
       'config_save' => '/api/config/action-requests/save/${record.requestId}',
       'config_apply' => '/api/config/action-requests/apply/${record.requestId}',

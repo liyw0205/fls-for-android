@@ -299,6 +299,14 @@ class PanelApiClient {
     if (method != 'POST') return null;
     if (body is Map &&
         body['record_result'] == true &&
+        (route == '/api/backup/native/preflights' ||
+            RegExp(
+              r'^/api/backup/native/preflights/[a-f0-9]{32}/cancel$',
+            ).hasMatch(route))) {
+      return 'backup_preflight';
+    }
+    if (body is Map &&
+        body['record_result'] == true &&
         (route == '/api/backup/native/jobs' ||
             route == '/api/backup/native/files/delete' ||
             RegExp(
@@ -399,6 +407,7 @@ class PanelApiClient {
         'environment',
         'log_cleanup',
         'backup',
+        'backup_preflight',
       }.contains(kind)) {
         throw const PanelApiException('无法记录操作的面板身份，未提交操作');
       }
@@ -623,6 +632,7 @@ class PanelApiClient {
     Duration? timeout,
     void Function()? beforeSend,
     void Function()? beforeAcceptResponse,
+    void Function()? onDispatch,
     String? expectedInstallation,
   }) async {
     final uri = _apiUri(path);
@@ -642,8 +652,11 @@ class PanelApiClient {
       if (fields['record_result'] == 'true') 'record_result': true,
     };
     final kind = _actionKind('POST', path, recordBody);
-    if (kind == 'script_transfer') {
+    if (kind == 'script_transfer' || kind == 'backup_preflight') {
       if (actionStore == null) throw const PanelApiException('无法保存操作记录，未上传文件');
+      if (kind == 'backup_preflight') {
+        recordBody['request_id'] = fields['preflight_id'];
+      }
       expectedInstallation = await _recordAction(
         kind!,
         recordBody,
@@ -693,6 +706,9 @@ class PanelApiClient {
 
     try {
       // Observe both futures immediately, including early network failures.
+      guard();
+      beforeSend?.call();
+      onDispatch?.call();
       final results = await Future.wait<Object?>([
         _client.send(request).timeout(timeout ?? requestTimeout * 60),
         upload(),
@@ -787,7 +803,7 @@ class PanelApiClient {
         ).hasMatch(Uri.parse(path).path) ||
         RegExp(r'^/api/logs/cleanup(?:/|$)').hasMatch(Uri.parse(path).path) ||
         RegExp(
-          r'^/api/backup/native/(?:action-|jobs(?:/|$)|files/delete$)',
+          r'^/api/backup/native/(?:action-|preflight-action-|preflights(?:/|$)|jobs(?:/|$)|files/delete$)',
         ).hasMatch(Uri.parse(path).path);
     void checkResponse() {
       _checkSessionResponse(sessionGeneration);
@@ -805,6 +821,7 @@ class PanelApiClient {
           'environment',
           'log_cleanup',
           'backup',
+          'backup_preflight',
         }.contains(requestedKind) &&
         actionStore == null) {
       throw const PanelApiException('无法保存操作记录，未提交操作');
@@ -824,6 +841,7 @@ class PanelApiClient {
               'environment',
               'log_cleanup',
               'backup',
+              'backup_preflight',
             }.contains(kind)
             ? () {
                 _checkSessionResponse(sessionGeneration);

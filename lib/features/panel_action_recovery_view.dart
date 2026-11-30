@@ -183,6 +183,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
     'environment' => '运行环境操作',
     'log_cleanup' => '日志清理与现场核对',
     'backup' => '备份创建、删除与取消',
+    'backup_preflight' => '备份预检查上传与取消',
     'global_env' => '全局变量操作',
     'config_save' => '保存应用配置',
     'config_apply' => '应用已保存配置',
@@ -353,6 +354,22 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                             ),
                           ),
                         if (receipt != null) ...[
+                          if (receipt.backupPreflight case final preflight?)
+                            PanelBackupOriginalView.preflight(
+                              key: ValueKey(key),
+                              manager: _backupManagers.putIfAbsent(
+                                key,
+                                () => PanelBackupManager(widget.manager.api),
+                              ),
+                              requestId: record.requestId,
+                              expectedInstallation: record.installationId,
+                              initialPreflightReceipt: preflight,
+                              isCurrent: () =>
+                                  mounted &&
+                                  _active &&
+                                  _records?.contains(record) == true,
+                              onUnauthorized: widget.onUnauthorized,
+                            ),
                           if (receipt.backup case final backup?)
                             PanelBackupOriginalView(
                               key: ValueKey(key),
