@@ -14,8 +14,9 @@
 追加worker观察/可变意图保存失败后，最终新写路径16项/23子用例通过。首轮Red
 15失败/16通过包括意外收集的旧TestCase，改模块导入后不再重复收集。首轮Green
 2失败/41通过/1跳过暴露零容量判断和错误401预期；零容量已修正，鉴权按实际
-CSRF先行400/只读GET401验证，未改中间件。Native`46424729991`及三打包仍在验证；
-尚未开放能力或APP恢复，不能把后端候选移记为现有APP已配对。
+CSRF先行400/只读GET401验证，未改中间件。Native`46424729991`的Linux/Windows日志
+专项均已成功，完整Native仍在运行；三项实际打包`46424730132`/`46424729914`/
+`46424730030`成功，正式发布跳过。APP恢复仍未接入，不能移记为现有APP已配对。
 2026-11-30已按FLS`69e839e`和APP`c439593`核对实际调用：
 
 - APP `PanelLogCleanupManager.prepare`只把operation及完整preview留在会话内存；
@@ -103,6 +104,22 @@ code白名单`invalid_request/preview_expired/preview_mismatch/not_found/busy`�
 初始、绑定或任何结果落盘失败均保持原ID供只读查询，不重放。发布后目录同步失败
 时新签名回执可能已可见；查询可读其中的直接证据，但不承诺抗物理断电。
 本阶段仍不开放能力，完成双平台写路径验证后再开放并接APP。
+
+### 独立能力接口
+
+`.24`的Native`46424729991`已确认Linux/Windows日志专项成功，但完整Native仍在运行。
+因此实现本地候选`b9a32e0`/`.25`（230）的独立能力接口；尚未推送，待`.24`完整
+Native终态后再推送以保留旧run，不与`.24`的CI混记。本机八文件81项/89子用例通过、
+1项Termux硬链接API跳过；能力两项实际Red为404，新增鉴权/安装/恢复及零副作用断言。
+新GET
+`/api/logs/cleanup/action-capabilities`复用认证、安装身份、恢复占用并禁缓存，拒绝
+额外查询；只返回常量，不查回执/预检查/可变记录，不核对或删除日志。
+
+`capabilities`固定`version: 1, original_results: true, actions: [delete, reconcile],
+max_records: 4096, max_record_bytes: 16384, max_items: 200, automatic_expiry: false`。
+原`/api/logs/cleanup/capabilities`不变，APP只有新独立能力404才降级，其他错误停止。
+匿名counts必须为对应action的严格键集合、非负整数且总数1到200；未固定清单为null。
+原操作仍unknown时，即使已保存全部直接计数也不能把state或status补算为完成。
 
 ## 实现状态与范围
 
