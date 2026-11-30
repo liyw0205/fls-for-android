@@ -36,7 +36,7 @@ Map<String, Object?> backupOriginal({
 
 Map<String, Object?> backupActionCapabilities() => {
   'ok': true,
-  'capabilities': {
+  'capabilities': <String, Object?>{
     'version': 1,
     'original_results': true,
     'actions': ['create', 'delete', 'cancel'],

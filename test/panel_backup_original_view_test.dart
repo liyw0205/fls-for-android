@@ -43,6 +43,35 @@ Future<void> saveBackupIdentity() async {
   );
 }
 
+Future<void> waitForBackupQuery(WidgetTester tester) => pumpUntil(
+  tester,
+  () => find
+      .byType(LinearProgressIndicator, skipOffstage: false)
+      .evaluate()
+      .isEmpty,
+);
+
+void backgroundBackupView(WidgetTester tester) {
+  for (final state in [
+    AppLifecycleState.inactive,
+    AppLifecycleState.hidden,
+    AppLifecycleState.paused,
+  ]) {
+    tester.binding.handleAppLifecycleStateChanged(state);
+  }
+}
+
+Future<void> resumeBackupView(WidgetTester tester) async {
+  for (final state in [
+    AppLifecycleState.hidden,
+    AppLifecycleState.inactive,
+    AppLifecycleState.resumed,
+  ]) {
+    tester.binding.handleAppLifecycleStateChanged(state);
+    await tester.pump();
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadScriptLayoutFonts);
@@ -106,8 +135,13 @@ void main() {
           await captureScriptLayout(tester, key, '$prefix-result');
           await tapScriptControl(tester, find.byTooltip('查询原备份结果'));
           await pumpUntil(tester, () => calls.length == 1);
+          await waitForBackupQuery(tester);
           await tester.pumpAndSettle();
           expect(calls.single.url.path, contains('/action-requests/'));
+          expect(
+            tester.widget<IconButton>(find.byTooltip('查询原备份结果')).onPressed,
+            isNotNull,
+          );
           if (action != 'delete') {
             await tapScriptControl(tester, find.byTooltip('核对当前备份作业'));
             await pumpUntilFound(tester, find.text('当前作业已完成'));
@@ -133,9 +167,13 @@ void main() {
     tester,
   ) async {
     await saveBackupIdentity();
-    final api = recordedBackupApi(
-      (request) async => backupJson({'ok': false}, 404),
-    );
+    var reads = 0;
+    final api = recordedBackupApi((request) async {
+      expect(request.method, 'GET');
+      expect(request.url.path, '/panel/api/backup/native/jobs/$requestId');
+      reads++;
+      return backupJson({'ok': false}, 404);
+    });
     addTearDown(api.close);
     await tester.pumpWidget(
       MaterialApp(
@@ -155,76 +193,105 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('核对当前备份作业'));
+    await waitForBackupQuery(tester);
     await tester.pumpAndSettle();
+    expect(reads, 1);
     expect(find.text('备份请求已受理'), findsOneWidget);
     expect(find.text('尚未核对'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  for (final status in [200, 401]) {
-    for (final change in ['background', 'covered', 'manager']) {
-      testWidgets('$change ignores late $status original response', (
-        tester,
-      ) async {
-        await saveBackupIdentity();
-        final waiting = Completer<void>();
-        var requested = false;
-        var unauthorized = 0;
-        final api = recordedBackupApi((request) async {
-          expect(request.method, 'GET');
-          requested = true;
-          await waiting.future;
-          return backupJson({'ok': true, 'receipt': backupOriginal()}, status);
-        });
-        addTearDown(api.close);
-        final key = GlobalKey<NavigatorState>();
-        Widget home(PanelBackupManager manager) => MaterialApp(
-          navigatorKey: key,
-          home: Scaffold(
-            body: PanelBackupOriginalView(
-              manager: manager,
-              requestId: requestId,
-              isCurrent: () => true,
-              onUnauthorized: (_) async {
-                unauthorized++;
-              },
-            ),
-          ),
-        );
-        await tester.pumpWidget(home(PanelBackupManager(api)));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('查询原备份结果'));
-        await pumpUntil(tester, () => requested);
-        if (change == 'background') {
-          tester.binding.handleAppLifecycleStateChanged(
-            AppLifecycleState.paused,
-          );
-          await tester.pump();
-        } else if (change == 'covered') {
-          unawaited(
-            key.currentState!.push(
-              MaterialPageRoute<void>(
-                builder: (_) => const Scaffold(body: Text('覆盖页面')),
+  for (final current in [false, true]) {
+    for (final status in [200, 401]) {
+      for (final change in ['background', 'covered', 'manager']) {
+        testWidgets(
+          '$change ignores late $status ${current ? 'current' : 'original'} response',
+          (tester) async {
+            await saveBackupIdentity();
+            final waiting = Completer<void>();
+            var reads = 0;
+            var unauthorized = 0;
+            final api = recordedBackupApi((request) async {
+              expect(request.method, 'GET');
+              expect(
+                request.url.path,
+                '/panel/api/backup/native/${current ? 'jobs' : 'action-requests'}/$requestId',
+              );
+              reads++;
+              await waiting.future;
+              return backupJson(
+                current
+                    ? backupCurrentJob()
+                    : {'ok': true, 'receipt': backupOriginal()},
+                status,
+              );
+            });
+            addTearDown(api.close);
+            final key = GlobalKey<NavigatorState>();
+            Widget home(PanelBackupManager manager) => MaterialApp(
+              navigatorKey: key,
+              home: Scaffold(
+                body: PanelBackupOriginalView(
+                  manager: manager,
+                  requestId: requestId,
+                  initialReceipt: current
+                      ? PanelBackupReceipt.fromJson(backupOriginal(), requestId)
+                      : null,
+                  isCurrent: () => true,
+                  onUnauthorized: (_) async {
+                    unauthorized++;
+                  },
+                ),
               ),
-            ),
-          );
-          await tester.pumpAndSettle();
-        } else {
-          await tester.pumpWidget(home(PanelBackupManager(api)));
-          await tester.pump();
-        }
-        waiting.complete();
-        await tester.pumpAndSettle();
-        expect(unauthorized, 0);
-        expect(find.text('备份请求已受理'), findsNothing);
-        if (change == 'background') {
-          tester.binding.handleAppLifecycleStateChanged(
-            AppLifecycleState.resumed,
-          );
-          await tester.pump();
-        }
-        expect(tester.takeException(), isNull);
-      });
+            );
+            await tester.pumpWidget(home(PanelBackupManager(api)));
+            await tester.pumpAndSettle();
+            final query = find.byTooltip(current ? '核对当前备份作业' : '查询原备份结果');
+            await tester.tap(query);
+            await pumpUntil(tester, () => reads == 1);
+            if (change == 'background') {
+              backgroundBackupView(tester);
+              await tester.pump();
+            } else if (change == 'covered') {
+              unawaited(
+                key.currentState!.push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const Scaffold(body: Text('覆盖页面')),
+                  ),
+                ),
+              );
+              await tester.pumpAndSettle();
+            } else {
+              await tester.pumpWidget(home(PanelBackupManager(api)));
+              await tester.pump();
+            }
+            waiting.complete();
+            await waitForBackupQuery(tester);
+            await tester.pumpAndSettle();
+            expect(unauthorized, 0);
+            if (change == 'background') {
+              await resumeBackupView(tester);
+            } else if (change == 'covered') {
+              key.currentState!.pop();
+              await tester.pumpAndSettle();
+            }
+            expect(find.text(current ? '当前作业已完成' : '备份请求已受理'), findsNothing);
+            if (current) expect(find.text('备份请求已受理'), findsOneWidget);
+            expect(tester.widget<IconButton>(query).onPressed, isNotNull);
+            expect(reads, 1);
+            await tester.tap(query);
+            await pumpUntil(tester, () => reads == 2);
+            await waitForBackupQuery(tester);
+            await tester.pumpAndSettle();
+            expect(unauthorized, status == 401 ? 1 : 0);
+            expect(
+              find.text(current ? '当前作业已完成' : '备份请求已受理'),
+              status == 200 ? findsOneWidget : findsNothing,
+            );
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
     }
   }
 }
