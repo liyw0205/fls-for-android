@@ -167,10 +167,13 @@ void main() {
           }),
         );
         addTearDown(api.close);
+        final manager = PanelRuntimeDepsManager(api);
+        expect(manager.actions.dispatchAttempted(requestId), false);
         await expectLater(
-          submitEnvironment(PanelRuntimeDepsManager(api), action),
+          submitEnvironment(manager, action),
           throwsA(isA<PanelApiException>()),
         );
+        expect(manager.actions.dispatchAttempted(requestId), true);
         final record = (await const SharedPanelActionStore().load(
           apiPanel,
         )).single;
@@ -219,10 +222,12 @@ void main() {
         }),
       );
       addTearDown(api.close);
+      final manager = PanelRuntimeDepsManager(api);
       await expectLater(
-        submitEnvironment(PanelRuntimeDepsManager(api), 'install'),
+        submitEnvironment(manager, 'install'),
         throwsA(isA<PanelApiException>()),
       );
+      expect(manager.actions.dispatchAttempted(requestId), false);
       expect(await const SharedPanelActionStore().load(apiPanel), isEmpty);
     });
   }
@@ -255,6 +260,7 @@ void main() {
         throwsA(isA<PanelApiException>()),
       );
       expect(manager.actions.usesReceipts(requestId), false);
+      expect(manager.actions.dispatchAttempted(requestId), true);
       expect(writes, 1);
       expect(await const SharedPanelActionStore().load(apiPanel), isEmpty);
     },
@@ -344,10 +350,12 @@ void main() {
         }),
       );
       addTearDown(api.close);
+      final manager = PanelRuntimeDepsManager(api);
       await expectLater(
-        submitEnvironment(PanelRuntimeDepsManager(api), 'install'),
+        submitEnvironment(manager, 'install'),
         throwsA(isA<PanelApiException>()),
       );
+      expect(manager.actions.dispatchAttempted(requestId), false);
     },
   );
 

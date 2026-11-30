@@ -185,6 +185,10 @@ void main() {
         await pumpUntilFound(tester, find.text('lost after POST'));
         expect(writes, 1);
         expect(originalReads, 0);
+        expect(find.text('查询原请求结果'), findsOneWidget);
+        if (action == 'install') {
+          expect(tester.widget<TextField>(_packageField()).enabled, false);
+        }
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();
         expect(tester.takeException(), isNull);

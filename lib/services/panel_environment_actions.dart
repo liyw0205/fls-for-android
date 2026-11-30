@@ -8,8 +8,14 @@ class PanelEnvironmentActions {
 
   final PanelApiClient api;
   final _protocols = <String, bool>{};
+  final _dispatchAttempts = <String>{};
 
   bool? usesReceipts(String requestId) => _protocols[requestId];
+  bool dispatchAttempted(String requestId) =>
+      _dispatchAttempts.contains(requestId);
+
+  void markDispatchAttempt(String requestId) =>
+      _dispatchAttempts.add(requestId);
 
   Future<bool> prepare(
     String requestId, {

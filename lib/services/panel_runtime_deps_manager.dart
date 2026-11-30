@@ -290,6 +290,8 @@ class PanelRuntimeDepsManager {
           expectedInstallation: expectedInstallation,
           beforeSend: check,
           beforeAcceptResponse: check,
+          onDispatch: () =>
+              actions.markDispatchAttempt(body['request_id'] as String),
         ),
       );
     } on PanelApiException catch (error) {

@@ -572,6 +572,7 @@ class PanelApiClient {
     void Function()? beforeSend,
     String? expectedInstallation,
     void Function()? beforeAcceptResponse,
+    void Function()? onDispatch,
   }) => _sendJson(
     'POST',
     path,
@@ -579,6 +580,7 @@ class PanelApiClient {
     beforeSend: beforeSend,
     expectedInstallation: expectedInstallation,
     beforeAcceptResponse: beforeAcceptResponse,
+    onDispatch: onDispatch,
   );
 
   Future<Object?> putJson(
@@ -752,6 +754,7 @@ class PanelApiClient {
     String? expectedInstallation,
     void Function()? beforeSend,
     void Function()? beforeAcceptResponse,
+    void Function()? onDispatch,
   }) async {
     final uri = _apiUri(path);
     final generation = _mutationGeneration;
@@ -831,6 +834,7 @@ class PanelApiClient {
     }
 
     try {
+      onDispatch?.call();
       final response = await _client.send(request).timeout(requestTimeout);
       checkResponse();
       final newCookie = _sessionCookieFromHeader(

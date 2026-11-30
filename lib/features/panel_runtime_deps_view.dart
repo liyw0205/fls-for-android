@@ -10,6 +10,39 @@ import 'panel_environment_recovery.dart';
 
 enum _EnvironmentSection { dependencies, runtimes, history }
 
+class _EnvironmentConfirmation {
+  DialogRoute<bool>? _route;
+
+  Future<bool> show({
+    required BuildContext context,
+    required WidgetBuilder builder,
+  }) async {
+    if (_route != null) return false;
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final route = DialogRoute<bool>(
+      context: context,
+      themes: InheritedTheme.capture(from: context, to: navigator.context),
+      builder: builder,
+    );
+    _route = route;
+    final accepted = await navigator.push<bool>(route);
+    if (!identical(_route, route)) return false;
+    _route = null;
+    return accepted == true;
+  }
+
+  void close() {
+    final route = _route;
+    _route = null;
+    final navigator = route?.navigator;
+    if (route == null || navigator == null) return;
+    // Invalidate consent immediately; paused apps may not produce another frame.
+    scheduleMicrotask(() {
+      if (navigator.mounted && route.isActive) navigator.removeRoute(route);
+    });
+  }
+}
+
 class PanelRuntimeDepsView extends StatefulWidget {
   const PanelRuntimeDepsView({
     super.key,
@@ -49,6 +82,7 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView>
   bool _busy = false;
   bool _uncertain = false;
   int _packageRequest = 0;
+  final _confirmation = _EnvironmentConfirmation();
 
   @override
   void initState() {
@@ -60,6 +94,7 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView>
   @override
   void dispose() {
     _generation++;
+    _confirmation.close();
     WidgetsBinding.instance.removeObserver(this);
     _searchTimer?.cancel();
     _packageController.dispose();
@@ -78,6 +113,7 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.manager != widget.manager) {
       _generation++;
+      _confirmation.close();
       _searchTimer?.cancel();
       _packageRequest++;
       _lastRequestId = null;
@@ -98,11 +134,17 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _generation++;
+    _confirmation.close();
     _searchTimer?.cancel();
     _packageRequest++;
     setState(() {
       _active = state == AppLifecycleState.resumed;
       _busy = false;
+      if (_lastRequestId != null &&
+          !widget.manager.actions.dispatchAttempted(_lastRequestId!)) {
+        _lastRequestId = null;
+        _uncertain = false;
+      }
       _checksLoading = false;
       _runtimesLoading = false;
       _historyLoading = false;
@@ -307,6 +349,10 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView>
       setState(() {
         _busy = false;
         _error = error.toString();
+        if (!manager.actions.dispatchAttempted(action.requestId)) {
+          _uncertain = false;
+          _lastRequestId = null;
+        }
       });
     }
   }
@@ -339,7 +385,7 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView>
   Future<void> _confirmUninstall(PanelDependency package) async {
     if (!_active || _busy || _uncertain) return;
     final manager = widget.manager, generation = _generation;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await _confirmation.show(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('卸载依赖？'),
@@ -913,6 +959,7 @@ class PanelInstallJobView extends StatefulWidget {
 class _PanelInstallJobViewState extends State<PanelInstallJobView>
     with WidgetsBindingObserver {
   final _logController = ScrollController();
+  final _confirmation = _EnvironmentConfirmation();
   Timer? _pollTimer;
   String _installId = '';
   String? _pendingCancelId;
@@ -944,6 +991,7 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView>
   @override
   void dispose() {
     _generation++;
+    _confirmation.close();
     WidgetsBinding.instance.removeObserver(this);
     _pollTimer?.cancel();
     _logController
@@ -966,6 +1014,7 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView>
         oldWidget.expectedInstallation != widget.expectedInstallation ||
         oldWidget.requestId != widget.requestId) {
       _generation++;
+      _confirmation.close();
       _stopPolling();
       _installId = widget.installId;
       _installation = widget.expectedInstallation;
@@ -985,14 +1034,26 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _generation++;
+    _confirmation.close();
     _stopPolling();
     setState(() {
+      _forgetUndispatchedActions();
       _active = state == AppLifecycleState.resumed;
       _busy = false;
       _loading = false;
       _job = null;
     });
     if (_active) unawaited(_refresh());
+  }
+
+  void _forgetUndispatchedActions() {
+    for (final id in [_pendingCancelId, _pendingRetryId, _pendingConfirmId]) {
+      if (id == null || widget.manager.actions.dispatchAttempted(id)) continue;
+      _requests.remove(id);
+      if (_pendingCancelId == id) _pendingCancelId = null;
+      if (_pendingRetryId == id) _pendingRetryId = null;
+      if (_pendingConfirmId == id) _pendingConfirmId = null;
+    }
   }
 
   void _trackLogPosition() {
@@ -1093,7 +1154,7 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView>
       return;
     }
     final manager = widget.manager, generation = _generation;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await _confirmation.show(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('取消安装？'),
@@ -1137,7 +1198,7 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView>
       return;
     }
     final manager = widget.manager, generation = _generation;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await _confirmation.show(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('确认原进程已停止'),
@@ -1181,7 +1242,7 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView>
       return;
     }
     final manager = widget.manager, generation = _generation;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await _confirmation.show(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(job.operation == 'uninstall' ? '重试卸载？' : '重试安装？'),
@@ -1250,7 +1311,15 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView>
       if (!_current(manager, generation)) return;
       if (await _handleUnauthorized(error)) return;
       if (!_current(manager, generation)) return;
-      setState(() => _error = error.toString());
+      setState(() {
+        _error = error.toString();
+        if (!manager.actions.dispatchAttempted(requestId)) {
+          _requests.remove(requestId);
+          if (_pendingCancelId == requestId) _pendingCancelId = null;
+          if (_pendingRetryId == requestId) _pendingRetryId = null;
+          if (_pendingConfirmId == requestId) _pendingConfirmId = null;
+        }
+      });
     } finally {
       if (_current(manager, generation)) setState(() => _busy = false);
     }
