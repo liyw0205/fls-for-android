@@ -253,6 +253,15 @@ void main() {
         await tapScriptControl(tester, find.text('取消作业'));
         await tester.pump(const Duration(milliseconds: 350));
         await tapScriptControl(tester, find.text('请求取消'));
+        await pumpUntil(tester, () => cancels == 1);
+        await _jobTop(tester);
+        await pumpUntilFound(
+          tester,
+          find.textContaining('cancel response lost'),
+        );
+        expect(cancels, 1);
+        expect(queries, 0);
+        await tapScriptControl(tester, find.text('核对旧版取消请求'));
         await _jobReady(tester, '已取消 · cancelled');
         expect(cancels, 1);
         expect(queries, 1);
@@ -406,14 +415,25 @@ Future<void> _jobReady(WidgetTester tester, String status) async {
     matching: find.byType(ListView),
   );
   await pumpUntilFound(tester, list);
+  await _jobTop(tester);
+  await pumpUntilFound(tester, find.text('当前作业'));
+  await revealScriptControl(tester, find.text(status));
+  await tester.pump(const Duration(milliseconds: 350));
+}
+
+Future<void> _jobTop(WidgetTester tester) async {
   final scrollable = find
-      .descendant(of: list, matching: find.byType(Scrollable))
+      .descendant(
+        of: find.descendant(
+          of: find.byType(PanelInstallJobView),
+          matching: find.byType(ListView),
+        ),
+        matching: find.byType(Scrollable),
+      )
       .first;
   final position = tester.state<ScrollableState>(scrollable).position;
   position.jumpTo(position.minScrollExtent);
   await tester.pump();
-  await pumpUntilFound(tester, find.text(status));
-  await tester.pump(const Duration(milliseconds: 350));
 }
 
 void _hideKeyboard(WidgetTester tester) {

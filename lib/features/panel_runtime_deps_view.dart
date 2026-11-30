@@ -1219,7 +1219,9 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView>
     String requestId,
     Future<PanelInstallJob> Function(void Function()) action,
   ) async {
+    _generation++;
     final manager = widget.manager, generation = _generation;
+    _stopPolling();
     void check() {
       if (!_current(manager, generation)) {
         throw const PanelApiException('页面状态已变化，未提交操作');
@@ -1228,6 +1230,7 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView>
 
     setState(() {
       _busy = true;
+      _loading = false;
       _error = null;
       _requests.add(requestId);
     });
@@ -1251,6 +1254,26 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView>
     } finally {
       if (_current(manager, generation)) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _queryLegacyAction(String requestId, {required bool retry}) {
+    final manager = widget.manager;
+    return _runJobAction(
+      requestId,
+      (check) => retry
+          ? manager.fetchRetryStatus(
+              _installId,
+              requestId,
+              expectedInstallation: _installation,
+              beforeAcceptResponse: check,
+            )
+          : manager.fetchCancelStatus(
+              _installId,
+              requestId,
+              expectedInstallation: _installation,
+              beforeAcceptResponse: check,
+            ),
+    );
   }
 
   Future<void> _copyLog() async {
@@ -1296,22 +1319,43 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView>
   Widget _buildBody(PanelInstallJob? job) {
     return Column(
       children: [
-        if (_error != null)
-          MaterialBanner(
-            content: Text(_error!),
-            actions: [
-              TextButton(
-                onPressed: () => _refresh(),
-                child: const Text('重试查询'),
-              ),
-            ],
-          ),
         if (_loading || job?.running == true)
           const LinearProgressIndicator(minHeight: 2),
         Expanded(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
             children: [
+              if (_error != null)
+                MaterialBanner(
+                  content: Text(_error!),
+                  actions: [
+                    TextButton(
+                      onPressed: _busy ? null : () => _refresh(),
+                      child: const Text('重试查询'),
+                    ),
+                  ],
+                ),
+              if (_pendingCancelId != null &&
+                  widget.manager.actions.usesReceipts(_pendingCancelId!) ==
+                      false)
+                TextButton.icon(
+                  onPressed: _busy
+                      ? null
+                      : () =>
+                            _queryLegacyAction(_pendingCancelId!, retry: false),
+                  icon: const Icon(Icons.fact_check_outlined),
+                  label: const Text('核对旧版取消请求'),
+                ),
+              if (_pendingRetryId != null &&
+                  widget.manager.actions.usesReceipts(_pendingRetryId!) ==
+                      false)
+                TextButton.icon(
+                  onPressed: _busy
+                      ? null
+                      : () => _queryLegacyAction(_pendingRetryId!, retry: true),
+                  icon: const Icon(Icons.fact_check_outlined),
+                  label: const Text('核对旧版重试请求'),
+                ),
               for (final requestId in _requests)
                 if (widget.manager.actions.usesReceipts(requestId) == true ||
                     requestId == widget.requestId)

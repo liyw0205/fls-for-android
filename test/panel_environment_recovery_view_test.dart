@@ -226,6 +226,73 @@ void main() {
     );
   }
 
+  for (final action in ['cancel', 'retry']) {
+    testWidgets(
+      'legacy $action lost reply requires explicit read without replay',
+      (tester) async {
+        var writes = 0, queries = 0;
+        String? submitted;
+        final api = PanelApiClient(
+          baseUrl: 'https://fls.example',
+          client: panelMockClient((request) async {
+            if (request.method == 'POST') {
+              writes++;
+              final body = jsonDecode(request.body) as Map;
+              expect(body.containsKey('record_result'), false);
+              submitted = body['request_id'] as String;
+              return environmentJson({
+                'ok': false,
+                'msg': 'lost legacy reply',
+              }, 503);
+            }
+            expect(request.method, 'GET');
+            if (request.url.path.contains('/install-$action/')) {
+              expect(
+                request.url.path,
+                '/api/deps/install-$action/${'a' * 32}/$submitted',
+              );
+              queries++;
+            } else {
+              expect(request.url.path, '/api/deps/install-log/${'a' * 32}');
+            }
+            return environmentJson(environmentJob(running: action == 'cancel'));
+          }),
+        );
+        addTearDown(api.close);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: PanelInstallJobView(
+              manager: PanelRuntimeDepsManager(api),
+              installId: 'a' * 32,
+              onUnauthorized: (_) async => fail('unexpected unauthorized'),
+            ),
+          ),
+        );
+        final button = find.text(action == 'cancel' ? '取消作业' : '明确重试');
+        await pumpUntilFound(tester, button);
+        await tapScriptControl(tester, button);
+        await tester.pump(const Duration(milliseconds: 350));
+        await tapScriptControl(
+          tester,
+          find.text(action == 'cancel' ? '请求取消' : '确认重试'),
+        );
+        await pumpUntilFound(tester, find.text('lost legacy reply'));
+        expect(writes, 1);
+        expect(queries, 0);
+        expect(find.text('查询原请求结果'), findsNothing);
+        await tapScriptControl(
+          tester,
+          find.text(action == 'cancel' ? '核对旧版取消请求' : '核对旧版重试请求'),
+        );
+        await pumpUntil(tester, () => queries == 1);
+        expect(writes, 1);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   for (final current in [false, true]) {
     for (final interruption in ['background', 'replace', 'dispose']) {
       for (final status in [200, 401]) {

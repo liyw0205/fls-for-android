@@ -169,9 +169,13 @@ class PanelRuntimeDepsManager {
 
   Future<PanelInstallJob> fetchCancelStatus(
     String installId,
-    String requestId,
-  ) => _readJob(
+    String requestId, {
+    String? expectedInstallation,
+    void Function()? beforeAcceptResponse,
+  }) => _readJob(
     '/api/deps/install-cancel/${_segment(installId)}/${_segment(requestId)}',
+    expectedInstallation: expectedInstallation,
+    beforeAcceptResponse: beforeAcceptResponse,
   );
 
   Future<PanelInstallJob> retry(
@@ -191,13 +195,19 @@ class PanelRuntimeDepsManager {
 
   Future<PanelInstallJob> fetchRetryStatus(
     String installId,
-    String requestId,
-  ) async {
+    String requestId, {
+    String? expectedInstallation,
+    void Function()? beforeAcceptResponse,
+  }) async {
     final path =
         '/api/deps/install-retry/${_segment(installId)}/${_segment(requestId)}';
     Object? payload;
     try {
-      payload = await _api.getJson(path);
+      payload = await _api.getJson(
+        path,
+        expectedInstallation: expectedInstallation,
+        beforeAcceptResponse: beforeAcceptResponse,
+      );
     } on PanelApiException catch (error) {
       payload = error.data;
       if (payload == null) rethrow;
@@ -205,7 +215,12 @@ class PanelRuntimeDepsManager {
     if (payload is Map<String, dynamic> &&
         payload['install_id'] is! String &&
         payload['original_id'] == installId) {
-      return fetchInstall(installId);
+      beforeAcceptResponse?.call();
+      return fetchInstall(
+        installId,
+        expectedInstallation: expectedInstallation,
+        beforeAcceptResponse: beforeAcceptResponse,
+      );
     }
     try {
       return PanelInstallJob.fromJson(payload);
@@ -290,9 +305,19 @@ class PanelRuntimeDepsManager {
     }
   }
 
-  Future<PanelInstallJob> _readJob(String path) async {
+  Future<PanelInstallJob> _readJob(
+    String path, {
+    String? expectedInstallation,
+    void Function()? beforeAcceptResponse,
+  }) async {
     try {
-      return PanelInstallJob.fromJson(await _api.getJson(path));
+      return PanelInstallJob.fromJson(
+        await _api.getJson(
+          path,
+          expectedInstallation: expectedInstallation,
+          beforeAcceptResponse: beforeAcceptResponse,
+        ),
+      );
     } on FormatException catch (error) {
       throw PanelApiException(
         error.message,
