@@ -92,11 +92,10 @@ class PanelRuntimeDepsManager {
     if (!RegExp(r'^[a-z][a-z0-9_-]{0,31}$').hasMatch(runtime)) {
       throw ArgumentError.value(runtime, 'runtime');
     }
-    return _start(
-      '/api/install/runtime/${Uri.encodeComponent(runtime)}',
-      {'request_id': _validateId(requestId)},
-      beforeDispatch: beforeDispatch,
-    );
+    final path = '/api/install/runtime/${Uri.encodeComponent(runtime)}';
+    return _start(path, {
+      'request_id': _validateId(requestId),
+    }, beforeDispatch: beforeDispatch);
   }
 
   Future<PanelInstallJob> fetchInstall(
