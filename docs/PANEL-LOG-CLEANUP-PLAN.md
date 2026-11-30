@@ -2,7 +2,11 @@
 
 ## M5 跨进程恢复接续
 
-本节为运行环境恢复批次之后的实施入口，尚未实现，不改变下方历史交付范围。
+本节为运行环境恢复批次之后的实施入口，独立存储/查询已有后端候选，完整接入仍在开发，
+不改变下方历史交付范围。FLS`88d1ffb3b081afd1962d8606149b69cec20052f7`/`.23`已推develop；
+本机七文件63项/66子用例通过、1项Termux硬链接API跳过。Native`46421063591`的双平台
+日志清理专项及三项实际打包已成功，完整Native仍在运行，不提前记全绿。删除/现场核对
+新协议正接入，尚未开放能力或APP恢复；对应后端候选不能移记为现有APP已配对。
 2026-11-30已按FLS`69e839e`和APP`c439593`核对实际调用：
 
 - APP `PanelLogCleanupManager.prepare`只把operation及完整preview留在会话内存；
@@ -38,7 +42,58 @@
 
 本节只整理下一域的实码缺口和顺序；运行环境`.142`已由Android`46406586223`完整
 通过1996项/122项环境门禁/14份HTTP/APK，提交前失败及确认弹窗回归仍须补齐。日志域
-通过后继续备份/维护恢复、全量M6和M7，不据此提前合并main或正式发布。
+补强已由`.143`/`bcf0129`的Android`46418197621`完整154项门禁/2028项/14HTTP/APK
+通过；准确失败链见环境方案。日志域通过后继续备份/维护恢复、全量M6和M7，
+不据此提前合并main或正式发布。
+
+### 原结果存储与查询v1
+
+按独立存储/只读查询、删除与核对接入、能力开放、APP的顺序推进。第一阶段不开放
+新能力，不能把新GET存在当成两类写动作已实现。复用`receipt_io`、恢复门禁、安装
+身份和现有日志执行器；不改环境/传输原回执，不引入新依赖或数据库。
+
+- 新GET `/api/logs/cleanup/action-requests/<request_id>`只读取独立签名文件：缺失404、
+  坏ID/查询参数400、坏记录/不可读503，均禁缓存并遵守认证、安装身份及恢复占用。
+  不读取日志、预检查或可变清理request，不创建目录/锁，不触发核对或删除。
+- 存储`BASE_DIR/.log_cleanup_requests`，每份最多16KiB、总共4096份，不自动过期、
+  不裁剪或重用ID。满容量、坏现场或初始保存失败拒绝新副作用，已有ID仍可查询。
+  复用稳定读句柄/原子发布/目录同步及跨worker写锁；终态不可变，GET不取写锁。
+- 公共原结果恰好八字段：`request_id, kind: log_cleanup, action, state, status,
+  cleanup_id, code, counts`。action仅`delete/reconcile`；delete的cleanup_id等于自身
+  请求ID，reconcile使用独立ID绑定旧cleanup_id。未绑定时cleanup_id为null。
+  prepared显示unknown，finished显示recorded；未知不等于失败或成功。
+- delete计数为`deleted/missing/busy/conflict/failed/unknown`；reconcile为
+  `missing/conflict/unknown/skipped`。skipped表示原来已确定的条目无需再核对，绝不
+  把历史deleted计成核对动作新删的文件。尚无固定清单时counts为null。
+  固定清单仅持久保存最多200个匿名条目状态，不存日志名、分组、指纹或正文；每个
+  直接结果只能填一次。未完成条目公开unknown，查询不根据文件现场补成功。
+- 记录输入HMAC，原key仅内存。重复ID和相同输入返回原结果、不同动作或输入409；
+  delete/reconcile的成功终态分别`completed/delete_finished`、
+  `completed/observation_finished`，只能在全部条目有本次直接结果后保存。部分中断
+  保留已知计数及unknown；reconcile永不修改delete原结果。
+- 初始/绑定/清单/逐项/终态落盘失败、容量、坏签名、链接、跨worker、原子替换读者
+  都由失败回归验证。写锁顺序为先预留独立记录后释放，再进既有cleanup事务，事务
+  内允许保存本次直接结果，独立写锁内不等待cleanup锁。可逆源码由Git检查点保留，
+  验证只用临时目录和小日志，不触碰稳定数据。失败回到首个未证明阶段。
+
+### 删除与现场核对接入
+
+下一阶段沿用`record_result: true`显式协议：删除POST保留原三字段并加flag；核对
+POST接受flag和新的request_id，旧cleanup_id仍在URL。必须提供匹配安装身份，拒绝
+额外字段/查询参数、非true的flag和复用目标ID的核对；无flag旧协议完全保持。
+重复ID仅返回原独立receipt，不访问预检查、可变清理记录或文件现场。
+
+先预留并绑定，再进入既有清理事务，任何副作用前固定匿名条目数。删除helper返回
+的本次直接status先写独立回执，再保存可变记录；记录失败立即停止后续条目。核对
+只为原未知条目保存本次missing/conflict/unknown，历史已确定条目记skipped，不unlink。
+最后可变记录和终态保存均成功才返回正常完成。若原先已有旧协议可变记录而没有
+独立证据，绑定原ID后保持unknown，不能从旧记录补算删除结果。
+
+新增终态`rejected`只允许在尚未固定清单、证明未进入删除/观察时使用，counts为null；
+code白名单`invalid_request/preview_expired/preview_mismatch/not_found/busy`。
+初始、绑定或任何结果落盘失败均保持原ID供只读查询，不重放。发布后目录同步失败
+时新签名回执可能已可见；查询可读其中的直接证据，但不承诺抗物理断电。
+本阶段仍不开放能力，完成双平台写路径验证后再开放并接APP。
 
 ## 实现状态与范围
 

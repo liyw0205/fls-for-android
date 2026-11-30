@@ -1,5 +1,24 @@
 # 运行环境操作的跨进程恢复
 
+最新补强已完成：APP`bcf0129fff2c1d4078c786e34b7a5655b136be93`/`0.1.143+157`的
+[Android 46418197621](https://github.com/liyw0205/fls-for-android/actions/runs/46418197621)
+终态success，154项环境门禁、全部2028项、14份固定FLS`.22`的实际HTTP及APK通过；
+正式发布跳过，完整日志零hit-test警告。产品修正为`ff62a63`，后续`bcf0129`只修正
+测试按钮定位。原始Red`46413279714`为126通过/28失败；修正首轮`46416957500`为
+148通过/6失败，六项仅是测试将RawTooltip强转为IconButton，改直接按钮定位后
+全部通过，原零POST和重新明确确认后一次POST断言保留。
+
+`onDispatch`在索引/最后guard/JSON编码后、client.send前同步标记；零派发失败释放
+表单锁，不删除手机索引或自动重发。已派发的失联仍未知。四类确认持有具体DialogRoute，
+后台/替换/销毁同步失效并移除确切路由，不误pop覆盖页；32项新增Widget回归已通过。
+本域上述补强关闭，接续日志清理、备份/维护恢复，M6/M7与用户手测仍开放。
+
+[APK 15379120599](https://github.com/liyw0205/fls-for-android/actions/runs/46418197621/artifacts/15379120599)
+到期`2026-12-14T12:36:45Z`，
+[UI 15377289800](https://github.com/liyw0205/fls-for-android/actions/runs/46418197621/artifacts/15377289800)
+到期`2026-12-14T12:32:40Z`；均仅核对元数据，未下载/安装或新增实际图审阅。
+下方`.142`的48帧有限审阅不移记到`.143`。release仍debug签名，不能据构建通过发布。
+
 本批接续[脚本拉取与导入恢复](PANEL-SCRIPT-TRANSFER-RECOVERY-PLAN.md)，属于M5。
 以下为依据FLS `d986611`与APP `3d9edb3`实码核对并随开发更新的实施方案；独立存储
 及六条写路径已有后端候选；`69e839e`/`.22`开放能力，完整Native19 jobs和三实际打包
