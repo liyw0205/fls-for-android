@@ -139,7 +139,14 @@ void main() {
           await tester.pumpAndSettle();
           expect(calls.single.url.path, contains('/action-requests/'));
           expect(
-            tester.widget<IconButton>(find.byTooltip('查询原备份结果')).onPressed,
+            tester
+                .widget<IconButton>(
+                  find.byWidgetPredicate(
+                    (widget) =>
+                        widget is IconButton && widget.tooltip == '查询原备份结果',
+                  ),
+                )
+                .onPressed,
             isNotNull,
           );
           if (action != 'delete') {
@@ -246,7 +253,11 @@ void main() {
             );
             await tester.pumpWidget(home(PanelBackupManager(api)));
             await tester.pumpAndSettle();
-            final query = find.byTooltip(current ? '核对当前备份作业' : '查询原备份结果');
+            final query = find.byWidgetPredicate(
+              (widget) =>
+                  widget is IconButton &&
+                  widget.tooltip == (current ? '核对当前备份作业' : '查询原备份结果'),
+            );
             await tester.tap(query);
             await pumpUntil(tester, () => reads == 1);
             if (change == 'background') {
