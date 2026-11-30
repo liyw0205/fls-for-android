@@ -257,8 +257,9 @@ void main() {
         await _jobTop(tester);
         await pumpUntilFound(
           tester,
-          find.textContaining('cancel response lost'),
+          find.text('面板请求失败：HTTP 502'),
         );
+        expect(find.textContaining('cancel response lost'), findsNothing);
         expect(cancels, 1);
         expect(queries, 0);
         await tapScriptControl(tester, find.text('核对旧版取消请求'));
