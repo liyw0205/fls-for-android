@@ -1,5 +1,44 @@
 # 备份恢复原生迁移规格
 
+## M5：预检查上传与取消后端候选（APP 待接入）
+
+FLS `e8743173f8e15d0f6db599fe9fd21f2673f21934` / `20261201.2`（233）已推送
+`develop`，实现下方两条预检查写入口的独立原结果。新增 24 项测试方法覆盖真实
+TAR/ZIP 检查器和 Event、并发预留、启动后进程强退、新进程查询/重放、历史过期及
+裁剪、容量/保存失败、认证/CSRF/安装替换和请求/线程恢复锁。本机与旧预检查、旧
+回执存储合跑为 76 passed、1 skipped、194 subtests passed；另 2 项发布日志测试、
+编译和 diff 检查通过。旧三动作实际归档创建在 Termux 的 `os.link` 限制仍保留，
+相应测试继续在双平台 CI 执行。
+
+[Native 46484313043](https://github.com/liyw0205/fls/actions/runs/46484313043)
+中的新旧备份原结果专项 Linux/Windows 各 83 项通过（152/151 子用例），包含全部
+新增 24 项方法及原有真实归档断言。完整回归已终态成功，21/21 jobs 全绿；三次
+实际打包 Module `46484313233`、Desktop `46484313085`、EXE `46484313298` 均成功。
+四个工作流均绑定上述确切 SHA，三个正式发布 job 均明确跳过。后端通过不代表
+下方尚未实施的 APP 接入或全量发布验收通过。
+
+现有三动作 `action-capabilities` 版本 1、严格动作集合及 `job_id` 七字段保持原样。
+新增 `preflight-action-capabilities` 版本 1，动作恰好为 `upload/cancel`；只读
+`preflight-action-requests/<request_id>` 返回下方独立 `backup_preflight` 七字段。
+内部存储版本 2 复用原私有目录、容量、锁和原子发布，签名/意图域独立；跨协议同 ID
+冲突，旧原结果接口不能返回预检查 DTO。
+
+上传只在 `Thread.start` 返回后记录 `accepted/preflight_submitted`，容量和执行占用
+分别记录 `rejected/capacity`、`rejected/busy`；取消只在本次实际 `Event.set` 后记录
+`accepted/cancel_requested`，缺失或不可取消分别拒绝。只有旧可变上传记录或已经设置
+的取消信号时保留 `unknown/legacy_result_unavailable`；保存失败或强退保留原未知，
+同 ID 不重放。新上传意图先于过期清理和受管暂存，HTTP multipart 解析可能已暂存。
+检查线程复用 `start_directory_job` 持独立恢复锁至检查/清理完成；线程启动后的签名
+保存位于旧异常清理之外，保存失败不会删除检查中归档。
+
+APP 产品仍为 `d982630` / `0.1.146+160`，其 16 份 HTTP 和 APK 仍固定旧后端
+`fb65b71`；本批没有新 APP 包、HTTP 配对或画面证据。下一步接入独立 DTO/能力、
+五字段 `backup_preflight` 索引、multipart 发送前持久门禁与共享派发标记，以及原生
+原结果/当前预检查分区。`beforeSend` 会重复检查，不能在其中重复 admit；未知上传
+先查原结果，不自动读取当前记录或重传。完成新旧 HTTP、生命周期/迟到响应、布局
+及完整 Android CI/APK 后，才能关闭这两条 APP 恢复路径。APP 层仍有 12 条备份写
+路径未完整配对（本两条加其余十条），其他 M5、全量 M6/M7 和用户手测继续开放。
+
 ## M5：独立原结果恢复（2026-12-01 三动作配对通过）
 
 APP `d982630594822a04bf83678598da1f1e6a07e0bb` / `0.1.146+160` 接入候选
@@ -128,8 +167,8 @@ Linux 完整 1255 passed、1 skipped、1222 subtests、2 个既有 warnings；Li
 
 ### 下一批：上传与预检查取消
 
-当前三动作 APP 候选已完成上述完整 CI/APK/有限画面审阅，接续实施下列两条写入口；
-以下是待实现契约，不是当前后端已声明的能力。
+当前三动作 APP 候选已完成上述完整 CI/APK/有限画面审阅。下列两条写入口的后端
+契约已在 `e874317` 实现，工作流状态见本页顶部；APP 接入和配对验收仍待完成。
 
 1. 保留现有 `action-capabilities` 的版本 1、三个动作及七字段原回执。APP 当前
    严格校验这些字段，不能直接追加动作或把 `job_id` 当成预检查 ID。预检查新增
@@ -153,6 +192,37 @@ Linux 完整 1255 passed、1 skipped、1222 subtests、2 个既有 warnings；Li
    再完成浅深色 320/900 双倍文字审阅及完整配对 CI/APK。
 
 这两条之后仍有十条备份写入口及其余 M5、全量 M6/M7；不缩减恢复、维护或用户验收范围。
+
+### APP 接入顺序与退出项
+
+1. **独立协议。** 新增预检查严格 DTO 和 actions helper，使用本页新增的两个接口，
+   不扩充 `PanelBackupReceipt` 或旧三动作能力。七字段必须精确匹配；上传的请求 ID
+   等于预检查 ID，取消 ID 独立；只接受后端明确的动作/状态/结果组合。能力仅在真实
+   404 时进入既有旧协议，认证、身份、坏能力和网络失败均不得降级发送。
+2. **持久恢复路由。** 在 `panel_action_store.dart` 注册 `backup_preflight`，继续只存
+   既有五字段；在 `panel_action_recovery.dart` 加类型分支和独立原结果路径，并接入
+   `panel_action_recovery_view.dart`。文件名、路径、摘要和资源目标不进入手机索引，
+   目标 ID 由可信原回执读取。新旧 kind 和资源字段交叉时严格拒绝。
+3. **multipart 发送边界。** `panel_api_client.dart` 的 `_actionKind` 识别带真标记的
+   上传/取消。上传字段只有 `preflight_id`，须仅为已验证的这一类操作构造索引所需
+   `request_id`；扩展现有 `_recordAction` 门禁，在实际 `_client.send` 前再次检查
+   身份/存储/生命周期并调用新增 `onDispatch`。保留既有脚本导入、进度及有界响应。
+   文件 length/fromPath、能力或存储等待期间失效不得发送；已派发后只保留原 ID 查询。
+4. **会话操作。** `PanelBackupRecovery` 已有 `preflight/preflight-cancel` 与 root ID，
+   为两者增加独立原回执及校验，不用当前状态覆盖原结论。复用共享
+   `dispatchAttempted`，让新旧 manager 看到同一次派发；零派发失败才可释放会话记录。
+   `PanelBackupManager` 新录制分支只 admit 一次，传入 `beforeSend` 的回调仅检查，
+   避免持久等待后重复 admit。原结果查询不自动续传、重传或查询当前检查。
+5. **原生页面。** 保留旧三动作的作业结果组件，复用其可见性、页面代际、后台和
+   finally 加载释放规则实现预检查原结果/当前检查分区。上传明确受理仍须点击读取
+   当前检查；ready 后进入既有安全恢复确认，未知或失败提供原 ID 查询。取消受理与
+   检查真正取消分别显示，覆盖页期间迟到的 200/401 不能改写当前页面或触发退出。
+6. **配对退出。** 先补 DTO、持久记录、发送次数、存储/能力延迟和 manager 重建测试，
+   再补原生点击/生命周期、覆盖返回后再次查询、当前 404/失败/未知及迟到响应回归。
+   新实际 HTTP 文件固定 `e874317`，旧版本继续固定已有基线；两种协议均保留真实
+   multipart 和精确 POST 次数。完成浅深色 320/900 双倍文字截图检查及实际审阅、
+   格式/分析、完整 Flutter 测试、全部 HTTP 配对和新开发 APK 后记录确切 APP/FLS
+   提交；Android 手测仍由用户执行，未完成前不合并发布。
 
 ## 范围与基线
 
