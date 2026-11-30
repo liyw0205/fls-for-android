@@ -28,6 +28,7 @@ class PanelActionRecord {
     'script_transfer',
     'environment',
     'log_cleanup',
+    'backup',
     'global_env',
     'config_save',
     'config_apply',

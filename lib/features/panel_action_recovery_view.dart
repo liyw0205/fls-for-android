@@ -17,6 +17,8 @@ import '../services/panel_runtime_deps_manager.dart';
 import 'panel_environment_recovery.dart';
 import '../services/panel_log_cleanup_actions.dart';
 import 'panel_log_cleanup_recovery.dart';
+import '../services/panel_backup_manager.dart';
+import 'panel_backup_original_view.dart';
 
 class PanelActionRecoveryView extends StatefulWidget {
   const PanelActionRecoveryView({
@@ -41,6 +43,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
   final _transferManagers = <String, PanelScriptTransferManager>{};
   final _environmentManagers = <String, PanelRuntimeDepsManager>{};
   final _logActions = <String, PanelLogCleanupActions>{};
+  final _backupManagers = <String, PanelBackupManager>{};
   String? _error;
   String? _busy;
   int _generation = 0;
@@ -64,6 +67,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
       _transferManagers.clear();
       _environmentManagers.clear();
       _logActions.clear();
+      _backupManagers.clear();
       unawaited(_load());
     }
   }
@@ -178,6 +182,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
     'script_transfer' => '脚本拉取、导入与取消',
     'environment' => '运行环境操作',
     'log_cleanup' => '日志清理与现场核对',
+    'backup' => '备份创建、删除与取消',
     'global_env' => '全局变量操作',
     'config_save' => '保存应用配置',
     'config_apply' => '应用已保存配置',
@@ -348,6 +353,22 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                             ),
                           ),
                         if (receipt != null) ...[
+                          if (receipt.backup case final backup?)
+                            PanelBackupOriginalView(
+                              key: ValueKey(key),
+                              manager: _backupManagers.putIfAbsent(
+                                key,
+                                () => PanelBackupManager(widget.manager.api),
+                              ),
+                              requestId: record.requestId,
+                              expectedInstallation: record.installationId,
+                              initialReceipt: backup,
+                              isCurrent: () =>
+                                  mounted &&
+                                  _active &&
+                                  _records?.contains(record) == true,
+                              onUnauthorized: widget.onUnauthorized,
+                            ),
                           if (receipt.logCleanup case final cleanup?)
                             PanelLogCleanupRecoveryView(
                               key: ValueKey(key),

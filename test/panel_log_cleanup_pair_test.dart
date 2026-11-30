@@ -12,7 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-const _revision = 'b9a32e0ec38c504d5be05c573a018e2ad6653079';
+const _revision = 'fb65b7197a1f19c2320be9292d7db9fecea583bd';
 const _legacyRevision = 'ec318d8659fad6c9fd75b97e18fe6978c735e8a1';
 
 void main() {

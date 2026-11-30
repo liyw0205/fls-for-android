@@ -11,6 +11,7 @@ import '../services/panel_api_client.dart';
 import '../services/panel_backup_manager.dart';
 import 'panel_directory_maintenance_view.dart';
 import 'panel_dependency_maintenance_view.dart';
+import 'panel_backup_original_view.dart';
 
 class PanelBackupView extends StatelessWidget {
   const PanelBackupView({
@@ -131,6 +132,7 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
         ModalRoute.of(context)?.isCurrent != true) {
       return null;
     }
+    final generation = _foregroundGeneration;
     final route = DialogRoute<T>(context: context, builder: builder);
     _confirmationRoute = route;
     try {
@@ -138,7 +140,10 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
         context,
         rootNavigator: true,
       ).push(route);
-      return _canInteract && identical(_confirmationRoute, route)
+      if (!mounted) return null;
+      return _canObserve(generation) &&
+              ModalRoute.of(context)?.isCurrent == true &&
+              identical(_confirmationRoute, route)
           ? result
           : null;
     } finally {
@@ -208,6 +213,46 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
   String _messageFor(Object error) =>
       error is PanelApiException ? error.message : error.toString();
 
+  void _checkDispatch(int generation) {
+    if (!_canObserve(generation) || ModalRoute.of(context)?.isCurrent != true) {
+      throw const PanelApiException('备份页面状态已改变，未提交操作');
+    }
+  }
+
+  bool _currentConfirmation(BuildContext dialogContext) =>
+      _canInteract &&
+      identical(ModalRoute.of(dialogContext), _confirmationRoute) &&
+      _confirmationRoute?.isCurrent == true;
+
+  Future<void> _showOriginal(String requestId) async {
+    final generation = _foregroundGeneration;
+    final operation = widget.manager.recovery.find(requestId);
+    await _confirm<void>(
+      builder: (_) => AlertDialog(
+        scrollable: true,
+        title: const Text('备份结果'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: PanelBackupOriginalView(
+            manager: widget.manager,
+            requestId: requestId,
+            initialReceipt: operation?.original,
+            isCurrent: () => _canObserve(generation),
+            onUnauthorized: (error) async {
+              await _handleUnauthorized(error, generation: generation);
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _notice(String message) {
     if (!_canInteract) return;
     ScaffoldMessenger.of(context)
@@ -219,33 +264,59 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
     final capabilities = _capabilities;
     if (!_canInteract || capabilities == null || _busy != null) return;
     final selected = await _confirm<List<String>>(
-      builder: (context) => _BackupScopeDialog(available: capabilities.items),
+      builder: (context) => _BackupScopeDialog(
+        available: capabilities.items,
+        isCurrent: () => _currentConfirmation(context),
+      ),
     );
     if (!_canInteract || selected == null || selected.isEmpty) return;
     final generation = _foregroundGeneration;
     final requestId = PanelBackupManager.newRequestId();
     setState(() => _busy = 'create');
     var message = '备份请求已提交';
+    var recorded = false;
     try {
-      final response = await widget.manager.create(
-        requestId: requestId,
-        items: selected,
+      recorded = await widget.manager.prepareAction(
+        requestId,
+        beforeDispatch: () => _checkDispatch(generation),
       );
-      if (response.accepted != true) message = '备份请求状态待确认';
+      _checkDispatch(generation);
+      if (recorded) {
+        final response = await widget.manager.createRecorded(
+          requestId: requestId,
+          items: selected,
+          beforeDispatch: () => _checkDispatch(generation),
+        );
+        message = response.resultLabel;
+      } else {
+        final response = await widget.manager.create(
+          requestId: requestId,
+          items: selected,
+        );
+        if (response.accepted != true) message = '备份请求状态待确认';
+      }
     } catch (error) {
+      if (!_canObserve(generation)) return;
       if (await _handleUnauthorized(error, generation: generation)) return;
       if (widget.manager.recovery.find(requestId) == null) {
         _notice(_messageFor(error));
         return;
       }
       try {
-        final request = await widget.manager.requestStatus(requestId);
-        message = switch (request.status) {
-          'succeeded' => '备份已完成',
-          'failed' => '备份创建失败',
-          'running' || 'preparing' || 'cancelling' => '备份任务仍在运行',
-          _ => '备份请求状态未知，请稍后查看作业列表',
-        };
+        if (recorded) {
+          final request = await widget.manager.originalResult(
+            widget.manager.recovery.find(requestId)!,
+          );
+          message = request.resultLabel;
+        } else {
+          final request = await widget.manager.requestStatus(requestId);
+          message = switch (request.status) {
+            'succeeded' => '备份已完成',
+            'failed' => '备份创建失败',
+            'running' || 'preparing' || 'cancelling' => '备份任务仍在运行',
+            _ => '备份请求状态未知，请稍后查看作业列表',
+          };
+        }
       } catch (queryError) {
         if (await _handleUnauthorized(queryError, generation: generation)) {
           return;
@@ -257,7 +328,11 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
     }
     if (!_canObserve(generation)) return;
     _notice(message);
-    await _load(refresh: true);
+    if (recorded) {
+      await _showOriginal(requestId);
+    } else {
+      await _load(refresh: true);
+    }
   }
 
   Future<void> _deleteBackup(PanelBackupFile file) async {
@@ -272,7 +347,9 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
             child: const Text('取消'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () {
+              if (_currentConfirmation(context)) Navigator.pop(context, true);
+            },
             child: const Text('删除'),
           ),
         ],
@@ -283,23 +360,45 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
     final requestId = PanelBackupManager.newRequestId();
     setState(() => _busy = 'delete:${file.name}');
     var message = '备份已删除';
+    var recorded = false;
     try {
-      final response = await widget.manager.deleteFile(
-        requestId: requestId,
-        file: file,
+      recorded = await widget.manager.prepareAction(
+        requestId,
+        beforeDispatch: () => _checkDispatch(generation),
       );
-      if (response.deleted != true) message = '删除状态待确认';
+      _checkDispatch(generation);
+      if (recorded) {
+        final response = await widget.manager.deleteRecorded(
+          requestId: requestId,
+          file: file,
+          beforeDispatch: () => _checkDispatch(generation),
+        );
+        message = response.resultLabel;
+      } else {
+        final response = await widget.manager.deleteFile(
+          requestId: requestId,
+          file: file,
+        );
+        if (response.deleted != true) message = '删除状态待确认';
+      }
     } catch (error) {
+      if (!_canObserve(generation)) return;
       if (await _handleUnauthorized(error, generation: generation)) return;
       if (widget.manager.recovery.find(requestId) == null) {
         _notice(_messageFor(error));
         return;
       }
       try {
-        final request = await widget.manager.requestStatus(requestId);
-        message = request.status == 'succeeded'
-            ? '备份已删除'
-            : '删除结果未知；未重复操作，请刷新核对';
+        if (recorded) {
+          message = (await widget.manager.originalResult(
+            widget.manager.recovery.find(requestId)!,
+          )).resultLabel;
+        } else {
+          final request = await widget.manager.requestStatus(requestId);
+          message = request.status == 'succeeded'
+              ? '备份已删除'
+              : '删除结果未知；未重复操作，请刷新核对';
+        }
       } catch (queryError) {
         if (await _handleUnauthorized(queryError, generation: generation)) {
           return;
@@ -311,7 +410,11 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
     }
     if (!_canObserve(generation)) return;
     _notice(message);
-    await _load(refresh: true);
+    if (recorded) {
+      await _showOriginal(requestId);
+    } else {
+      await _load(refresh: true);
+    }
   }
 
   Future<void> _openOriginalRequests() async {
@@ -355,67 +458,85 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
                             SelectableText('恢复请求：${operation.rootId}'),
                           if (operation.version != null)
                             SelectableText(operation.version!),
-                          Text(_originalRequestLabel(operation.status)),
+                          if (operation.usesReceipts)
+                            PanelBackupOriginalView(
+                              key: ValueKey(operation.key),
+                              manager: widget.manager,
+                              requestId: operation.requestId,
+                              initialReceipt: operation.original,
+                              isCurrent: () => _canInteract,
+                              onReceipt: (_) {
+                                if (dialogContext.mounted) update(() {});
+                              },
+                              onUnauthorized: (error) async {
+                                await _handleUnauthorized(error);
+                              },
+                            )
+                          else
+                            Text(_originalRequestLabel(operation.status)),
                           if (errors[operation.key] != null)
                             Text(errors[operation.key]!),
                           Wrap(
                             children: [
-                              IconButton(
-                                tooltip: '查询原请求',
-                                onPressed: querying != null || _busy != null
-                                    ? null
-                                    : () async {
-                                        final generation =
-                                            _foregroundGeneration;
-                                        final route = _confirmationRoute;
-                                        bool canApply() =>
-                                            _canObserve(generation) &&
-                                            dialogContext.mounted &&
-                                            identical(
-                                              _confirmationRoute,
-                                              route,
-                                            ) &&
-                                            route?.isActive == true;
-                                        update(() => querying = operation.key);
-                                        try {
-                                          final result = await widget.manager
-                                              .queryOperation(operation);
-                                          if (!canApply()) return;
-                                          update(() {
-                                            errors.remove(operation.key);
-                                            details[operation.key] = result;
-                                          });
-                                        } catch (error) {
-                                          if (!canApply()) return;
-                                          if (await _handleUnauthorized(
-                                            error,
-                                            generation: generation,
-                                          )) {
-                                            return;
-                                          }
-                                          if (!dialogContext.mounted) return;
+                              if (!operation.usesReceipts)
+                                IconButton(
+                                  tooltip: '查询原请求',
+                                  onPressed: querying != null || _busy != null
+                                      ? null
+                                      : () async {
+                                          final generation =
+                                              _foregroundGeneration;
+                                          final route = _confirmationRoute;
+                                          bool canApply() =>
+                                              _canObserve(generation) &&
+                                              dialogContext.mounted &&
+                                              identical(
+                                                _confirmationRoute,
+                                                route,
+                                              ) &&
+                                              route?.isActive == true;
                                           update(
-                                            () => errors[operation.key] =
-                                                error is PanelApiException &&
-                                                    error.statusCode == 404
-                                                ? '尚未查到原请求，执行结果仍未确认'
-                                                : '原请求暂无法确认，请稍后查询',
+                                            () => querying = operation.key,
                                           );
-                                        } finally {
-                                          if (canApply()) {
-                                            update(() => querying = null);
+                                          try {
+                                            final result = await widget.manager
+                                                .queryOperation(operation);
+                                            if (!canApply()) return;
+                                            update(() {
+                                              errors.remove(operation.key);
+                                              details[operation.key] = result;
+                                            });
+                                          } catch (error) {
+                                            if (!canApply()) return;
+                                            if (await _handleUnauthorized(
+                                              error,
+                                              generation: generation,
+                                            )) {
+                                              return;
+                                            }
+                                            if (!dialogContext.mounted) return;
+                                            update(
+                                              () => errors[operation.key] =
+                                                  error is PanelApiException &&
+                                                      error.statusCode == 404
+                                                  ? '尚未查到原请求，执行结果仍未确认'
+                                                  : '原请求暂无法确认，请稍后查询',
+                                            );
+                                          } finally {
+                                            if (canApply()) {
+                                              update(() => querying = null);
+                                            }
                                           }
-                                        }
-                                      },
-                                icon: querying == operation.key
-                                    ? const SizedBox.square(
-                                        dimension: 20,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(Icons.refresh),
-                              ),
+                                        },
+                                  icon: querying == operation.key
+                                      ? const SizedBox.square(
+                                          dimension: 20,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(Icons.refresh),
+                                ),
                               if ((details[operation.key]
                                           is PanelBackupPreflight ||
                                       details[operation.key]
@@ -579,22 +700,48 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
     final generation = _foregroundGeneration;
     setState(() => _busy = 'cancel:${job.id}');
     var message = '已请求取消，等待作业终态';
+    final requestId = PanelBackupManager.newRequestId();
+    var recorded = false;
     try {
-      final response = await widget.manager.cancel(job.id);
-      if (!_canObserve(generation)) return;
-      if (response['accepted'] != true) message = '作业当前不可取消';
+      recorded = await widget.manager.prepareAction(
+        requestId,
+        beforeDispatch: () => _checkDispatch(generation),
+      );
+      _checkDispatch(generation);
+      if (recorded) {
+        message = (await widget.manager.cancelRecorded(
+          requestId: requestId,
+          jobId: job.id,
+          beforeDispatch: () => _checkDispatch(generation),
+        )).resultLabel;
+      } else {
+        final response = await widget.manager.cancel(job.id);
+        if (!_canObserve(generation)) return;
+        if (response['accepted'] != true) message = '作业当前不可取消';
+      }
     } catch (error) {
       if (!_canObserve(generation)) return;
       if (await _handleUnauthorized(error, generation: generation)) return;
+      if (recorded && widget.manager.recovery.find(requestId) == null) {
+        _notice(_messageFor(error));
+        return;
+      }
       try {
-        final current = await widget.manager.fetchJob(job.id);
-        if (!_canObserve(generation)) return;
-        message = switch (current.status) {
-          'cancelled' => '备份已取消',
-          'succeeded' => '备份已完成，取消未生效',
-          'failed' => '备份已失败',
-          _ => '取消状态未知，请查看作业状态',
-        };
+        if (recorded) {
+          message = (await widget.manager.originalResult(
+            widget.manager.recovery.find(requestId)!,
+          )).resultLabel;
+        } else {
+          // The legacy panel has no independent cancellation receipt.
+          final current = await widget.manager.fetchJob(job.id);
+          if (!_canObserve(generation)) return;
+          message = switch (current.status) {
+            'cancelled' => '备份已取消',
+            'succeeded' => '备份已完成，取消未生效',
+            'failed' => '备份已失败',
+            _ => '取消状态未知，请查看作业状态',
+          };
+        }
       } catch (queryError) {
         if (!_canObserve(generation)) return;
         if (await _handleUnauthorized(queryError, generation: generation)) {
@@ -607,7 +754,11 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
     }
     if (!_canObserve(generation)) return;
     _notice(message);
-    await _load(refresh: true);
+    if (recorded) {
+      await _showOriginal(requestId);
+    } else {
+      await _load(refresh: true);
+    }
   }
 
   Future<void> _selectRestoreArchive() async {
@@ -2198,9 +2349,10 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
 }
 
 class _BackupScopeDialog extends StatefulWidget {
-  const _BackupScopeDialog({required this.available});
+  const _BackupScopeDialog({required this.available, required this.isCurrent});
 
   final List<String> available;
+  final bool Function() isCurrent;
 
   @override
   State<_BackupScopeDialog> createState() => _BackupScopeDialogState();
@@ -2245,7 +2397,11 @@ class _BackupScopeDialogState extends State<_BackupScopeDialog> {
       FilledButton(
         onPressed: _selected.isEmpty
             ? null
-            : () => Navigator.pop(context, _selected.toList()),
+            : () {
+                if (widget.isCurrent()) {
+                  Navigator.pop(context, _selected.toList());
+                }
+              },
         child: const Text('开始备份'),
       ),
     ],

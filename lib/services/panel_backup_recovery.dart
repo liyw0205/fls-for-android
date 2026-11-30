@@ -1,4 +1,5 @@
 import '../models/panel_backup.dart';
+import '../models/panel_backup_receipt.dart';
 
 class PanelBackupOperation {
   PanelBackupOperation._({
@@ -25,6 +26,9 @@ class PanelBackupOperation {
   final bool? restoreDependencies;
   final bool? directoriesRestored;
   PanelBackupRequest? _result;
+  PanelBackupReceipt? _original;
+  bool usesReceipts = false;
+  bool dispatchAttempted = false;
   String? _status;
   bool _terminal = false;
   bool _cleanupRequired = false;
@@ -33,14 +37,27 @@ class PanelBackupOperation {
   String get key => '$kind:$requestId';
   String get rootId => rootRequestId ?? requestId;
   PanelBackupRequest? get result => _result;
-  String? get status => _result?.status ?? _status;
-  bool get canReview => _result?.terminal ?? _terminal;
+  PanelBackupReceipt? get original => _original;
+  String? get status => _original?.status ?? _result?.status ?? _status;
+  bool get canReview => usesReceipts
+      ? _original != null && _original!.status != 'unknown'
+      : _result?.terminal ?? _terminal;
   bool get canRetryFollowup =>
       canReview || status == 'unknown' && !_cleanupRequired;
   bool get isPreflight => kind == 'preflight' || kind == 'preflight-cancel';
   bool get isFileRequest => kind == 'create' || kind == 'delete';
 
   int beginObservation() => ++_observation;
+
+  void acceptOriginal(PanelBackupReceipt value, int observation) {
+    if (!usesReceipts ||
+        value.requestId != requestId ||
+        value.action != (kind == 'job-cancel' ? 'cancel' : kind) ||
+        value.jobId != (kind == 'delete' ? null : rootId)) {
+      throw const FormatException('原备份回执与操作身份不一致');
+    }
+    if (observation == _observation) _original = value;
+  }
 
   void accept(PanelBackupRequest value, int observation) {
     if (value.requestId != requestId ||
@@ -305,5 +322,16 @@ class PanelBackupRecovery {
       throw StateError('原请求尚未确认终态，不能移除');
     }
     _operations.remove(operation.key);
+  }
+
+  bool releaseUnsent(PanelBackupOperation operation) {
+    if (!identical(_operations[operation.key], operation) ||
+        !operation.usesReceipts ||
+        operation.dispatchAttempted ||
+        operation.original != null) {
+      return false;
+    }
+    _operations.remove(operation.key);
+    return true;
   }
 }

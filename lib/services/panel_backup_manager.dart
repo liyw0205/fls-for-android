@@ -2,10 +2,12 @@ import 'dart:io';
 import 'dart:math';
 
 import '../models/panel_backup.dart';
+import '../models/panel_backup_receipt.dart';
 import '../models/panel_directory_maintenance.dart';
 import '../models/panel_dependency_maintenance.dart';
 import 'panel_api_client.dart';
 import 'panel_backup_recovery.dart';
+import 'panel_backup_actions.dart';
 
 class PanelBackupManager {
   PanelBackupManager(this._api, {PanelBackupRecovery? recovery})
@@ -17,6 +19,159 @@ class PanelBackupManager {
 
   final PanelApiClient _api;
   final PanelBackupRecovery recovery;
+  late final actions = PanelBackupActions(_api);
+
+  Future<bool> prepareAction(
+    String requestId, {
+    void Function()? beforeDispatch,
+  }) {
+    final generation = recovery.generation;
+    return actions.prepare(
+      requestId,
+      beforeDispatch: () {
+        if (generation != recovery.generation) {
+          throw const PanelApiException('备份页面状态已改变，未提交操作');
+        }
+        beforeDispatch?.call();
+      },
+    );
+  }
+
+  bool releaseUnsent(PanelBackupOperation operation) =>
+      recovery.releaseUnsent(operation);
+
+  Future<PanelBackupReceipt> originalResult(
+    PanelBackupOperation operation, {
+    void Function()? beforeAcceptResponse,
+  }) async {
+    if (!identical(
+          recovery.find(operation.requestId, kind: operation.kind),
+          operation,
+        ) ||
+        !operation.usesReceipts) {
+      throw ArgumentError('原请求记录不属于当前面板');
+    }
+    final generation = recovery.generation;
+    final observation = operation.beginObservation();
+    void check() {
+      if (generation != recovery.generation) {
+        throw const PanelApiException('备份页面状态已改变，已忽略迟到响应');
+      }
+      beforeAcceptResponse?.call();
+    }
+
+    final result = await actions.original(
+      operation.requestId,
+      beforeAcceptResponse: check,
+    );
+    check();
+    operation.acceptOriginal(result, observation);
+    return result;
+  }
+
+  Future<void> _requireOriginal(
+    String requestId,
+    void Function()? beforeDispatch,
+  ) async {
+    _validateRequestId(requestId);
+    if (recovery.find(requestId) != null) {
+      throw StateError('该操作已有原请求，请先查询并核对结果');
+    }
+    if (!await prepareAction(requestId, beforeDispatch: beforeDispatch)) {
+      throw const PanelApiException('当前面板不支持独立备份结果，请升级 FLS');
+    }
+  }
+
+  Future<PanelBackupReceipt> createRecorded({
+    required String requestId,
+    required List<String> items,
+    void Function()? beforeDispatch,
+  }) async {
+    await _requireOriginal(requestId, beforeDispatch);
+    final operation = recovery.admitCreate(requestId, items)
+      ..usesReceipts = true;
+    return _submitOriginal(operation, '/api/backup/native/jobs', {
+      'items': operation.items,
+    }, beforeDispatch);
+  }
+
+  Future<PanelBackupReceipt> deleteRecorded({
+    required String requestId,
+    required PanelBackupFile file,
+    void Function()? beforeDispatch,
+  }) async {
+    await _requireOriginal(requestId, beforeDispatch);
+    final operation = recovery.admitDelete(requestId, file)
+      ..usesReceipts = true;
+    return _submitOriginal(operation, '/api/backup/native/files/delete', {
+      'filename': operation.filename,
+      'version': operation.version,
+    }, beforeDispatch);
+  }
+
+  Future<PanelBackupReceipt> cancelRecorded({
+    required String requestId,
+    required String jobId,
+    void Function()? beforeDispatch,
+  }) async {
+    _validateId(jobId);
+    if (jobId == requestId) throw ArgumentError('取消需要独立的新请求标识');
+    await _requireOriginal(requestId, beforeDispatch);
+    final operation = recovery.admitAction(
+      kind: 'job-cancel',
+      rootId: jobId,
+      operationId: requestId,
+    )..usesReceipts = true;
+    return _submitOriginal(
+      operation,
+      '/api/backup/native/jobs/$jobId/cancel',
+      const {},
+      beforeDispatch,
+    );
+  }
+
+  Future<PanelBackupReceipt> _submitOriginal(
+    PanelBackupOperation operation,
+    String path,
+    Map<String, Object?> body,
+    void Function()? beforeDispatch,
+  ) async {
+    final generation = recovery.generation;
+    final guard = _api.captureMutationDispatch();
+    final observation = operation.beginObservation();
+    void check() {
+      guard();
+      if (generation != recovery.generation) {
+        throw const PanelApiException('备份页面状态已改变，未提交操作');
+      }
+      beforeDispatch?.call();
+    }
+
+    try {
+      final payload = await _api.postJson(
+        path,
+        {...body, 'request_id': operation.requestId, 'record_result': true},
+        beforeSend: check,
+        beforeAcceptResponse: check,
+        onDispatch: () {
+          if (operation.dispatchAttempted) throw StateError('请查询原请求，不能重复提交');
+          operation.dispatchAttempted = true;
+        },
+      );
+      check();
+      final result = actions.parse(
+        payload,
+        operation.requestId,
+        operation.kind == 'job-cancel' ? 'cancel' : operation.kind,
+        operation.kind == 'delete' ? null : operation.rootId,
+      );
+      operation.acceptOriginal(result, observation);
+      return result;
+    } catch (_) {
+      releaseUnsent(operation);
+      rethrow;
+    }
+  }
 
   static String newRequestId() => List.generate(
     16,
@@ -80,10 +235,37 @@ class PanelBackupManager {
     }
   }
 
+  Future<PanelBackupJob> currentJob(
+    String jobId, {
+    required String expectedInstallation,
+    void Function()? beforeAcceptResponse,
+  }) async {
+    _validateId(jobId);
+    final path = '/api/backup/native/jobs/$jobId';
+    try {
+      final value = await _api.getJson(
+        path,
+        expectedInstallation: expectedInstallation,
+        beforeAcceptResponse: beforeAcceptResponse,
+      );
+      if (value is! Map<String, dynamic> || value['ok'] != true) {
+        throw const FormatException('当前备份作业响应无效');
+      }
+      final job = PanelBackupJob.fromJson(value['job']);
+      if (job.id != jobId) throw const FormatException('当前备份作业身份不匹配');
+      return job;
+    } on FormatException catch (error) {
+      throw PanelApiException(error.message, path: path);
+    }
+  }
+
   Future<PanelBackupRequest> requestStatus(String requestId) async {
     _validateRequestId(requestId);
     final path = '/api/backup/native/requests/$requestId';
     final operation = recovery.find(requestId);
+    if (operation?.usesReceipts == true) {
+      throw const PanelApiException('此操作请查询独立原备份结果');
+    }
     final observation = operation?.beginObservation();
     try {
       final result = PanelBackupRequest.fromJson(await _api.getJson(path));
@@ -206,6 +388,7 @@ class PanelBackupManager {
     )) {
       throw ArgumentError('原请求记录不属于当前面板');
     }
+    if (operation.usesReceipts) return originalResult(operation);
     if (operation.isFileRequest) return requestStatus(operation.requestId);
     if (operation.kind == 'job-cancel') return fetchJob(operation.rootId);
     if (operation.isPreflight) return fetchPreflight(operation.rootId);

@@ -299,6 +299,15 @@ class PanelApiClient {
     if (method != 'POST') return null;
     if (body is Map &&
         body['record_result'] == true &&
+        (route == '/api/backup/native/jobs' ||
+            route == '/api/backup/native/files/delete' ||
+            RegExp(
+              r'^/api/backup/native/jobs/[A-Za-z0-9_-]{1,128}/cancel$',
+            ).hasMatch(route))) {
+      return 'backup';
+    }
+    if (body is Map &&
+        body['record_result'] == true &&
         (route == '/api/logs/cleanup' ||
             RegExp(
               r'^/api/logs/cleanup/requests/[a-f0-9]{32}/reconcile$',
@@ -389,6 +398,7 @@ class PanelApiClient {
         'script_transfer',
         'environment',
         'log_cleanup',
+        'backup',
       }.contains(kind)) {
         throw const PanelApiException('无法记录操作的面板身份，未提交操作');
       }
@@ -775,7 +785,10 @@ class PanelApiClient {
         RegExp(
           r'^/api/(?:deps/|runtime/status$|install/runtime/)',
         ).hasMatch(Uri.parse(path).path) ||
-        RegExp(r'^/api/logs/cleanup(?:/|$)').hasMatch(Uri.parse(path).path);
+        RegExp(r'^/api/logs/cleanup(?:/|$)').hasMatch(Uri.parse(path).path) ||
+        RegExp(
+          r'^/api/backup/native/(?:action-|jobs(?:/|$)|files/delete$)',
+        ).hasMatch(Uri.parse(path).path);
     void checkResponse() {
       _checkSessionResponse(sessionGeneration);
       if (guardedResponse &&
@@ -791,6 +804,7 @@ class PanelApiClient {
           'script_transfer',
           'environment',
           'log_cleanup',
+          'backup',
         }.contains(requestedKind) &&
         actionStore == null) {
       throw const PanelApiException('无法保存操作记录，未提交操作');
@@ -809,6 +823,7 @@ class PanelApiClient {
               'script_transfer',
               'environment',
               'log_cleanup',
+              'backup',
             }.contains(kind)
             ? () {
                 _checkSessionResponse(sessionGeneration);

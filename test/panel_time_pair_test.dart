@@ -7,7 +7,7 @@ import 'package:fls_for_android/services/panel_time_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
-const _revision = 'b9a32e0ec38c504d5be05c573a018e2ad6653079';
+const _revision = 'fb65b7197a1f19c2320be9292d7db9fecea583bd';
 
 void main() {
   final backend = Platform.environment['FLS_PAIR_ROOT'];
