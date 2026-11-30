@@ -1,14 +1,23 @@
 # FLS APP 原生前端实施方案
 
-最新改名恢复批已接入APP，精确候选为FLS `1beeb38` / `.7`及APP `b025ef8` / `.138+152`。
+最新完整配对为目录删除：FLS `578518d` / `.16`及APP `1e702c7` / `.139+153`，
+Native `46345825383`全19 jobs/三打包、Android `46349542212`全部1752项/APK、
+26项目录门禁和12份HTTP文件通过。产物`15345928221`、12帧有限审阅及失败链见
+[目录规格](PANEL-DIRECTORY-DELETE-PLAN.md)。接[脚本拉取与导入恢复](PANEL-SCRIPT-TRANSFER-RECOVERY-PLAN.md)、
+其余M5、全量M6及M7；两仓main不动。
+
+上一改名恢复批已接入APP，精确候选为FLS `1beeb38` / `.7`及APP `b025ef8` / `.138+152`。
 后端Native全19 jobs及三打包成功；Android `46322082879`六项专项、全部1726项及APK已通过，
 11份实际HTTP配对通过。准确终态和原生页面范围以[改名恢复规格](PANEL-RENAME-RECOVERY-PLAN.md)为准。
-目录递归删除、其余长作业恢复、全量视觉及M7仍开放。下述较早配对为历史证据。
+其余长作业恢复、全量视觉及M7仍开放。下述较早配对为历史证据。
 
-目录删除后端预览和工作区写入/worker/监管交接已实现，最新`d7ec622` / `.14`（219）
-通过Native `46337639535`全部19 jobs及三打包，发布job均skipped。持久执行器和APP菜单
-尚未开放；准确三阶段及失败修正见[目录删除方案](PANEL-DIRECTORY-DELETE-PLAN.md)。
-APP/APK与HTTP pin保持上述已验证配对。
+目录删除持久执行器`.15`/`b3b266e`已通过Native `46343409029`全19 jobs及三打包。
+最新FLS `578518d` / `.16`配APP `1e702c7` / `.139+153`候选已推develop，
+提供完整原生预览/引用确认、当前进度与原结果分离、跨APP重启原请求查询和明确新ID
+继续。12份HTTP配对pin已接`.16`，旧版本仍为`ec318d8`；Native `46345825383`
+全19 jobs及三打包成功，Android `46349542212`目录专项及完整1752项/APK通过。
+后续接[拉取/导入恢复](PANEL-SCRIPT-TRANSFER-RECOVERY-PLAN.md)。
+准确三阶段、收尾竞态修正及验证范围见[目录删除方案](PANEL-DIRECTORY-DELETE-PLAN.md)。
 
 任务表单与统一操作记录已接入任务保存原回执，APP `77ace1a` / `.133+147`
 固定 FLS `094ebb5` / `.5` 及真实旧版 `ec318d8`，Android `46305511976`
@@ -109,7 +118,10 @@ APP 具体落地次序：
 4. DTO/manager 测试固定 API 方法、路径、查询参数、JSON body、cookie/CSRF headers、分页/快照、进度不确定状态和错误元数据白名单。Widget 测试覆盖空目录、搜索结果、无文档/HTML 文档、窄屏/大字号、确认覆盖、安装受理后断网、轮询恢复、停止、任务导入确认和源刷新失败。
 5. 随后按 [全量功能矩阵](FLS-FEATURE-MATRIX.md) 逐域迁移 FLS Web 中所有适用页面、表单、状态、导航和操作，不止版本/镜像/脚本；FLS 缺 JSON 契约时先在 FLS `develop` 补 API 与回归测试，再由 APP 接入。每批执行本地检查并推送两个 `develop`，由对应 GitHub Actions 验证；不合并 `main`，直到全量原生渲染通过矩阵、CI 与用户手动验收。不做 ADB。
 
-### 已交付子批：面板脚本文件目录、编辑与文件操作
+### 历史交付子批：面板脚本文件目录、编辑与文件操作
+
+本节保留首次交付时的范围；文件写操作、改名及目录递归删除的最新原生恢复能力
+与完整配对证据以文首及对应规格为准。下述当时的缺口不再代表当前状态。
 
 本子批开始时，FLS `routes/scripts/files.py` 的 Web 编辑已使用 `script_file_snapshot`、`publish_script_file` 和文件 revision；改名已有任务引用预览与可继续/回滚的操作记录。`routes/scripts/pull.py` 有文件拉取与归档导入；当时调试仅已有 `/api/scripts/debug-log/<id>` 读接口，启动/停止仍由 Web 路由承载。后续已补 `native_debug.py` 原生作业契约，见下节。APP 不抓取这些路由的 HTML，也不直接用调试页面的 GET 请求启动进程。
 
