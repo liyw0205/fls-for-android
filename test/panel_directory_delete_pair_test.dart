@@ -76,14 +76,14 @@ void main() {
             true,
           );
           var manager = PanelDirectoryDeleteManager(api);
-          final installation = await manager.installation();
           if (legacy) {
             await expectLater(
-              manager.preview('partial', installation),
+              manager.installation(),
               throwsA(isA<PanelApiException>()),
             );
             expect(await store.load(api.panelId), isEmpty);
           } else {
+            final installation = await manager.installation();
             final preview = await manager.preview('partial', installation);
             expect(preview.total, 3);
             expect(preview.references.single.taskId, 'linked');

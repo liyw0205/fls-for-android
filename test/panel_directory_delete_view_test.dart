@@ -266,6 +266,16 @@ void main() {
       expect(remaining, 0);
       await tapScriptControl(tester, find.text('核对当前作业'));
       await pumpUntilFound(tester, find.text('核对剩余范围'));
+      await pumpUntil(
+        tester,
+        () =>
+            tester
+                .widget<OutlinedButton>(
+                  find.widgetWithText(OutlinedButton, '核对剩余范围'),
+                )
+                .onPressed !=
+            null,
+      );
       await tapScriptControl(tester, find.text('核对剩余范围'));
       await pumpUntilFound(tester, find.text('继续删除'));
       await tapScriptControl(tester, find.byType(CheckboxListTile));
