@@ -79,6 +79,8 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
   String? _recordedRestoreId;
   String? _recordedResolveId;
   String? _recordedDirectoryId;
+  final _recordedFollowups = <String, String>{};
+  final _observedFollowups = <String>{};
   String? _preflightError;
   bool _preflightQueryAvailable = false;
   final Set<String> _restoreItems = {};
@@ -263,7 +265,17 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
         title: const Text('备份结果'),
         content: SizedBox(
           width: double.maxFinite,
-          child: operation?.isRestoreAction == true
+          child: operation?.isFollowupAction == true
+              ? PanelBackupOriginalView.followup(
+                  manager: widget.manager,
+                  requestId: requestId,
+                  initialFollowupReceipt: operation?.followupOriginal,
+                  isCurrent: () => _canObserve(generation),
+                  onUnauthorized: (error) async {
+                    await _handleUnauthorized(error, generation: generation);
+                  },
+                )
+              : operation?.isRestoreAction == true
               ? PanelBackupOriginalView.restore(
                   manager: widget.manager,
                   requestId: requestId,
@@ -508,7 +520,24 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
                             SelectableText('恢复请求：${operation.rootId}'),
                           if (operation.version != null)
                             SelectableText(operation.version!),
-                          if (operation.usesReceipts && operation.isPreflight)
+                          if (operation.usesReceipts &&
+                              operation.isFollowupAction)
+                            PanelBackupOriginalView.followup(
+                              key: ValueKey(operation.key),
+                              manager: widget.manager,
+                              requestId: operation.requestId,
+                              initialFollowupReceipt:
+                                  operation.followupOriginal,
+                              isCurrent: () => _canInteract,
+                              onFollowupReceipt: (_) {
+                                if (dialogContext.mounted) update(() {});
+                              },
+                              onUnauthorized: (error) async {
+                                await _handleUnauthorized(error);
+                              },
+                            )
+                          else if (operation.usesReceipts &&
+                              operation.isPreflight)
                             PanelBackupOriginalView.preflight(
                               key: ValueKey(operation.key),
                               manager: widget.manager,
@@ -680,6 +709,8 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
         _recordedRestoreId = null;
         _recordedResolveId = null;
         _recordedDirectoryId = null;
+        _recordedFollowups.clear();
+        _observedFollowups.clear();
       } else if (selected is PanelBackupRestore) {
         _recordedPreflightId = null;
         _recordedPreflightCancelId = null;
@@ -688,6 +719,8 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
         _recordedRestoreId = null;
         _recordedResolveId = null;
         _recordedDirectoryId = null;
+        _recordedFollowups.clear();
+        _observedFollowups.clear();
         _preflight = null;
         _preflightRequestId = null;
       }
@@ -888,6 +921,8 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
       _recordedRestoreId = null;
       _recordedResolveId = null;
       _recordedDirectoryId = null;
+      _recordedFollowups.clear();
+      _observedFollowups.clear();
       _restoreItems.clear();
       _restoreDependencies = false;
       _preflightRequestId = requestId;
@@ -1342,6 +1377,29 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
   }
 
   Iterable<Widget> _restoreOriginalWidgets() sync* {
+    for (final entry in _recordedFollowups.entries) {
+      final operation = widget.manager.recovery.find(entry.value);
+      final generation = _foregroundGeneration;
+      yield PanelBackupOriginalView.followup(
+        key: ValueKey('followup-original-${entry.value}'),
+        manager: widget.manager,
+        requestId: entry.value,
+        initialFollowupReceipt: operation?.followupOriginal,
+        isCurrent: () => _canObserve(generation) && _busy == null,
+        onCurrentRestore: (value) {
+          if (!_canObserve(generation) || _busy != null) return;
+          setState(() {
+            _restore = value;
+            _restoreRequestId = value.requestId;
+            _observedFollowups.add(entry.value);
+          });
+        },
+        onUnauthorized: (error) async {
+          await _handleUnauthorized(error, generation: generation);
+        },
+      );
+      yield const Divider();
+    }
     for (final id in [
       _recordedRestoreId,
       _recordedResolveId,
@@ -1555,8 +1613,10 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
 
   Future<void> _runFollowup({required bool dependencies}) async {
     final restore = _restore;
+    final action = dependencies ? 'install_dependencies' : 'reload_scheduler';
     if (!_canInteract ||
         restore == null ||
+        _followupNeedsQuery(action) ||
         _busy != null ||
         !restore.committed ||
         restore.directoryRecoveryRequired ||
@@ -1594,7 +1654,19 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
     final generation = _foregroundGeneration;
     final operationId = PanelBackupManager.newRequestId();
     setState(() => _busy = dependencies ? 'dependencies' : 'scheduler');
+    var recorded = false;
     try {
+      if (await _runRecordedFollowup(
+        action: action,
+        requestId: operationId,
+        restore: restore,
+        confirmRetry: isRetry,
+        generation: generation,
+      )) {
+        recorded = true;
+        return;
+      }
+      _checkDispatch(generation);
       var result = dependencies
           ? await widget.manager.installRestoreDependencies(
               requestId: restore.requestId,
@@ -1648,8 +1720,58 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
       }
     } finally {
       if (mounted) setState(() => _busy = null);
-      if (_canObserve(generation)) unawaited(_loadRestoreHistory());
+      if (!recorded && _canObserve(generation)) {
+        unawaited(_loadRestoreHistory());
+      }
     }
+  }
+
+  bool _followupNeedsQuery(String action) {
+    final id = _recordedFollowups[action];
+    return id != null && !_observedFollowups.contains(id);
+  }
+
+  Future<bool> _runRecordedFollowup({
+    required String action,
+    required String requestId,
+    required PanelBackupRestore restore,
+    required bool confirmRetry,
+    required int generation,
+  }) async {
+    try {
+      if (!await widget.manager.prepareFollowupAction(
+        beforeDispatch: () => _checkDispatch(generation),
+      )) {
+        return false;
+      }
+      _checkDispatch(generation);
+      final receipt = await widget.manager.restoreFollowupRecorded(
+        requestId: requestId,
+        restoreId: restore.requestId,
+        action: action,
+        operationId: action == 'cleanup_dependencies'
+            ? restore.dependencies.operationId
+            : requestId,
+        confirmRetry: confirmRetry,
+        expectedRestore: restore,
+        beforeDispatch: () => _checkDispatch(generation),
+        onDispatch: () =>
+            setState(() => _recordedFollowups[action] = requestId),
+      );
+      if (mounted &&
+          _canObserve(generation) &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        _notice(receipt.resultLabel);
+      }
+    } catch (error) {
+      if (mounted &&
+          _canObserve(generation) &&
+          ModalRoute.of(context)?.isCurrent == true &&
+          !await _handleUnauthorized(error, generation: generation)) {
+        _notice(_messageFor(error));
+      }
+    }
+    return true;
   }
 
   Future<void> _recoverRestoreDirectories(PanelBackupRestore restore) async {
@@ -1734,6 +1856,7 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
     if (!_canInteract ||
         restore == null ||
         _busy != null ||
+        _followupNeedsQuery('cleanup_dependencies') ||
         !restore.dependencies.cleanupRequired) {
       return;
     }
@@ -1757,6 +1880,16 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
     final foregroundGeneration = _foregroundGeneration;
     setState(() => _busy = 'dependency-cleanup');
     try {
+      if (await _runRecordedFollowup(
+        action: 'cleanup_dependencies',
+        requestId: PanelBackupManager.newRequestId(),
+        restore: restore,
+        confirmRetry: true,
+        generation: foregroundGeneration,
+      )) {
+        return;
+      }
+      _checkDispatch(foregroundGeneration);
       var result = await widget.manager.cleanupRestoreDependencies(
         requestId: restore.requestId,
         operationId: restore.dependencies.operationId,
@@ -2433,6 +2566,7 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
             child: OutlinedButton.icon(
               onPressed:
                   _busy == null &&
+                      !_followupNeedsQuery('reload_scheduler') &&
                       !restore.directoryRecoveryRequired &&
                       !restore.dependencies.cleanupRequired
                   ? () => _runFollowup(dependencies: false)
@@ -2466,7 +2600,10 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
           Align(
             alignment: Alignment.centerLeft,
             child: OutlinedButton.icon(
-              onPressed: _busy == null && !restore.directoryRecoveryRequired
+              onPressed:
+                  _busy == null &&
+                      !restore.directoryRecoveryRequired &&
+                      !_followupNeedsQuery('install_dependencies')
                   ? () => _runFollowup(dependencies: true)
                   : null,
               icon: const Icon(Icons.build_outlined),
@@ -2477,7 +2614,10 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
           Align(
             alignment: Alignment.centerLeft,
             child: OutlinedButton.icon(
-              onPressed: _busy == null ? _cleanupRestoreDependencies : null,
+              onPressed:
+                  _busy == null && !_followupNeedsQuery('cleanup_dependencies')
+                  ? _cleanupRestoreDependencies
+                  : null,
               icon: const Icon(Icons.cleaning_services_outlined),
               label: const Text('清理原依赖作业'),
             ),

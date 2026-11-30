@@ -5,6 +5,7 @@ import '../models/panel_backup.dart';
 import '../models/panel_backup_receipt.dart';
 import '../models/panel_backup_preflight_receipt.dart';
 import '../models/panel_backup_restore_receipt.dart';
+import '../models/panel_backup_followup_receipt.dart';
 import '../models/panel_directory_maintenance.dart';
 import '../models/panel_dependency_maintenance.dart';
 import 'panel_api_client.dart';
@@ -12,6 +13,7 @@ import 'panel_backup_recovery.dart';
 import 'panel_backup_actions.dart';
 import 'panel_backup_preflight_actions.dart';
 import 'panel_backup_restore_actions.dart';
+import 'panel_backup_followup_actions.dart';
 
 class PanelBackupManager {
   PanelBackupManager(this._api, {PanelBackupRecovery? recovery})
@@ -26,6 +28,141 @@ class PanelBackupManager {
   late final actions = PanelBackupActions(_api);
   late final preflightActions = PanelBackupPreflightActions(_api);
   late final restoreActions = PanelBackupRestoreActions(_api);
+  late final followupActions = PanelBackupFollowupActions(_api);
+
+  Future<bool> prepareFollowupAction({void Function()? beforeDispatch}) {
+    final generation = recovery.generation;
+    return followupActions.prepare(
+      beforeDispatch: () {
+        if (generation != recovery.generation) {
+          throw const PanelApiException('备份页面状态已改变，未提交操作');
+        }
+        beforeDispatch?.call();
+      },
+    );
+  }
+
+  Future<PanelBackupFollowupReceipt> followupOriginalResult(
+    PanelBackupOperation operation, {
+    void Function()? beforeAcceptResponse,
+  }) async {
+    if (!identical(
+          recovery.find(operation.requestId, kind: operation.kind),
+          operation,
+        ) ||
+        !operation.usesReceipts ||
+        !operation.isFollowupAction) {
+      throw ArgumentError('原后续处理记录不属于当前面板');
+    }
+    final generation = recovery.generation;
+    final observation = operation.beginObservation();
+    void check() {
+      if (generation != recovery.generation) {
+        throw const PanelApiException('备份页面状态已改变，已忽略迟到响应');
+      }
+      beforeAcceptResponse?.call();
+    }
+
+    final result = await followupActions.original(
+      operation.requestId,
+      beforeAcceptResponse: check,
+    );
+    check();
+    operation.acceptFollowupOriginal(result, observation);
+    return result;
+  }
+
+  Future<PanelBackupFollowupReceipt> restoreFollowupRecorded({
+    required String requestId,
+    required String restoreId,
+    required String action,
+    required String operationId,
+    bool confirmRetry = false,
+    PanelBackupRestore? expectedRestore,
+    void Function()? beforeDispatch,
+    void Function()? onDispatch,
+  }) async {
+    _validateRequestId(requestId);
+    _validateRequestId(restoreId);
+    _validateRequestId(operationId);
+    final cleanup = action == 'cleanup_dependencies';
+    if (!const {
+          'reload_scheduler',
+          'install_dependencies',
+          'cleanup_dependencies',
+        }.contains(action) ||
+        requestId == restoreId ||
+        cleanup == (operationId == requestId)) {
+      throw ArgumentError('后续处理需要独立请求和准确的目标操作标识');
+    }
+    final generation = recovery.generation;
+    final guard = _api.captureMutationDispatch();
+    void check() {
+      guard();
+      if (generation != recovery.generation) {
+        throw const PanelApiException('备份页面状态已改变，未提交操作');
+      }
+      beforeDispatch?.call();
+    }
+
+    check();
+    if (recovery.find(requestId) != null) {
+      throw StateError('该操作已有原请求，请先查询并核对结果');
+    }
+    if (!await prepareFollowupAction(beforeDispatch: check)) {
+      throw const PanelApiException('当前面板不支持独立后续处理结果，请升级 FLS');
+    }
+    check();
+    final operation = recovery.admitAction(
+      kind: switch (action) {
+        'reload_scheduler' => 'scheduler',
+        'install_dependencies' => 'dependencies',
+        _ => 'dependency-cleanup',
+      },
+      rootId: restoreId,
+      operationId: requestId,
+      targetOperationId: cleanup ? operationId : null,
+      confirmRetry: confirmRetry,
+      restore: expectedRestore,
+    )..usesReceipts = true;
+    final observation = operation.beginObservation();
+    final endpoint = switch (action) {
+      'reload_scheduler' => 'scheduler-reload',
+      'install_dependencies' => 'dependencies',
+      _ => 'dependencies/cleanup',
+    };
+    try {
+      final payload = await _api.postJson(
+        '/api/backup/native/restores/$restoreId/$endpoint',
+        {
+          'request_id': requestId,
+          'operation_id': operationId,
+          'record_result': true,
+          if (!cleanup) 'confirm_retry': confirmRetry,
+        },
+        beforeSend: check,
+        beforeAcceptResponse: check,
+        onDispatch: () {
+          if (operation.dispatchAttempted) throw StateError('请查询原请求，不能重复后续处理');
+          operation.dispatchAttempted = true;
+          onDispatch?.call();
+        },
+      );
+      check();
+      final receipt = followupActions.parse(
+        payload,
+        requestId,
+        action,
+        restoreId,
+        operationId,
+      );
+      operation.acceptFollowupOriginal(receipt, observation);
+      return receipt;
+    } catch (_) {
+      releaseUnsent(operation);
+      rethrow;
+    }
+  }
 
   Future<bool> prepareRestoreAction({void Function()? beforeDispatch}) {
     final generation = recovery.generation;
@@ -815,6 +952,7 @@ class PanelBackupManager {
       throw ArgumentError('原请求记录不属于当前面板');
     }
     if (operation.usesReceipts) {
+      if (operation.isFollowupAction) return followupOriginalResult(operation);
       if (operation.isRestoreAction) return restoreOriginalResult(operation);
       return operation.isPreflight
           ? preflightOriginalResult(operation)

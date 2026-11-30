@@ -299,6 +299,13 @@ class PanelApiClient {
     if (method != 'POST') return null;
     if (body is Map &&
         body['record_result'] == true &&
+        RegExp(
+          r'^/api/backup/native/restores/[a-f0-9]{32}/(?:scheduler-reload|dependencies(?:/cleanup)?)$',
+        ).hasMatch(route)) {
+      return 'backup_followup';
+    }
+    if (body is Map &&
+        body['record_result'] == true &&
         (route == '/api/backup/native/restores' ||
             RegExp(
               r'^/api/backup/native/restores/[a-f0-9]{32}/(?:resolve|recover-directories)$',
@@ -417,6 +424,7 @@ class PanelApiClient {
         'backup',
         'backup_preflight',
         'backup_restore',
+        'backup_followup',
       }.contains(kind)) {
         throw const PanelApiException('无法记录操作的面板身份，未提交操作');
       }
@@ -812,7 +820,7 @@ class PanelApiClient {
         ).hasMatch(Uri.parse(path).path) ||
         RegExp(r'^/api/logs/cleanup(?:/|$)').hasMatch(Uri.parse(path).path) ||
         RegExp(
-          r'^/api/backup/native/(?:action-|preflight-action-|restore-action-|preflights(?:/|$)|restores(?:/|$)|jobs(?:/|$)|files/delete$)',
+          r'^/api/backup/native/(?:action-|preflight-action-|restore-action-|followup-action-|preflights(?:/|$)|restores(?:/|$)|jobs(?:/|$)|files/delete$)',
         ).hasMatch(Uri.parse(path).path);
     void checkResponse() {
       _checkSessionResponse(sessionGeneration);
@@ -832,6 +840,7 @@ class PanelApiClient {
           'backup',
           'backup_preflight',
           'backup_restore',
+          'backup_followup',
         }.contains(requestedKind) &&
         actionStore == null) {
       throw const PanelApiException('无法保存操作记录，未提交操作');
@@ -853,6 +862,7 @@ class PanelApiClient {
               'backup',
               'backup_preflight',
               'backup_restore',
+              'backup_followup',
             }.contains(kind)
             ? () {
                 _checkSessionResponse(sessionGeneration);

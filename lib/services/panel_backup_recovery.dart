@@ -2,6 +2,7 @@ import '../models/panel_backup.dart';
 import '../models/panel_backup_receipt.dart';
 import '../models/panel_backup_preflight_receipt.dart';
 import '../models/panel_backup_restore_receipt.dart';
+import '../models/panel_backup_followup_receipt.dart';
 
 class PanelBackupOperation {
   PanelBackupOperation._({
@@ -15,6 +16,7 @@ class PanelBackupOperation {
     this.archiveSha256,
     this.restoreDependencies,
     this.directoriesRestored,
+    this.targetOperationId,
   });
 
   final String requestId;
@@ -27,10 +29,12 @@ class PanelBackupOperation {
   final String? archiveSha256;
   final bool? restoreDependencies;
   final bool? directoriesRestored;
+  final String? targetOperationId;
   PanelBackupRequest? _result;
   PanelBackupReceipt? _original;
   PanelBackupPreflightReceipt? _preflightOriginal;
   PanelBackupRestoreReceipt? _restoreOriginal;
+  PanelBackupFollowupReceipt? _followupOriginal;
   bool usesReceipts = false;
   bool dispatchAttempted = false;
   String? _status;
@@ -44,14 +48,19 @@ class PanelBackupOperation {
   PanelBackupReceipt? get original => _original;
   PanelBackupPreflightReceipt? get preflightOriginal => _preflightOriginal;
   PanelBackupRestoreReceipt? get restoreOriginal => _restoreOriginal;
+  PanelBackupFollowupReceipt? get followupOriginal => _followupOriginal;
   String? get status =>
+      _followupOriginal?.status ??
       _restoreOriginal?.status ??
       _preflightOriginal?.status ??
       _original?.status ??
       _result?.status ??
       _status;
   bool get canReview => usesReceipts
-      ? isRestoreAction
+      ? isFollowupAction
+            ? _followupOriginal != null &&
+                  _followupOriginal!.status != 'unknown'
+            : isRestoreAction
             ? _restoreOriginal != null && _restoreOriginal!.status != 'unknown'
             : isPreflight
             ? _preflightOriginal != null &&
@@ -63,6 +72,14 @@ class PanelBackupOperation {
   bool get isPreflight => kind == 'preflight' || kind == 'preflight-cancel';
   bool get isRestoreAction =>
       const {'restore', 'restore-resolve', 'directory-recovery'}.contains(kind);
+  bool get isFollowupAction =>
+      const {'scheduler', 'dependencies', 'dependency-cleanup'}.contains(kind);
+  String get followupAction => switch (kind) {
+    'scheduler' => 'reload_scheduler',
+    'dependencies' => 'install_dependencies',
+    'dependency-cleanup' => 'cleanup_dependencies',
+    _ => throw StateError('操作不属于后续处理原结果协议'),
+  };
   String get restoreAction => switch (kind) {
     'restore' => 'submit',
     'restore-resolve' => 'resolve',
@@ -72,6 +89,21 @@ class PanelBackupOperation {
   bool get isFileRequest => kind == 'create' || kind == 'delete';
 
   int beginObservation() => ++_observation;
+
+  void acceptFollowupOriginal(
+    PanelBackupFollowupReceipt value,
+    int observation,
+  ) {
+    if (!usesReceipts ||
+        !isFollowupAction ||
+        value.requestId != requestId ||
+        value.restoreId != rootId ||
+        value.action != followupAction ||
+        value.operationId != (targetOperationId ?? requestId)) {
+      throw const FormatException('原后续处理回执与操作身份不一致');
+    }
+    if (observation == _observation) _followupOriginal = value;
+  }
 
   void acceptRestoreOriginal(PanelBackupRestoreReceipt value, int observation) {
     if (!usesReceipts ||
@@ -150,7 +182,8 @@ class PanelBackupOperation {
                 value.items.any((item) => !items.contains(item)))) ||
         (kind == 'scheduler' && value.scheduler.operationId != requestId) ||
         (const {'dependencies', 'dependency-cleanup'}.contains(kind) &&
-            value.dependencies.operationId != requestId)) {
+            value.dependencies.operationId !=
+                (targetOperationId ?? requestId))) {
       throw const FormatException('恢复响应与原操作身份或意图不一致');
     }
   }
@@ -271,6 +304,7 @@ class PanelBackupRecovery {
     bool confirmRetry = false,
     PanelBackupRestore? restore,
     bool? directoriesRestored,
+    String? targetOperationId,
   }) {
     if (!const {
       'preflight-cancel',
@@ -302,6 +336,7 @@ class PanelBackupRecovery {
       restoreDependencies:
           restore?.restoreDependencies ?? root?.restoreDependencies,
       directoriesRestored: directoriesRestored,
+      targetOperationId: targetOperationId,
     );
     final existing = _operations[operation.key];
     if (existing != null &&
@@ -349,6 +384,7 @@ class PanelBackupRecovery {
         _operations.values.any(
           (prior) =>
               prior.kind == operation.kind &&
+              prior.targetOperationId == operation.targetOperationId &&
               prior.rootRequestId == operation.rootRequestId &&
               prior.preflightId == operation.preflightId &&
               prior.archiveSha256 == operation.archiveSha256 &&
@@ -379,6 +415,7 @@ class PanelBackupRecovery {
         operation.dispatchAttempted ||
         operation.original != null ||
         operation.restoreOriginal != null ||
+        operation.followupOriginal != null ||
         operation.preflightOriginal != null) {
       return false;
     }

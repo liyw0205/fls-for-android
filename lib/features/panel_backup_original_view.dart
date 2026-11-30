@@ -4,6 +4,7 @@ import '../models/panel_backup.dart';
 import '../models/panel_backup_receipt.dart';
 import '../models/panel_backup_preflight_receipt.dart';
 import '../models/panel_backup_restore_receipt.dart';
+import '../models/panel_backup_followup_receipt.dart';
 import '../services/panel_api_client.dart';
 import '../services/panel_backup_manager.dart';
 
@@ -19,6 +20,9 @@ class PanelBackupOriginalView extends StatefulWidget {
     this.onReceipt,
   }) : preflight = false,
        restore = false,
+       followup = false,
+       initialFollowupReceipt = null,
+       onFollowupReceipt = null,
        initialRestoreReceipt = null,
        onRestoreReceipt = null,
        onCurrentRestore = null,
@@ -41,6 +45,9 @@ class PanelBackupOriginalView extends StatefulWidget {
     this.onOpenPreflight,
   }) : preflight = true,
        restore = false,
+       followup = false,
+       initialFollowupReceipt = null,
+       onFollowupReceipt = null,
        initialRestoreReceipt = null,
        onRestoreReceipt = null,
        onCurrentRestore = null,
@@ -61,8 +68,34 @@ class PanelBackupOriginalView extends StatefulWidget {
     this.onOpenRestore,
   }) : restore = true,
        preflight = false,
+       followup = false,
+       initialFollowupReceipt = null,
+       onFollowupReceipt = null,
        initialReceipt = null,
        onReceipt = null,
+       initialPreflightReceipt = null,
+       onPreflightReceipt = null,
+       onCurrentPreflight = null,
+       onOpenPreflight = null;
+
+  const PanelBackupOriginalView.followup({
+    super.key,
+    required this.manager,
+    required this.requestId,
+    required this.isCurrent,
+    required this.onUnauthorized,
+    this.expectedInstallation,
+    this.initialFollowupReceipt,
+    this.onFollowupReceipt,
+    this.onCurrentRestore,
+    this.onOpenRestore,
+  }) : followup = true,
+       restore = true,
+       preflight = false,
+       initialReceipt = null,
+       onReceipt = null,
+       initialRestoreReceipt = null,
+       onRestoreReceipt = null,
        initialPreflightReceipt = null,
        onPreflightReceipt = null,
        onCurrentPreflight = null,
@@ -81,6 +114,9 @@ class PanelBackupOriginalView extends StatefulWidget {
   final ValueChanged<PanelBackupPreflight>? onCurrentPreflight;
   final ValueChanged<PanelBackupPreflight>? onOpenPreflight;
   final bool restore;
+  final bool followup;
+  final PanelBackupFollowupReceipt? initialFollowupReceipt;
+  final ValueChanged<PanelBackupFollowupReceipt>? onFollowupReceipt;
   final PanelBackupRestoreReceipt? initialRestoreReceipt;
   final ValueChanged<PanelBackupRestoreReceipt>? onRestoreReceipt;
   final ValueChanged<PanelBackupRestore>? onCurrentRestore;
@@ -96,6 +132,7 @@ class _PanelBackupOriginalViewState extends State<PanelBackupOriginalView>
   PanelBackupReceipt? _receipt;
   PanelBackupPreflightReceipt? _preflightReceipt;
   PanelBackupRestoreReceipt? _restoreReceipt;
+  PanelBackupFollowupReceipt? _followupReceipt;
   PanelBackupJob? _current;
   PanelBackupPreflight? _currentPreflight;
   PanelBackupRestore? _currentRestore;
@@ -113,6 +150,7 @@ class _PanelBackupOriginalViewState extends State<PanelBackupOriginalView>
     _receipt = widget.initialReceipt;
     _preflightReceipt = widget.initialPreflightReceipt;
     _restoreReceipt = widget.initialRestoreReceipt;
+    _followupReceipt = widget.initialFollowupReceipt;
     _installation = widget.expectedInstallation;
     _active =
         WidgetsBinding.instance.lifecycleState == null ||
@@ -127,11 +165,13 @@ class _PanelBackupOriginalViewState extends State<PanelBackupOriginalView>
         oldWidget.requestId != widget.requestId ||
         oldWidget.preflight != widget.preflight ||
         oldWidget.restore != widget.restore ||
+        oldWidget.followup != widget.followup ||
         oldWidget.expectedInstallation != widget.expectedInstallation) {
       _generation++;
       _receipt = widget.initialReceipt;
       _preflightReceipt = widget.initialPreflightReceipt;
       _restoreReceipt = widget.initialRestoreReceipt;
+      _followupReceipt = widget.initialFollowupReceipt;
       _installation = widget.expectedInstallation;
       _current = null;
       _currentPreflight = null;
@@ -148,6 +188,9 @@ class _PanelBackupOriginalViewState extends State<PanelBackupOriginalView>
     } else if (oldWidget.initialRestoreReceipt !=
         widget.initialRestoreReceipt) {
       _restoreReceipt = widget.initialRestoreReceipt;
+    } else if (oldWidget.initialFollowupReceipt !=
+        widget.initialFollowupReceipt) {
+      _followupReceipt = widget.initialFollowupReceipt;
     }
   }
 
@@ -185,7 +228,9 @@ class _PanelBackupOriginalViewState extends State<PanelBackupOriginalView>
   }
 
   Future<void> _query({bool current = false}) async {
-    final targetId = widget.restore
+    final targetId = widget.followup
+        ? _followupReceipt?.restoreId
+        : widget.restore
         ? _restoreReceipt?.restoreId
         : widget.preflight
         ? _preflightReceipt?.preflightId
@@ -203,7 +248,9 @@ class _PanelBackupOriginalViewState extends State<PanelBackupOriginalView>
       }
     });
     try {
-      final saved = await (widget.restore
+      final saved = await (widget.followup
+          ? widget.manager.followupActions.record(widget.requestId)
+          : widget.restore
           ? widget.manager.restoreActions.record(widget.requestId)
           : widget.preflight
           ? widget.manager.preflightActions.record(widget.requestId)
@@ -244,6 +291,25 @@ class _PanelBackupOriginalViewState extends State<PanelBackupOriginalView>
         setState(() => _current = job);
       } else {
         final operation = widget.manager.recovery.find(widget.requestId);
+        if (widget.followup) {
+          final original = operation?.usesReceipts == true
+              ? await widget.manager.followupOriginalResult(
+                  operation!,
+                  beforeAcceptResponse: () => _check(generation),
+                )
+              : await widget.manager.followupActions.original(
+                  widget.requestId,
+                  expectedInstallation: saved.installationId,
+                  beforeAcceptResponse: () => _check(generation),
+                );
+          _check(generation);
+          setState(() {
+            _followupReceipt = original;
+            _installation = saved.installationId;
+          });
+          widget.onFollowupReceipt?.call(original);
+          return;
+        }
         if (widget.restore) {
           final original = operation?.usesReceipts == true
               ? await widget.manager.restoreOriginalResult(
@@ -328,17 +394,40 @@ class _PanelBackupOriginalViewState extends State<PanelBackupOriginalView>
     }
   }
 
+  String get _currentFollowupLabel {
+    final original = _followupReceipt;
+    final current = _currentRestore;
+    if (original == null || current == null) return '尚未核对';
+    final scheduler = original.action == 'reload_scheduler';
+    final operation = scheduler ? current.scheduler : current.dependencies;
+    if (operation.operationId != original.operationId) return '当前后续操作已更换';
+    if (!scheduler && operation.cleanupRequired) return '当前依赖资源待清理';
+    if (!scheduler && operation.state == 'running') return '当前依赖安装运行中';
+    if (original.action == 'cleanup_dependencies') return '当前依赖资源已清理';
+    return switch (operation.state) {
+      'succeeded' => scheduler ? '当前调度器已加载' : '当前依赖安装已完成',
+      'failed' => scheduler ? '当前调度器加载失败' : '当前依赖安装失败',
+      'running' => scheduler ? '当前调度器加载中' : '当前依赖安装运行中',
+      _ => '当前后续处理结果未知',
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final receipt = _receipt;
     final preflightReceipt = _preflightReceipt;
     final restoreReceipt = _restoreReceipt;
-    final targetId = widget.restore
+    final followupReceipt = _followupReceipt;
+    final targetId = widget.followup
+        ? followupReceipt?.restoreId
+        : widget.restore
         ? restoreReceipt?.restoreId
         : widget.preflight
         ? preflightReceipt?.preflightId
         : receipt?.jobId;
-    final code = widget.restore
+    final code = widget.followup
+        ? followupReceipt?.code
+        : widget.restore
         ? restoreReceipt?.code
         : widget.preflight
         ? preflightReceipt?.code
@@ -356,7 +445,9 @@ class _PanelBackupOriginalViewState extends State<PanelBackupOriginalView>
               ),
             ),
             IconButton(
-              tooltip: widget.restore
+              tooltip: widget.followup
+                  ? '查询原后续处理结果'
+                  : widget.restore
                   ? '查询原恢复结果'
                   : widget.preflight
                   ? '查询原预检查结果'
@@ -371,7 +462,9 @@ class _PanelBackupOriginalViewState extends State<PanelBackupOriginalView>
           style: Theme.of(context).textTheme.bodySmall,
         ),
         Text(
-          (widget.restore
+          (widget.followup
+                  ? followupReceipt?.resultLabel
+                  : widget.restore
                   ? restoreReceipt?.resultLabel
                   : widget.preflight
                   ? preflightReceipt?.resultLabel
@@ -380,7 +473,9 @@ class _PanelBackupOriginalViewState extends State<PanelBackupOriginalView>
         ),
         if (code != null)
           Text(
-            widget.restore
+            widget.followup
+                ? followupReceipt!.detailLabel
+                : widget.restore
                 ? restoreReceipt!.detailLabel
                 : switch (code) {
                     'preflight_submitted' => '检查完成情况待核对',
@@ -399,6 +494,11 @@ class _PanelBackupOriginalViewState extends State<PanelBackupOriginalView>
                     _ => '删除结果已记录',
                   },
           ),
+        if (followupReceipt != null)
+          SelectableText(
+            '目标操作：${followupReceipt.operationId}',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         if (_originalError != null)
           Text(
             _originalError!,
@@ -410,7 +510,9 @@ class _PanelBackupOriginalViewState extends State<PanelBackupOriginalView>
             children: [
               Expanded(
                 child: Text(
-                  widget.restore
+                  widget.followup
+                      ? '当前后续处理'
+                      : widget.restore
                       ? '当前恢复'
                       : widget.preflight
                       ? '当前预检查'
@@ -419,7 +521,9 @@ class _PanelBackupOriginalViewState extends State<PanelBackupOriginalView>
                 ),
               ),
               IconButton(
-                tooltip: widget.restore
+                tooltip: widget.followup
+                    ? '核对当前后续处理'
+                    : widget.restore
                     ? '核对当前恢复'
                     : widget.preflight
                     ? '核对当前预检查'
@@ -436,7 +540,9 @@ class _PanelBackupOriginalViewState extends State<PanelBackupOriginalView>
             style: Theme.of(context).textTheme.bodySmall,
           ),
           Text(
-            widget.restore
+            widget.followup
+                ? _currentFollowupLabel
+                : widget.restore
                 ? _currentRestore == null
                       ? '尚未核对'
                       : _currentRestore!.directoryRecoveryRequired

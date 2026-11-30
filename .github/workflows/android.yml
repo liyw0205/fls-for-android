@@ -27,7 +27,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: liyw0205/fls
-          ref: a33aa1c971cbec128661f11f662c5d262260bc5b
+          ref: 9434d6500204b183bec9f54dc7eee0a44957701a
           path: .fls-pair
           persist-credentials: false
       - name: Check out exact older FLS for compatibility
@@ -46,6 +46,12 @@ jobs:
           repository: liyw0205/fls
           ref: 6efd7df37d06b95abdd53eca9eb8d1b6e4431511
           path: .fls-pair-restore-legacy
+      - name: Check out FLS with legacy restore followup protocol
+        uses: actions/checkout@v4
+        with:
+          repository: liyw0205/fls
+          ref: a33aa1c971cbec128661f11f662c5d262260bc5b
+          path: .fls-pair-followup-legacy
           persist-credentials: false
       - name: Install isolated backend dependencies
         run: python -m pip install Flask 'APScheduler<4' requests PySocks tzdata qrcode
@@ -103,6 +109,11 @@ jobs:
         env:
           FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
           FLS_PAIR_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-legacy
+      - name: Verify original restore followup and explicit current lookup
+        run: flutter test test/panel_backup_followup_recovery_test.dart test/panel_backup_followup_view_test.dart test/panel_backup_followup_flow_test.dart test/panel_backup_followup_pair_test.dart
+        env:
+          FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
+          FLS_PAIR_FOLLOWUP_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-followup-legacy
       - name: Verify original restore submission, declaration and directory recovery
         run: flutter test test/panel_backup_restore_recovery_test.dart test/panel_backup_restore_view_test.dart test/panel_backup_restore_flow_test.dart test/panel_backup_restore_pair_test.dart
         env:
@@ -115,6 +126,7 @@ jobs:
           FLS_PAIR_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-legacy
           FLS_PAIR_RESTORE_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-restore-legacy
           FLS_UI_ARTIFACT_DIR: .ui-review
+          FLS_PAIR_FOLLOWUP_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-followup-legacy
           FLS_UI_FONT: /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
           FLS_UI_MONO_FONT: /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf
       - name: Upload native workspace review images
