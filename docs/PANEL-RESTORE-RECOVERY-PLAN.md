@@ -6,6 +6,19 @@
 `committing/active=true`，显式释放后再检查恢复终态并只发送一次调度器重载。
 三条 R1 入口仍待完整 CI/APK 和 24 帧审阅，备份剩余十条不提前扣减。
 
+固定 `.7` 后端 Native `46529626646` 已全 21 jobs 成功：Linux 完整回归 1256
+passed、1 skipped、1226 subtests，备份原结果双平台各 116 项（Linux 222、Windows
+221 子用例）。Module/Desktop 实际打包成功；EXE API 限流由仅打包修正 `ffad5a1`
+及 `46530448757` 实际构建/安装验证成功，正式发布跳过。Android `46529703250`
+仍在恢复专项，无本轮完整测试、APK 和新画面审阅结论。
+
+R2 后端 `9434d6500204b183bec9f54dc7eee0a44957701a` / `20261201.8`（239）
+已推 `develop`。Native `46534626746`，Module `46534626742`、Desktop
+`46534626748`、EXE `46534626757` 验证中；APP 尚未接入，现有 HTTP 固定 `.7`
+保持不变。存储四协议合跑 32 passed、1 平台 skipped、102 subtests；新增/相关六
+文件回归 61 passed、126 subtests，另外八个旧原生后续处理场景 8 passed、2 subtests。
+这些测试集合存在重叠，不相加为全部测试数；R2 三条及全量 Goal 尚未关闭。
+
 上一 APP `c2320ed` / `.149` 的 Android `46526234854` 终态失败：旧预检查专项
 54 通过、1 失败；真实备份配对在调度器重载收到意外 409，新增 R1 专项、全量测试
 和 APK 均未执行。原失败没有记录响应错误码，不能把历史响应体视为已查获。
@@ -150,34 +163,36 @@ APP 复用当前表单与确认流程，派发前持久登记并再次核对身�
 
 ## R2 实施入口
 
-此节为下一批契约设计，尚未实现；不扩大 R1 的严格动作集合，也不改变本批固定
-后端 SHA。源码核对基线 `6a972e7`：`_claim_restore_followup` 共用后续处理身份/
+后端候选已按本节实现，APP 接入和完整平台配对尚未完成；不扩大 R1 的严格动作
+集合，也不改变 `.150` 固定后端 SHA。源码核对基线 `a33aa1c`：`_claim_restore_followup` 共用后续处理身份/
 租约与有界操作记录，`_replay_restore_followup` 读取可变快照。调度器在路由内同步
 调用 `reload_scheduler`；依赖路由启动 `_run_native_restore_dependencies`，命令退出
 和清理分别在 worker 完成。清理路由既可能直接调用 `_complete_dependency_cleanup`，
 也可能只向原 owner 发布 `_publish_dependency_cleanup_intent`。
 
-采用新 `backup_followup` 能力/原结果协议，拟定路径
+新增 `backup_followup` 能力/原结果协议，路径为
 `GET /followup-action-capabilities`、`GET /followup-action-requests/<request_id>`。
-动作固定 `reload_scheduler/install_dependencies/cleanup_dependencies`；DTO 为
+动作固定 `reload_scheduler/install_dependencies/cleanup_dependencies`，内部存储版本
+4、独立 `followup-receipt/intent` 签名域；DTO 为
 `request_id/kind/action/state/status/restore_id/operation_id/code` 八字段。手机仍只存
 既有五字段索引；原恢复 ID 和目标后续 operation ID 由服务端结果绑定。启动动作的
 新 request ID 与新 operation ID 相同且不同于 restore ID；清理使用独立新 request ID，
 目标 operation ID 保留为原安装身份。旧 POST 无 `record_result` 时保留旧协议。
+旧安装的 operation ID 可以等于原 restore ID，清理仍允许绑定该旧目标。
 
 | 动作 | 可记录的直接证据 | 不得推断的结果 |
 | --- | --- | --- |
-| reload_scheduler | 本次重载实际返回及保存操作结果；实际异常与结果保存分别处理 | 当前 scheduler_state 已 succeeded 不证明新请求重载过 |
-| install_dependencies | 本次实际 Thread.start 返回后的受理，启动异常单独保存 | 受理不证明 pip 启动、命令成功或资源已清理 |
-| cleanup_dependencies | 直接资源清理与清理结果保存完成，或原 owner 清理意图已持久发布 | 发布意图不是清理完成，清理完成不是安装成功；既有清理终态不是本次效果 |
+| reload_scheduler | `completed/scheduler_reloaded` 或 `failed/scheduler_reload_failed`，来自本次实际返回/异常；当前记录保存失败不覆盖该直接证据 | 当前 scheduler_state 已 succeeded 不证明新请求重载过 |
+| install_dependencies | Thread.start 返回后 `accepted/dependency_submitted`，启动异常 `failed/dependency_start_failed` | 受理不证明 pip 启动、命令成功或资源已清理 |
+| cleanup_dependencies | 资源及原记录/租约收尾后 `completed/dependency_resources_cleaned`，或发布原 owner 意图后 `accepted/dependency_cleanup_requested` | 发布意图不是清理完成，清理完成不是安装成功；既有清理终态不是本次效果 |
 
 继续复用 `backup_actions` 有界私有存储、独立签名域和预留锁，保留 RESTORE_LOCK /
 进程租约顺序；不在原结果 GET 读取当前恢复、进程或现场。旧 operation 已存在、
 原清理已完成或缺独立证据时返回原结果未知，不由当前状态补算。结果保存失败要在
 旧执行器的异常清理之外处理，防止已启动依赖线程却释放其租约或删除归档。
 
-先补后端精确结果组合与路由/worker 故障测试，再接 APP DTO、manager、原生确认和
-独立原结果/明确当前查询。测试须覆盖跨 worker 的 intent 受理和真实 owner 完成、
+后端精确结果组合与路由/worker 故障测试已加入候选，待完整平台验证后接 APP DTO、
+manager、原生确认和独立原结果/明确当前查询。测试须覆盖跨 worker 的 intent 受理和真实 owner 完成、
 Thread.start 后保存失败、实际受监管命令成功/失败、原记录损坏/删除、原 operation
 被新尝试替换、缺归档、占用/容量/confirm_retry、认证和安装身份。新旧 HTTP 配对
 核对进程退出、reader 关闭、工作目录清理及精确 POST 次数；通过后才关闭 R2 三条。
