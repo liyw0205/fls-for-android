@@ -342,7 +342,16 @@ void main() {
       await tester.tap(find.text('重启 · 结果未确认'));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.ensureVisible(find.byTooltip('核对此控制请求'));
-      await tester.tap(find.byTooltip('核对此控制请求'));
+      final check = find.byTooltip('核对此控制请求').hitTestable();
+      expect(check, findsOneWidget);
+      expect(queries, 0);
+      await tester.tap(check);
+      await tester.pump();
+      expect(
+        queries,
+        1,
+        reason: 'the explicit click must query before polling',
+      );
       await pumpUntilFound(tester, find.text('重启 · 已观察到面板新启动'));
       expect(posts, 1);
       expect(queries, 1);

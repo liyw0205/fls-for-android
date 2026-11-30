@@ -220,9 +220,14 @@ void main() {
       expect(find.textContaining('%'), findsNothing);
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.text('取消'));
+      final cancel = find.text('取消').hitTestable();
+      expect(cancel, findsOneWidget);
+      expect(manager.installCancelCount, 0);
+      await tester.tap(cancel);
       await tester.pump();
       await _pumpUntilVisible(tester, find.text('已取消'));
+      expect(manager.installCancelCount, 1);
+      expect(find.text('已取消'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -359,6 +364,7 @@ class _TestOnlineScriptsManager extends OnlineScriptsManager {
   int? installProgressTotalBytes = 1048576;
   final Completer<void> installStarted = Completer<void>();
   final Completer<void> installGate = Completer<void>();
+  int installCancelCount = 0;
   OnlineScriptUpdateState updateResult = OnlineScriptUpdateState.upToDate;
   String? updateFailure;
   Completer<void>? updateGate;
@@ -453,9 +459,10 @@ class _TestOnlineScriptsManager extends OnlineScriptsManager {
     installStarted.complete();
     await Future.any<void>([
       installGate.future,
-      cancellation.whenCancelled.then<void>(
-        (_) => throw const OperationCancelled(),
-      ),
+      cancellation.whenCancelled.then<void>((_) {
+        installCancelCount++;
+        throw const OperationCancelled();
+      }),
     ]);
     installed = true;
   }
