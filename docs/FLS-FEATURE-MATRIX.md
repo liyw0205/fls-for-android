@@ -1,6 +1,13 @@
 # FLS Web 到 APP 原生功能矩阵
 
-最新完整配对为FLS `d986611` / `.17`与APP `3d9edb3` / `.140+154`：Android
+当前配对为FLS`b9a32e0`/`.25`与APP`30f9b72`/`.144+158`：Android
+`46436855398`终态2101项/91项日志门禁/15份实际HTTP/APK成功；Native
+`46430099165`全19 jobs及三实际打包成功。日志原结果跨重启查询、明确读取当前记录
+及新ID确认核对已自动化验证，24帧有限实际审阅与产物见
+[日志方案](PANEL-LOG-CLEANUP-PLAN.md)。剩余M5包含备份、维护/控制/时间及在线脚本/
+调试等流程；全量M6和M7仍开放，不合并发布。以下旧批次保留各自证据边界。
+
+历史传输配对为FLS `d986611` / `.17`与APP `3d9edb3` / `.140+154`：Android
 `46364259204`完整1838项、99项传输专项、13份实际HTTP及APK成功；Native
 `46358008053`完整19 jobs与产品`6626c32`三真实打包成功。file/repo/import开始及
 各自取消的派发前索引、独立原结果与原生查询分区已实现，原结果GET不读可变现场。
@@ -99,7 +106,7 @@ Native `46345825383`全19 jobs及三打包成功；Android `46349542212`目录26
 | FLS 面板脚本文件、拉取、导入、改名、删除、调试 | APP `develop` 原生面板文件目录、搜索/分页、UTF-8 读取、编辑/新建与冲突草稿；改名确认/恢复、普通文件删除确认、单文件/Git 拉取、代理选择、作业进度/取消/恢复、文件及归档上传已接入。`0.1.45+58` 再新增文件编辑页调试启动、运行/日志页和历史恢复；停止需用户确认，离开页面不会停止脚本。APP 本机容器脚本安装不是远程面板脚本管理 | `/api/scripts/tree`、`/file`、`/rename/*`、`/delete/preview`、`/pull*`、`/repo-pull*`、`/import*` 提供相应文件/作业契约。调试使用 `GET/POST /api/scripts/debug-runs`、`GET /api/scripts/debug-runs/<id>`、`POST /api/scripts/debug-runs/<id>/stop`；写入依赖原生 session/CSRF，启动以 `request_id` 幂等且先持久化，有限历史和状态/日志仅返回白名单字段。日志有行数/字节上限并清理服务器路径和敏感文本；面板重启后无法确认的作业标为 `unknown`，APP 不调用有副作用 Web GET `/scripts/debug/<path>` | FLS 调试 API 本地定向及相关脚本恢复/改名回归共 34 项通过，Module/Desktop/EXE workflow `45682749082`、`45682748710`、`45682748871` 全绿；Release job 按 develop 分支策略跳过。APP manager/widget 与文件入口的调试测试由 Android CI `45683315548` 验证，全 suite 142 项通过，arm64 artifact `15055777025`；Termux Flutter tester 不支持 Android 宿主。真实隔离面板验收仍待用户；脚本域和全量原生迁移均未验收完成 |
 | FLS 面板在线脚本市场与安装/更新 | APP `develop` 已有目录/详情/文档/安装进度/历史、源同步及历史、源 JSON 编辑、独立任务导入、外部任务源同步与失败项恢复、任务操作历史/确认/调度器恢复/归档；区别于不启动面板的本机容器脚本市场 | `/catalog`、`/detail/<id>`、`/install-options/<id>`、`/doc/<id>`、安装日志/历史、`/refresh*`、`/import-tasks*`、`/task-link*`、`/source`、`/refresh-options` | FLS `5d54e68` 加入源缓存大小限制、`cache_revision` 冲突保护、代理白名单及 `has_task_source` DTO；409 项用例/305 个 subtests及三项打包 workflow 通过。APP `6afa14c` 的 Android CI #45568326814 已通过 116 项测试、静态分析和 arm64 APK 构建；真实隔离面板验收待用户完成。它不是全量原生迁移完成证明 |
 | 依赖管理、Python/Node 运行时 | 原生运行环境页：依赖搜索/分页、核心依赖刷新、依赖安装/卸载确认、运行器检测/安装、作业日志/取消/重试/历史；本机 Python/Full 容器镜像管理仍为独立能力 | `GET /api/deps/packages`、`POST /api/deps/refresh`、`POST /api/deps/uninstall`、`GET /api/runtime/status`；安装/取消/重试/日志/历史复用既有作业 API，operation 兼容旧记录 | 初始API及历史147项CI见域规格；`.115`/`32d5b85` 的 `46235256767` 完整794项/APK通过，含本域40项多尺寸流程、共同滚动/确认及诊断全文与选项断言。最新96图基础检查与有限实际审阅见[运行环境布局规格](PANEL-ENVIRONMENT-LAYOUT-PLAN.md)。跨进程恢复、平台能力和真实面板手动验收仍待完成，此域不代表全量原生完成 |
-| 系统日志、日志文件与清理 | 原生列表/详情/搜索/下载及单文件/多选/分组清理；固定预检查、确认、逐项结果、清理记录及会话内原 ID 恢复已接入，跨进程恢复归 M5 | `e1c4083` 的 capabilities、preview、提交、只读原请求与显式 reconcile；最多 200 文件/20 组、600 秒 TTL、版本与目录绑定、逐项持久删除意图，相同 ID 永不再删除；旧 Web/自动清理和有界下载保持 | 日志后端完整 Native `46085389388`、APP `99d1c9b`/`46088657554` 为历史交付；当前`.105`完整562项/APK继续回归，新增文件/分组固定版本预检查、全部删除说明可见/命中和取消零删除断言。截图范围见记录规格，真实面板验收及M5恢复仍待完成 |
+| 系统日志、日志文件与清理 | 原生列表/详情/搜索/下载、单文件/多选/分组清理；预检查/确认、逐项结果、五字段跨重启索引、独立原结果与明确读取的当前记录/新ID现场核对 | `.25`新增独立action-capabilities/action-requests与`record_result: true`，delete/reconcile各自不可变原回执；GET不扫描现场或重删。保留旧Web/自动清理、有界下载、最多200文件/20组及600秒预检查TTL | `.25`/`.144`完整2101项/91项日志门禁/15份HTTP/APK、Native19 jobs及三打包成功；24帧基础检查和有限实际审阅见日志方案。用户手测、其他M5及全量M6/M7未完成 |
 | 全局环境变量 | 原生搜索/分页、新增/编辑/删除/全文替换/任务导入；冲突保留内存草稿，`.124`增加跨重启原操作记录和只读恢复 | 既有env读写兼容；`.10`新增`GET /api/env/action-requests/<id>`，仅查原回执，不读当前变量或重放；completed才确定完成，prepared/failed保持unknown | 初始`.5`/`.47`证据保留；`.10`/`.124`完整Native/三打包和1078项/APK通过，含本域27项及六POST真实配对。五字段手机索引不存变量名/值/来源/指纹，后台或存储失败阻止延迟派发；原ID不再POST。16图基础检查及有限审阅见变量恢复规格，真实面板手动验收待用户 |
 | 应用配置 | 原生分组设置、只写凭据、冲突合并及独立应用；`.125`增加保存/应用分别持久索引与跨重启原请求查询 | 既有settings/enrollment/apply兼容；`.11`新增`GET /api/config/action-requests/<save\|apply>/<id>`，仅读原回执，不读当前配置推断或重应用 | 历史表单/布局证据见[配置契约](PANEL-CONFIG-PLAN.md)与[布局规格](PANEL-CONFIG-LAYOUT-PLAN.md)。`.11`/`.125`完整Native/三打包及1126项/APK通过，本域48项新增回归和十POST实际配对见[配置恢复规格](PANEL-CONFIG-RECOVERY-PLAN.md)。新登录不因历史认证标记再退出，未知/缺失不重POST；48帧基础检查与有限审阅不替代用户手动验收 |
 | 代理配置、测速/质量、诊断 | 配置/冲突/检测/历史/批量及布局保持；`.126`配置及`.127`检测/显式新attempt五字段索引和历史分项恢复已验证 | 既有settings/checks/retry兼容；`.12`配置原回执与`.13`新增`GET /api/proxy/check-requests/<id>`均不读当前代理、不探测、不写回或重放 | `.13`/`19b2f4b`完整Native17 jobs/三打包及1258项/APK通过；17POST实际HTTP仅用隔离probe，48图基础检查/有限审阅见[恢复规格](PANEL-PROXY-RECOVERY-PLAN.md)。用户手动验收仍缺 |
