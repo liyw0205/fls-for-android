@@ -61,12 +61,26 @@ Future<void> _submitHome(WidgetTester tester, String action) async {
 void _expectHomeEnabled(WidgetTester tester, String action) {
   if (action == 'runtime') {
     expect(
-      tester.widget<IconButton>(find.byTooltip('安装Node.js')).onPressed,
+      tester
+          .widget<IconButton>(
+            find.byWidgetPredicate(
+              (widget) => widget is IconButton && widget.tooltip == '安装Node.js',
+            ),
+          )
+          .onPressed,
       isNotNull,
     );
   } else if (action == 'uninstall') {
     expect(
-      tester.widget<IconButton>(find.byTooltip('卸载 fixture-package')).onPressed,
+      tester
+          .widget<IconButton>(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is IconButton &&
+                  widget.tooltip == '卸载 fixture-package',
+            ),
+          )
+          .onPressed,
       isNotNull,
     );
   } else {
