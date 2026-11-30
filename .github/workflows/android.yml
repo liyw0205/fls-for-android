@@ -60,6 +60,8 @@ jobs:
       - run: flutter analyze
       - name: Install CJK font for native UI review
         run: sudo apt-get install -y fonts-noto-cjk fonts-dejavu-core
+      - name: Verify replaced restore managers query only original results
+        run: flutter test test/panel_backup_restore_flow_test.dart --name 'response late (200|401) after replacement'
       - name: Verify app update, first setup and local environment layouts
         run: flutter test test/app_update_layout_test.dart test/panel_setup_layout_test.dart test/local_environment_layout_test.dart
       - name: Verify control recovery clicks and local script cancellation

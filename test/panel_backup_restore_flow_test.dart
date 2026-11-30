@@ -229,11 +229,14 @@ void main() {
                 );
                 if (lifecycle == 'replacement') {
                   expect(find.byTooltip('查询原恢复结果'), findsNothing);
-                  final recovered = await PanelActionRecoveryManager(
+                  PanelActionReceipt? recovered;
+                  final query = PanelActionRecoveryManager(
                     api,
                     const SharedPanelActionStore(),
-                  ).query(rows.single);
-                  expect(recovered.backupRestore!.action, action);
+                  ).query(rows.single).then((value) => recovered = value);
+                  await pumpUntil(tester, () => recovered != null);
+                  await query;
+                  expect(recovered!.backupRestore!.action, action);
                 } else {
                   await pumpUntilFound(tester, find.byTooltip('查询原恢复结果'));
                   final query = find.byWidgetPredicate(
@@ -264,6 +267,7 @@ void main() {
               }
               expect(tester.takeException(), isNull);
             },
+            timeout: const Timeout(Duration(minutes: 1)),
           );
         }
       }
