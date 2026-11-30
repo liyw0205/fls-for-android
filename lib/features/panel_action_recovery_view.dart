@@ -13,6 +13,8 @@ import 'panel_directory_delete_view.dart';
 import '../services/panel_directory_delete_manager.dart';
 import '../services/panel_script_transfer_manager.dart';
 import 'panel_script_transfer_recovery.dart';
+import '../services/panel_runtime_deps_manager.dart';
+import 'panel_environment_recovery.dart';
 
 class PanelActionRecoveryView extends StatefulWidget {
   const PanelActionRecoveryView({
@@ -35,6 +37,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
   final _results = <String, PanelActionReceipt>{};
   final _errors = <String, String>{};
   final _transferManagers = <String, PanelScriptTransferManager>{};
+  final _environmentManagers = <String, PanelRuntimeDepsManager>{};
   String? _error;
   String? _busy;
   int _generation = 0;
@@ -56,6 +59,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
       _results.clear();
       _errors.clear();
       _transferManagers.clear();
+      _environmentManagers.clear();
       unawaited(_load());
     }
   }
@@ -97,13 +101,23 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
     if (_busy != null || !_active) return;
     final key = _key(record);
     final generation = ++_generation;
+    final manager = widget.manager;
+    void check() {
+      if (!mounted ||
+          !_active ||
+          generation != _generation ||
+          !identical(manager, widget.manager)) {
+        throw const PanelApiException('页面状态已变化，已忽略迟到响应');
+      }
+    }
+
     setState(() {
       _busy = key;
       _errors.remove(key);
       _results.remove(key);
     });
     try {
-      final receipt = await widget.manager.query(record);
+      final receipt = await manager.query(record, beforeAcceptResponse: check);
       if (!mounted || !_active || generation != _generation) return;
       setState(() {
         _results[key] = receipt;
@@ -158,6 +172,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
     'script_rename' => '改名与恢复操作',
     'script_directory_delete' => '目录删除',
     'script_transfer' => '脚本拉取、导入与取消',
+    'environment' => '运行环境操作',
     'global_env' => '全局变量操作',
     'config_save' => '保存应用配置',
     'config_apply' => '应用已保存配置',
@@ -328,6 +343,23 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                             ),
                           ),
                         if (receipt != null) ...[
+                          if (receipt.environment case final environment?)
+                            PanelEnvironmentRecovery(
+                              key: ValueKey(key),
+                              manager: _environmentManagers.putIfAbsent(
+                                key,
+                                () =>
+                                    PanelRuntimeDepsManager(widget.manager.api),
+                              ),
+                              requestId: record.requestId,
+                              expectedInstallation: record.installationId,
+                              initialReceipt: environment,
+                              isCurrent: () =>
+                                  mounted &&
+                                  _active &&
+                                  _records?.contains(record) == true,
+                              onUnauthorized: widget.onUnauthorized,
+                            ),
                           if (receipt.scriptTransfer case final transfer?)
                             PanelScriptTransferRecovery(
                               key: ValueKey(key),

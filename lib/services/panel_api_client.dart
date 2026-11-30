@@ -299,6 +299,18 @@ class PanelApiClient {
     if (method != 'POST') return null;
     if (body is Map &&
         body['record_result'] == true &&
+        (route == '/api/deps/install' ||
+            route == '/api/deps/uninstall' ||
+            RegExp(
+              r'^/api/install/runtime/[a-z][a-z0-9_-]{0,31}$',
+            ).hasMatch(route) ||
+            RegExp(
+              r'^/api/deps/install-(?:cancel|retry|recovery-confirm)/[a-f0-9]{32}$',
+            ).hasMatch(route))) {
+      return 'environment';
+    }
+    if (body is Map &&
+        body['record_result'] == true &&
         (route == '/api/scripts/pull' ||
             route == '/api/scripts/repo-pull' ||
             route == '/api/scripts/import' ||
@@ -367,6 +379,7 @@ class PanelApiClient {
         'script_rename',
         'script_directory_delete',
         'script_transfer',
+        'environment',
       }.contains(kind)) {
         throw const PanelApiException('无法记录操作的面板身份，未提交操作');
       }
@@ -743,12 +756,16 @@ class PanelApiClient {
     final uri = _apiUri(path);
     final generation = _mutationGeneration;
     final sessionGeneration = _sessionGeneration;
-    final transfer = RegExp(
-      r'^/api/scripts/(?:pull(?:/|$)|repo-pull(?:/|$)|import(?:/|$)|transfer-action-)',
-    ).hasMatch(Uri.parse(path).path);
+    final guardedResponse =
+        RegExp(
+          r'^/api/scripts/(?:pull(?:/|$)|repo-pull(?:/|$)|import(?:/|$)|transfer-action-)',
+        ).hasMatch(Uri.parse(path).path) ||
+        RegExp(
+          r'^/api/(?:deps/|runtime/status$|install/runtime/)',
+        ).hasMatch(Uri.parse(path).path);
     void checkResponse() {
       _checkSessionResponse(sessionGeneration);
-      if (transfer &&
+      if (guardedResponse &&
           (generation != _mutationGeneration || !_mutationDispatchEnabled)) {
         throw const PanelApiException('页面状态已变化，已忽略迟到响应');
       }
@@ -757,7 +774,8 @@ class PanelApiClient {
 
     beforeSend?.call();
     final requestedKind = _actionKind(method, path, body);
-    if (requestedKind == 'script_transfer' && actionStore == null) {
+    if (const {'script_transfer', 'environment'}.contains(requestedKind) &&
+        actionStore == null) {
       throw const PanelApiException('无法保存操作记录，未提交操作');
     }
     final kind = actionStore == null ? null : requestedKind;
@@ -769,7 +787,7 @@ class PanelApiClient {
         kind,
         body,
         expectedInstallation: expectedInstallation,
-        beforePersist: kind == 'script_transfer'
+        beforePersist: const {'script_transfer', 'environment'}.contains(kind)
             ? () {
                 _checkSessionResponse(sessionGeneration);
                 if (generation != _mutationGeneration ||

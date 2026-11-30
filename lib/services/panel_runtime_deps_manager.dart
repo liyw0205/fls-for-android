@@ -2,11 +2,13 @@ import 'dart:math';
 
 import '../models/panel_environment.dart';
 import 'panel_api_client.dart';
+import 'panel_environment_actions.dart';
 
 class PanelRuntimeDepsManager {
-  const PanelRuntimeDepsManager(this._api);
+  PanelRuntimeDepsManager(this._api) : actions = PanelEnvironmentActions(_api);
 
   final PanelApiClient _api;
+  final PanelEnvironmentActions actions;
 
   static String newRequestId() {
     final random = Random.secure();
@@ -67,40 +69,53 @@ class PanelRuntimeDepsManager {
   Future<PanelInstallJob> installDependency(
     String name, {
     required String requestId,
+    void Function()? beforeDispatch,
   }) => _start('/api/deps/install', {
     'name': _validatePackage(name),
     'request_id': _validateId(requestId),
-  });
+  }, beforeDispatch: beforeDispatch);
 
   Future<PanelInstallJob> uninstallDependency(
     String name, {
     required String requestId,
+    void Function()? beforeDispatch,
   }) => _start('/api/deps/uninstall', {
     'name': _validatePackage(name),
     'request_id': _validateId(requestId),
-  });
+  }, beforeDispatch: beforeDispatch);
 
   Future<PanelInstallJob> installRuntime(
     String runtime, {
     required String requestId,
+    void Function()? beforeDispatch,
   }) {
     if (!RegExp(r'^[a-z][a-z0-9_-]{0,31}$').hasMatch(runtime)) {
       throw ArgumentError.value(runtime, 'runtime');
     }
-    return _start('/api/install/runtime/${Uri.encodeComponent(runtime)}', {
-      'request_id': _validateId(requestId),
-    });
+    return _start(
+      '/api/install/runtime/${Uri.encodeComponent(runtime)}',
+      {'request_id': _validateId(requestId)},
+      beforeDispatch: beforeDispatch,
+    );
   }
 
   Future<PanelInstallJob> fetchInstall(
     String installId, {
     int lines = 600,
+    String? expectedInstallation,
+    void Function()? beforeAcceptResponse,
   }) async {
     _validateId(installId);
     if (lines < 1 || lines > 1200) throw ArgumentError.value(lines, 'lines');
     final path = '/api/deps/install-log/${_segment(installId)}?lines=$lines';
     try {
-      return PanelInstallJob.fromJson(await _api.getJson(path));
+      return PanelInstallJob.fromJson(
+        await _api.getJson(
+          path,
+          expectedInstallation: expectedInstallation,
+          beforeAcceptResponse: beforeAcceptResponse,
+        ),
+      );
     } on PanelApiException catch (error) {
       final payload = error.data;
       if (error.statusCode == 503 && payload != null) {
@@ -132,11 +147,25 @@ class PanelRuntimeDepsManager {
     }
   }
 
-  Future<PanelInstallJob> cancel(String installId, String requestId) async {
-    await _writeJob('/api/deps/install-cancel/${_segment(installId)}', {
-      'request_id': _validateId(requestId),
-    });
-    return fetchInstall(installId);
+  Future<PanelInstallJob> cancel(
+    String installId,
+    String requestId, {
+    void Function()? beforeDispatch,
+    String? expectedInstallation,
+  }) async {
+    _independentRequest(installId, requestId);
+    await _writeJob(
+      '/api/deps/install-cancel/${_segment(installId)}',
+      {'request_id': _validateId(requestId)},
+      beforeDispatch: beforeDispatch,
+      expectedInstallation: expectedInstallation,
+    );
+    beforeDispatch?.call();
+    return fetchInstall(
+      installId,
+      expectedInstallation: expectedInstallation,
+      beforeAcceptResponse: beforeDispatch,
+    );
   }
 
   Future<PanelInstallJob> fetchCancelStatus(
@@ -146,10 +175,20 @@ class PanelRuntimeDepsManager {
     '/api/deps/install-cancel/${_segment(installId)}/${_segment(requestId)}',
   );
 
-  Future<PanelInstallJob> retry(String installId, String requestId) =>
-      _writeJob('/api/deps/install-retry/${_segment(installId)}', {
-        'request_id': _validateId(requestId),
-      });
+  Future<PanelInstallJob> retry(
+    String installId,
+    String requestId, {
+    void Function()? beforeDispatch,
+    String? expectedInstallation,
+  }) {
+    _independentRequest(installId, requestId);
+    return _writeJob(
+      '/api/deps/install-retry/${_segment(installId)}',
+      {'request_id': _validateId(requestId)},
+      beforeDispatch: beforeDispatch,
+      expectedInstallation: expectedInstallation,
+    );
+  }
 
   Future<PanelInstallJob> fetchRetryStatus(
     String installId,
@@ -176,25 +215,71 @@ class PanelRuntimeDepsManager {
     }
   }
 
-  Future<PanelInstallJob> confirmRetrySafety(String installId) async {
+  Future<PanelInstallJob> confirmRetrySafety(
+    String installId, {
+    String? requestId,
+    void Function()? beforeDispatch,
+    String? expectedInstallation,
+  }) async {
     final id = _validateId(installId);
-    await _writeJob('/api/deps/install-recovery-confirm/${_segment(id)}', {
-      'request_id': id,
-      'confirm_not_running': true,
-    });
-    return fetchInstall(id);
+    final confirmationId = requestId ?? newRequestId();
+    _independentRequest(id, confirmationId);
+    await _writeJob(
+      '/api/deps/install-recovery-confirm/${_segment(id)}',
+      {'request_id': confirmationId, 'confirm_not_running': true},
+      beforeDispatch: beforeDispatch,
+      expectedInstallation: expectedInstallation,
+    );
+    beforeDispatch?.call();
+    return fetchInstall(
+      id,
+      expectedInstallation: expectedInstallation,
+      beforeAcceptResponse: beforeDispatch,
+    );
   }
 
-  Future<PanelInstallJob> _start(String path, Map<String, Object?> body) =>
-      _writeJob(path, body);
+  Future<PanelInstallJob> _start(
+    String path,
+    Map<String, Object?> body, {
+    void Function()? beforeDispatch,
+  }) => _writeJob(path, body, beforeDispatch: beforeDispatch);
 
   Future<PanelInstallJob> _writeJob(
     String path,
-    Map<String, Object?> body,
-  ) async {
+    Map<String, Object?> body, {
+    void Function()? beforeDispatch,
+    String? expectedInstallation,
+  }) async {
+    final guard = _api.captureMutationDispatch();
+    void check() {
+      guard();
+      beforeDispatch?.call();
+    }
+
+    final recorded = await actions.prepare(
+      body['request_id'] as String,
+      beforeDispatch: check,
+      expectedInstallation: expectedInstallation,
+    );
+    check();
+    final legacyConfirmation =
+        !recorded && path.startsWith('/api/deps/install-recovery-confirm/');
     try {
-      return PanelInstallJob.fromJson(await _api.postJson(path, body));
+      return PanelInstallJob.fromJson(
+        await _api.postJson(
+          path,
+          {
+            ...body,
+            if (recorded) 'record_result': true,
+            if (legacyConfirmation) 'request_id': path.split('/').last,
+          },
+          expectedInstallation: expectedInstallation,
+          beforeSend: check,
+          beforeAcceptResponse: check,
+        ),
+      );
     } on PanelApiException catch (error) {
+      if (recorded) rethrow;
       final payload = error.data;
       if (payload != null &&
           (payload['install_id'] is String || payload['status'] is String)) {
@@ -233,6 +318,14 @@ class PanelRuntimeDepsManager {
       throw ArgumentError.value(value, 'requestId');
     }
     return value;
+  }
+
+  static void _independentRequest(String installId, String requestId) {
+    _validateId(installId);
+    if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(requestId) ||
+        requestId == installId) {
+      throw ArgumentError.value(requestId, 'requestId', '操作需要独立标识');
+    }
   }
 
   static String _segment(String value) =>

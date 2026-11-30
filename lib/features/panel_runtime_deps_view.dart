@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../models/panel_environment.dart';
 import '../services/panel_api_client.dart';
 import '../services/panel_runtime_deps_manager.dart';
+import 'panel_environment_recovery.dart';
 
 enum _EnvironmentSection { dependencies, runtimes, history }
 
@@ -25,7 +26,8 @@ class PanelRuntimeDepsView extends StatefulWidget {
   State<PanelRuntimeDepsView> createState() => _PanelRuntimeDepsViewState();
 }
 
-class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
+class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView>
+    with WidgetsBindingObserver {
   final _packageController = TextEditingController();
   final _searchController = TextEditingController();
   Timer? _searchTimer;
@@ -37,26 +39,75 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
   String _historyKind = '';
   String _query = '';
   String? _error;
-  _PendingEnvironmentAction? _pendingAction;
+  String? _lastRequestId;
+  bool _active = true;
+  int _generation = 0;
   bool _packagesLoading = true;
   bool _runtimesLoading = false;
   bool _historyLoading = false;
   bool _checksLoading = false;
   bool _busy = false;
+  bool _uncertain = false;
   int _packageRequest = 0;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_loadPackages());
   }
 
   @override
   void dispose() {
+    _generation++;
+    WidgetsBinding.instance.removeObserver(this);
     _searchTimer?.cancel();
     _packageController.dispose();
     _searchController.dispose();
     super.dispose();
+  }
+
+  bool _current(PanelRuntimeDepsManager manager, int generation) =>
+      mounted &&
+      _active &&
+      identical(manager, widget.manager) &&
+      generation == _generation;
+
+  @override
+  void didUpdateWidget(covariant PanelRuntimeDepsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.manager != widget.manager) {
+      _generation++;
+      _searchTimer?.cancel();
+      _packageRequest++;
+      _lastRequestId = null;
+      _uncertain = false;
+      _packagePage = null;
+      _checks = null;
+      _history = null;
+      _runtimes = const [];
+      _error = null;
+      _busy = false;
+      _query = '';
+      _packageController.clear();
+      _searchController.clear();
+      if (_active) unawaited(_loadPackages());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _generation++;
+    _searchTimer?.cancel();
+    _packageRequest++;
+    setState(() {
+      _active = state == AppLifecycleState.resumed;
+      _busy = false;
+      _checksLoading = false;
+      _runtimesLoading = false;
+      _historyLoading = false;
+    });
+    if (_active) unawaited(_refreshSection());
   }
 
   Future<void> _refreshSection() async {
@@ -72,6 +123,8 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
   }
 
   Future<void> _loadPackages({int page = 1}) async {
+    if (!_active) return;
+    final manager = widget.manager, generation = _generation;
     final request = ++_packageRequest;
     setState(() {
       _packagesLoading = true;
@@ -82,13 +135,13 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
         query: _query,
         page: page,
       );
-      if (!mounted || request != _packageRequest) return;
+      if (!_current(manager, generation) || request != _packageRequest) return;
       setState(() {
         _packagePage = result;
         _packagesLoading = false;
       });
     } catch (error) {
-      if (!mounted || request != _packageRequest) return;
+      if (!_current(manager, generation) || request != _packageRequest) return;
       if (await _handleUnauthorized(error)) return;
       if (!mounted) return;
       setState(() {
@@ -99,19 +152,21 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
   }
 
   Future<void> _loadRuntimes() async {
+    if (!_active) return;
+    final manager = widget.manager, generation = _generation;
     setState(() {
       _runtimesLoading = true;
       _error = null;
     });
     try {
       final result = await widget.manager.fetchRuntimes();
-      if (!mounted) return;
+      if (!_current(manager, generation)) return;
       setState(() {
         _runtimes = result;
         _runtimesLoading = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!_current(manager, generation)) return;
       if (await _handleUnauthorized(error)) return;
       if (!mounted) return;
       setState(() {
@@ -122,19 +177,21 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
   }
 
   Future<void> _loadHistory() async {
+    if (!_active) return;
+    final manager = widget.manager, generation = _generation;
     setState(() {
       _historyLoading = true;
       _error = null;
     });
     try {
       final result = await widget.manager.fetchHistory(kind: _historyKind);
-      if (!mounted) return;
+      if (!_current(manager, generation)) return;
       setState(() {
         _history = result;
         _historyLoading = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!_current(manager, generation)) return;
       if (await _handleUnauthorized(error)) return;
       if (!mounted) return;
       setState(() {
@@ -145,19 +202,21 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
   }
 
   Future<void> _loadChecks() async {
+    if (!_active) return;
+    final manager = widget.manager, generation = _generation;
     setState(() {
       _checksLoading = true;
       _error = null;
     });
     try {
       final result = await widget.manager.refreshCoreDependencies();
-      if (!mounted) return;
+      if (!_current(manager, generation)) return;
       setState(() {
         _checks = result;
         _checksLoading = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!_current(manager, generation)) return;
       if (await _handleUnauthorized(error)) return;
       if (!mounted) return;
       setState(() {
@@ -193,7 +252,7 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
     required String kind,
   }) async {
     final normalizedName = name.trim();
-    if (normalizedName.isEmpty || _busy) return;
+    if (normalizedName.isEmpty || _busy || _uncertain) return;
     if (kind == 'dependency' &&
         (normalizedName.startsWith('-') ||
             normalizedName.length > 200 ||
@@ -211,24 +270,38 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
   }
 
   Future<void> _submit(_PendingEnvironmentAction action) async {
+    if (!_active || _busy || _uncertain) return;
+    final manager = widget.manager, generation = _generation;
+    void check() {
+      if (!_current(manager, generation)) {
+        throw const PanelApiException('页面状态已变化，未提交操作');
+      }
+    }
+
     setState(() {
       _busy = true;
       _error = null;
-      _pendingAction = action;
+      _lastRequestId = action.requestId;
+      _uncertain = true;
     });
     try {
-      final job = await _sendAction(action);
-      if (!mounted) return;
+      final job = await _sendAction(action, check);
+      if (!_current(manager, generation)) return;
       setState(() {
         _busy = false;
-        _pendingAction = null;
+        _uncertain = false;
         if (action.kind == 'dependency' && action.operation == 'install') {
           _packageController.clear();
         }
       });
-      await _openJob(job.id);
+      await _openJob(
+        job.id,
+        requestId: manager.actions.usesReceipts(action.requestId) == true
+            ? action.requestId
+            : null,
+      );
     } catch (error) {
-      if (!mounted) return;
+      if (!_current(manager, generation)) return;
       if (await _handleUnauthorized(error)) return;
       if (!mounted) return;
       setState(() {
@@ -238,26 +311,34 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
     }
   }
 
-  Future<PanelInstallJob> _sendAction(_PendingEnvironmentAction action) {
+  Future<PanelInstallJob> _sendAction(
+    _PendingEnvironmentAction action,
+    void Function() check,
+  ) {
     if (action.kind == 'runtime') {
       return widget.manager.installRuntime(
         action.name,
         requestId: action.requestId,
+        beforeDispatch: check,
       );
     }
     if (action.operation == 'uninstall') {
       return widget.manager.uninstallDependency(
         action.name,
         requestId: action.requestId,
+        beforeDispatch: check,
       );
     }
     return widget.manager.installDependency(
       action.name,
       requestId: action.requestId,
+      beforeDispatch: check,
     );
   }
 
   Future<void> _confirmUninstall(PanelDependency package) async {
+    if (!_active || _busy || _uncertain) return;
+    final manager = widget.manager, generation = _generation;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -276,7 +357,7 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !_current(manager, generation)) return;
     await _submit(
       _PendingEnvironmentAction(
         kind: 'dependency',
@@ -287,18 +368,21 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
     );
   }
 
-  Future<void> _openJob(String installId) async {
+  Future<void> _openJob(String installId, {String? requestId}) async {
+    if (!_active) return;
+    final manager = widget.manager, generation = _generation;
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => PanelInstallJobView(
           manager: widget.manager,
           installId: installId,
+          requestId: requestId,
           onUnauthorized: widget.onUnauthorized,
           routesToClose: widget.routesToClose + 1,
         ),
       ),
     );
-    if (!mounted) return;
+    if (!_current(manager, generation)) return;
     await _loadPackages(page: _packagePage?.page ?? 1);
     if (_section == _EnvironmentSection.runtimes) await _loadRuntimes();
     if (_section == _EnvironmentSection.history) await _loadHistory();
@@ -320,92 +404,117 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
           const SizedBox(width: 4),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: _refreshSection,
-        child: CustomScrollView(
-          key: ValueKey(_section),
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverToBoxAdapter(
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: SegmentedButton<_EnvironmentSection>(
-                        segments: const [
-                          ButtonSegment(
-                            value: _EnvironmentSection.dependencies,
-                            label: Text('依赖'),
-                            icon: Icon(Icons.extension_outlined),
+      body: !_active
+          ? const SizedBox.shrink()
+          : RefreshIndicator(
+              onRefresh: _refreshSection,
+              child: CustomScrollView(
+                key: ValueKey(_section),
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Column(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: SegmentedButton<_EnvironmentSection>(
+                              segments: const [
+                                ButtonSegment(
+                                  value: _EnvironmentSection.dependencies,
+                                  label: Text('依赖'),
+                                  icon: Icon(Icons.extension_outlined),
+                                ),
+                                ButtonSegment(
+                                  value: _EnvironmentSection.runtimes,
+                                  label: Text('运行器'),
+                                  icon: Icon(Icons.terminal_outlined),
+                                ),
+                                ButtonSegment(
+                                  value: _EnvironmentSection.history,
+                                  label: Text('历史'),
+                                  icon: Icon(Icons.history),
+                                ),
+                              ],
+                              selected: {_section},
+                              onSelectionChanged: (selection) {
+                                setState(() => _section = selection.single);
+                                switch (selection.single) {
+                                  case _EnvironmentSection.dependencies:
+                                    unawaited(_loadPackages());
+                                  case _EnvironmentSection.runtimes:
+                                    unawaited(_loadRuntimes());
+                                  case _EnvironmentSection.history:
+                                    unawaited(_loadHistory());
+                                }
+                              },
+                            ),
                           ),
-                          ButtonSegment(
-                            value: _EnvironmentSection.runtimes,
-                            label: Text('运行器'),
-                            icon: Icon(Icons.terminal_outlined),
+                        ),
+                        if (_error != null)
+                          MaterialBanner(
+                            content: Text(_error!),
+                            actions: [
+                              TextButton(
+                                onPressed: _refreshSection,
+                                child: const Text('重试'),
+                              ),
+                            ],
                           ),
-                          ButtonSegment(
-                            value: _EnvironmentSection.history,
-                            label: Text('历史'),
-                            icon: Icon(Icons.history),
+                        if (_lastRequestId != null &&
+                            widget.manager.actions.usesReceipts(
+                                  _lastRequestId!,
+                                ) ==
+                                true)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: PanelEnvironmentRecovery(
+                              manager: widget.manager,
+                              requestId: _lastRequestId!,
+                              isCurrent: () => mounted && _active,
+                              onUnauthorized: widget.onUnauthorized,
+                              onReceipt: (receipt) {
+                                if (receipt.status != 'unknown') {
+                                  setState(() => _uncertain = false);
+                                }
+                              },
+                            ),
                           ),
-                        ],
-                        selected: {_section},
-                        onSelectionChanged: (selection) {
-                          setState(() => _section = selection.single);
-                          switch (selection.single) {
-                            case _EnvironmentSection.dependencies:
-                              unawaited(_loadPackages());
-                            case _EnvironmentSection.runtimes:
-                              unawaited(_loadRuntimes());
-                            case _EnvironmentSection.history:
-                              unawaited(_loadHistory());
-                          }
-                        },
-                      ),
+                        if (_uncertain &&
+                            _lastRequestId != null &&
+                            widget.manager.actions.usesReceipts(
+                                  _lastRequestId!,
+                                ) !=
+                                true)
+                          Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('操作未得到确定结果，请核对当前面板状态。'),
+                                TextButton.icon(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _openJob(_lastRequestId!),
+                                  icon: const Icon(Icons.fact_check_outlined),
+                                  label: const Text('核对当前作业'),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                  if (_error != null)
-                    MaterialBanner(
-                      content: Text(_error!),
-                      actions: [
-                        TextButton(
-                          onPressed: _refreshSection,
-                          child: const Text('重试'),
-                        ),
-                      ],
-                    ),
-                  if (_pendingAction != null)
-                    MaterialBanner(
-                      content: Text(
-                        '操作结果未知。使用同一请求标识恢复，不会重复提交已记录的操作。请求 ID：${_pendingAction!.requestId}',
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: _busy
-                              ? null
-                              : () => _submit(_pendingAction!),
-                          child: const Text('恢复提交'),
-                        ),
-                        TextButton(
-                          onPressed: () => _openJob(_pendingAction!.requestId),
-                          child: const Text('查询状态'),
-                        ),
-                      ],
-                    ),
+                  ...switch (_section) {
+                    _EnvironmentSection.dependencies => _buildDependencies(),
+                    _EnvironmentSection.runtimes => _buildRuntimes(),
+                    _EnvironmentSection.history => _buildHistory(),
+                  },
+                  const SliverToBoxAdapter(child: SizedBox(height: 24)),
                 ],
               ),
             ),
-            ...switch (_section) {
-              _EnvironmentSection.dependencies => _buildDependencies(),
-              _EnvironmentSection.runtimes => _buildRuntimes(),
-              _EnvironmentSection.history => _buildHistory(),
-            },
-            const SliverToBoxAdapter(child: SizedBox(height: 24)),
-          ],
-        ),
-      ),
     );
   }
 
@@ -424,7 +533,7 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
                     children: [
                       TextField(
                         controller: _packageController,
-                        enabled: !_busy,
+                        enabled: !_busy && !_uncertain,
                         autocorrect: false,
                         decoration: const InputDecoration(
                           labelText: '依赖包名',
@@ -439,7 +548,7 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
                         children: [
                           Expanded(
                             child: FilledButton.icon(
-                              onPressed: _busy
+                              onPressed: _busy || _uncertain
                                   ? null
                                   : () => _startInstall(
                                       name: _packageController.text,
@@ -532,7 +641,9 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
               subtitle: Text('版本 ${package.version}'),
               trailing: IconButton(
                 tooltip: '卸载 ${package.name}',
-                onPressed: _busy ? null : () => _confirmUninstall(package),
+                onPressed: _busy || _uncertain
+                    ? null
+                    : () => _confirmUninstall(package),
                 icon: const Icon(Icons.delete_outline),
               ),
             );
@@ -651,7 +762,7 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView> {
                 : runtime.installable
                 ? IconButton(
                     tooltip: '安装${runtime.name}',
-                    onPressed: _busy
+                    onPressed: _busy || _uncertain
                         ? null
                         : () =>
                               _startInstall(name: runtime.key, kind: 'runtime'),
@@ -782,12 +893,16 @@ class PanelInstallJobView extends StatefulWidget {
     super.key,
     required this.manager,
     required this.installId,
+    this.requestId,
+    this.expectedInstallation,
     required this.onUnauthorized,
     this.routesToClose = 1,
   });
 
   final PanelRuntimeDepsManager manager;
   final String installId;
+  final String? requestId;
+  final String? expectedInstallation;
   final Future<void> Function(Object error) onUnauthorized;
   final int routesToClose;
 
@@ -795,12 +910,18 @@ class PanelInstallJobView extends StatefulWidget {
   State<PanelInstallJobView> createState() => _PanelInstallJobViewState();
 }
 
-class _PanelInstallJobViewState extends State<PanelInstallJobView> {
+class _PanelInstallJobViewState extends State<PanelInstallJobView>
+    with WidgetsBindingObserver {
   final _logController = ScrollController();
   Timer? _pollTimer;
   String _installId = '';
   String? _pendingCancelId;
   String? _pendingRetryId;
+  String? _pendingConfirmId;
+  String? _installation;
+  final _requests = <String>{};
+  bool _active = true;
+  int _generation = 0;
   PanelInstallJob? _job;
   String? _error;
   bool _loading = true;
@@ -810,7 +931,10 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _installId = widget.installId;
+    _installation = widget.expectedInstallation;
+    if (widget.requestId != null) _requests.add(widget.requestId!);
     _logController.addListener(_trackLogPosition);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_refresh());
@@ -819,11 +943,56 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView> {
 
   @override
   void dispose() {
+    _generation++;
+    WidgetsBinding.instance.removeObserver(this);
     _pollTimer?.cancel();
     _logController
       ..removeListener(_trackLogPosition)
       ..dispose();
     super.dispose();
+  }
+
+  bool _current(PanelRuntimeDepsManager manager, int generation) =>
+      mounted &&
+      _active &&
+      identical(manager, widget.manager) &&
+      generation == _generation;
+
+  @override
+  void didUpdateWidget(covariant PanelInstallJobView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.manager != widget.manager ||
+        oldWidget.installId != widget.installId ||
+        oldWidget.expectedInstallation != widget.expectedInstallation ||
+        oldWidget.requestId != widget.requestId) {
+      _generation++;
+      _stopPolling();
+      _installId = widget.installId;
+      _installation = widget.expectedInstallation;
+      _pendingCancelId = null;
+      _pendingRetryId = null;
+      _pendingConfirmId = null;
+      _requests.clear();
+      if (widget.requestId != null) _requests.add(widget.requestId!);
+      _job = null;
+      _error = null;
+      _busy = false;
+      _loading = false;
+      if (_active) unawaited(_refresh());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _generation++;
+    _stopPolling();
+    setState(() {
+      _active = state == AppLifecycleState.resumed;
+      _busy = false;
+      _loading = false;
+      _job = null;
+    });
+    if (_active) unawaited(_refresh());
   }
 
   void _trackLogPosition() {
@@ -847,23 +1016,36 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView> {
   }
 
   Future<void> _refresh({bool quiet = false}) async {
-    if (_busy || (_loading && quiet)) return;
+    if (!_active || _busy || (_loading && quiet)) return;
+    final manager = widget.manager, generation = _generation;
+    void check() {
+      if (!_current(manager, generation)) {
+        throw const PanelApiException('页面状态已变化，已忽略迟到响应');
+      }
+    }
+
     setState(() {
       if (!quiet) _loading = true;
       _error = null;
     });
     try {
-      final result = await widget.manager.fetchInstall(_installId);
-      if (!mounted) return;
+      if (_installation == null && manager.actions.api.actionStore != null) {
+        final installation = await manager.actions.api
+            .fetchInstallationIdentity();
+        check();
+        _installation = installation;
+      }
+      final result = await manager.fetchInstall(
+        _installId,
+        expectedInstallation: _installation,
+        beforeAcceptResponse: check,
+      );
+      check();
+      if (result.id != _installId) throw const FormatException('当前安装作业标识不匹配');
       setState(() {
         _job = result;
         _loading = false;
       });
-      _pendingCancelId = result.cancelStatus == 'requested'
-          ? (result.cancelRequestId.isNotEmpty
-                ? result.cancelRequestId
-                : _pendingCancelId)
-          : null;
       if (result.running ||
           result.receiptPending ||
           result.cancelStatus == 'requested') {
@@ -879,7 +1061,7 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView> {
         });
       }
     } catch (error) {
-      if (!mounted) return;
+      if (!_current(manager, generation)) return;
       if (await _handleUnauthorized(error)) return;
       if (!mounted) return;
       setState(() {
@@ -903,7 +1085,14 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView> {
 
   Future<void> _cancel() async {
     final job = _job;
-    if (job == null || !job.running || _busy) return;
+    if (job == null ||
+        !job.running ||
+        _busy ||
+        !_active ||
+        _pendingCancelId != null) {
+      return;
+    }
+    final manager = widget.manager, generation = _generation;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -924,49 +1113,30 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
-    final requestId =
-        _pendingCancelId ?? PanelRuntimeDepsManager.newRequestId();
+    if (confirmed != true || !_current(manager, generation)) return;
+    final requestId = PanelRuntimeDepsManager.newRequestId();
     _pendingCancelId = requestId;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    var shouldRefresh = false;
-    try {
-      final result = await widget.manager.cancel(_installId, requestId);
-      if (!mounted) return;
-      setState(() => _job = result);
-      shouldRefresh = true;
-    } catch (error) {
-      if (!mounted) return;
-      if (await _handleUnauthorized(error)) return;
-      if (!mounted) return;
-      try {
-        final result = await widget.manager.fetchCancelStatus(
-          _installId,
-          requestId,
-        );
-        if (!mounted) return;
-        _pendingCancelId = result.cancelStatus == 'requested'
-            ? requestId
-            : null;
-        shouldRefresh = true;
-      } catch (statusError) {
-        if (!mounted) return;
-        if (await _handleUnauthorized(statusError)) return;
-        if (!mounted) return;
-        setState(() => _error = statusError.toString());
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-    if (mounted && shouldRefresh) await _refresh(quiet: true);
+    await _runJobAction(
+      requestId,
+      (check) => manager.cancel(
+        _installId,
+        requestId,
+        beforeDispatch: check,
+        expectedInstallation: _installation,
+      ),
+    );
   }
 
   Future<void> _confirmRetrySafety() async {
     final job = _job;
-    if (job == null || !job.retryConfirmationRequired || _busy) return;
+    if (job == null ||
+        !job.retryConfirmationRequired ||
+        _busy ||
+        !_active ||
+        _pendingConfirmId != null) {
+      return;
+    }
+    final manager = widget.manager, generation = _generation;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -987,13 +1157,30 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
-    await _runJobAction(() => widget.manager.confirmRetrySafety(_installId));
+    if (confirmed != true || !_current(manager, generation)) return;
+    final requestId = PanelRuntimeDepsManager.newRequestId();
+    _pendingConfirmId = requestId;
+    await _runJobAction(
+      requestId,
+      (check) => manager.confirmRetrySafety(
+        _installId,
+        requestId: requestId,
+        beforeDispatch: check,
+        expectedInstallation: _installation,
+      ),
+    );
   }
 
   Future<void> _retry() async {
     final job = _job;
-    if (job == null || !job.canRetry || _busy) return;
+    if (job == null ||
+        !job.canRetry ||
+        _busy ||
+        !_active ||
+        _pendingRetryId != null) {
+      return;
+    }
+    final manager = widget.manager, generation = _generation;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -1014,59 +1201,55 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
-    final retryId = _pendingRetryId ?? PanelRuntimeDepsManager.newRequestId();
+    if (confirmed != true || !_current(manager, generation)) return;
+    final retryId = PanelRuntimeDepsManager.newRequestId();
     _pendingRetryId = retryId;
     await _runJobAction(
-      () => widget.manager.retry(_installId, retryId),
-      recover: () => widget.manager.fetchRetryStatus(_installId, retryId),
+      retryId,
+      (check) => manager.retry(
+        _installId,
+        retryId,
+        beforeDispatch: check,
+        expectedInstallation: _installation,
+      ),
     );
   }
 
   Future<void> _runJobAction(
-    Future<PanelInstallJob> Function() action, {
-    Future<PanelInstallJob> Function()? recover,
-  }) async {
+    String requestId,
+    Future<PanelInstallJob> Function(void Function()) action,
+  ) async {
+    final manager = widget.manager, generation = _generation;
+    void check() {
+      if (!_current(manager, generation)) {
+        throw const PanelApiException('页面状态已变化，未提交操作');
+      }
+    }
+
     setState(() {
       _busy = true;
       _error = null;
+      _requests.add(requestId);
     });
     try {
-      final result = await action();
-      if (!mounted) return;
+      final result = await action(check);
+      check();
       setState(() {
         _job = result;
         _installId = result.id;
         _pendingRetryId = null;
+        _pendingCancelId = null;
+        _pendingConfirmId = null;
         _busy = false;
       });
       await _refresh(quiet: true);
     } catch (error) {
-      if (!mounted) return;
+      if (!_current(manager, generation)) return;
       if (await _handleUnauthorized(error)) return;
-      if (recover != null) {
-        try {
-          final result = await recover();
-          if (!mounted) return;
-          setState(() {
-            _job = result;
-            _installId = result.id;
-            _pendingRetryId = null;
-            _busy = false;
-          });
-          await _refresh(quiet: true);
-          return;
-        } catch (recoveryError) {
-          if (!mounted) return;
-          if (await _handleUnauthorized(recoveryError)) return;
-          if (!mounted) return;
-          setState(() => _error = recoveryError.toString());
-        }
-      } else {
-        setState(() => _error = error.toString());
-      }
+      if (!_current(manager, generation)) return;
+      setState(() => _error = error.toString());
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (_current(manager, generation)) setState(() => _busy = false);
     }
   }
 
@@ -1102,7 +1285,9 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView> {
           ),
         ],
       ),
-      body: _loading && job == null
+      body: !_active
+          ? const SizedBox.shrink()
+          : _loading && job == null
           ? const Center(child: CircularProgressIndicator())
           : _buildBody(job),
     );
@@ -1123,13 +1308,39 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView> {
           ),
         if (_loading || job?.running == true)
           const LinearProgressIndicator(minHeight: 2),
-        if (job == null)
-          const Expanded(child: Center(child: Text('尚未读取到此作业')))
-        else
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-              children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+            children: [
+              for (final requestId in _requests)
+                if (widget.manager.actions.usesReceipts(requestId) == true ||
+                    requestId == widget.requestId)
+                  PanelEnvironmentRecovery(
+                    key: ValueKey(requestId),
+                    manager: widget.manager,
+                    requestId: requestId,
+                    expectedInstallation: _installation,
+                    isCurrent: () => mounted && _active,
+                    onUnauthorized: widget.onUnauthorized,
+                    onReceipt: (receipt) {
+                      if (receipt.status == 'unknown') return;
+                      setState(() {
+                        if (_pendingCancelId == requestId) {
+                          _pendingCancelId = null;
+                        }
+                        if (_pendingRetryId == requestId) {
+                          _pendingRetryId = null;
+                        }
+                        if (_pendingConfirmId == requestId) {
+                          _pendingConfirmId = null;
+                        }
+                      });
+                    },
+                  ),
+              if (job == null)
+                const Text('尚未读取到此作业')
+              else ...[
+                const Text('当前作业'),
                 Text(
                   job.package.isEmpty ? '未知项目' : job.package,
                   style: Theme.of(context).textTheme.titleLarge,
@@ -1171,19 +1382,25 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView> {
                   children: [
                     if (job.running)
                       OutlinedButton.icon(
-                        onPressed: _busy ? null : _cancel,
+                        onPressed: _busy || _pendingCancelId != null
+                            ? null
+                            : _cancel,
                         icon: const Icon(Icons.stop_circle_outlined),
                         label: const Text('取消作业'),
                       ),
                     if (job.retryConfirmationRequired)
                       FilledButton.tonalIcon(
-                        onPressed: _busy ? null : _confirmRetrySafety,
+                        onPressed: _busy || _pendingConfirmId != null
+                            ? null
+                            : _confirmRetrySafety,
                         icon: const Icon(Icons.fact_check_outlined),
                         label: const Text('确认进程已停止'),
                       ),
                     if (job.canRetry)
                       FilledButton.tonalIcon(
-                        onPressed: _busy ? null : _retry,
+                        onPressed: _busy || _pendingRetryId != null
+                            ? null
+                            : _retry,
                         icon: const Icon(Icons.replay),
                         label: const Text('明确重试'),
                       ),
@@ -1226,8 +1443,9 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView> {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
-            ),
+            ],
           ),
+        ),
       ],
     );
   }
