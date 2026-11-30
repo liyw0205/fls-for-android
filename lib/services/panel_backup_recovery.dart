@@ -1,6 +1,7 @@
 import '../models/panel_backup.dart';
 import '../models/panel_backup_receipt.dart';
 import '../models/panel_backup_preflight_receipt.dart';
+import '../models/panel_backup_restore_receipt.dart';
 
 class PanelBackupOperation {
   PanelBackupOperation._({
@@ -29,6 +30,7 @@ class PanelBackupOperation {
   PanelBackupRequest? _result;
   PanelBackupReceipt? _original;
   PanelBackupPreflightReceipt? _preflightOriginal;
+  PanelBackupRestoreReceipt? _restoreOriginal;
   bool usesReceipts = false;
   bool dispatchAttempted = false;
   String? _status;
@@ -41,13 +43,17 @@ class PanelBackupOperation {
   PanelBackupRequest? get result => _result;
   PanelBackupReceipt? get original => _original;
   PanelBackupPreflightReceipt? get preflightOriginal => _preflightOriginal;
+  PanelBackupRestoreReceipt? get restoreOriginal => _restoreOriginal;
   String? get status =>
+      _restoreOriginal?.status ??
       _preflightOriginal?.status ??
       _original?.status ??
       _result?.status ??
       _status;
   bool get canReview => usesReceipts
-      ? isPreflight
+      ? isRestoreAction
+            ? _restoreOriginal != null && _restoreOriginal!.status != 'unknown'
+            : isPreflight
             ? _preflightOriginal != null &&
                   _preflightOriginal!.status != 'unknown'
             : _original != null && _original!.status != 'unknown'
@@ -55,9 +61,28 @@ class PanelBackupOperation {
   bool get canRetryFollowup =>
       canReview || status == 'unknown' && !_cleanupRequired;
   bool get isPreflight => kind == 'preflight' || kind == 'preflight-cancel';
+  bool get isRestoreAction =>
+      const {'restore', 'restore-resolve', 'directory-recovery'}.contains(kind);
+  String get restoreAction => switch (kind) {
+    'restore' => 'submit',
+    'restore-resolve' => 'resolve',
+    'directory-recovery' => 'recover_directories',
+    _ => throw StateError('操作不属于恢复原结果协议'),
+  };
   bool get isFileRequest => kind == 'create' || kind == 'delete';
 
   int beginObservation() => ++_observation;
+
+  void acceptRestoreOriginal(PanelBackupRestoreReceipt value, int observation) {
+    if (!usesReceipts ||
+        !isRestoreAction ||
+        value.requestId != requestId ||
+        value.restoreId != rootId ||
+        value.action != restoreAction) {
+      throw const FormatException('原恢复回执与操作身份不一致');
+    }
+    if (observation == _observation) _restoreOriginal = value;
+  }
 
   void acceptPreflightOriginal(
     PanelBackupPreflightReceipt value,
@@ -132,7 +157,7 @@ class PanelBackupOperation {
 
   void acceptRestore(PanelBackupRestore value, int observation) {
     validateRestore(value);
-    if (observation != _observation) return;
+    if (usesReceipts || observation != _observation) return;
     if (kind == 'scheduler' || kind == 'dependencies') {
       final followup = kind == 'scheduler'
           ? value.scheduler
@@ -353,6 +378,7 @@ class PanelBackupRecovery {
         !operation.usesReceipts ||
         operation.dispatchAttempted ||
         operation.original != null ||
+        operation.restoreOriginal != null ||
         operation.preflightOriginal != null) {
       return false;
     }

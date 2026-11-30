@@ -19,11 +19,13 @@ class PanelBackupView extends StatelessWidget {
     required this.manager,
     required this.onUnauthorized,
     this.initialPreflight,
+    this.initialRestore,
   });
 
   final PanelBackupManager manager;
   final Future<void> Function(Object error) onUnauthorized;
   final PanelBackupPreflight? initialPreflight;
+  final PanelBackupRestore? initialRestore;
 
   @override
   Widget build(BuildContext context) => _PanelBackupSession(
@@ -31,6 +33,7 @@ class PanelBackupView extends StatelessWidget {
     manager: manager,
     onUnauthorized: onUnauthorized,
     initialPreflight: initialPreflight,
+    initialRestore: initialRestore,
   );
 }
 
@@ -40,11 +43,13 @@ class _PanelBackupSession extends StatefulWidget {
     required this.manager,
     required this.onUnauthorized,
     this.initialPreflight,
+    this.initialRestore,
   });
 
   final PanelBackupManager manager;
   final Future<void> Function(Object error) onUnauthorized;
   final PanelBackupPreflight? initialPreflight;
+  final PanelBackupRestore? initialRestore;
 
   @override
   State<_PanelBackupSession> createState() => _PanelBackupViewState();
@@ -71,6 +76,9 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
   String? _recordedPreflightId;
   String? _recordedPreflightCancelId;
   String? _restoreRequestId;
+  String? _recordedRestoreId;
+  String? _recordedResolveId;
+  String? _recordedDirectoryId;
   String? _preflightError;
   bool _preflightQueryAvailable = false;
   final Set<String> _restoreItems = {};
@@ -108,9 +116,13 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
     }
     _tabs = TabController(
       length: 4,
-      initialIndex: initial == null ? 0 : 2,
+      initialIndex: initial == null && widget.initialRestore == null ? 0 : 2,
       vsync: this,
     );
+    if (widget.initialRestore case final restore?) {
+      _restore = restore;
+      _restoreRequestId = restore.requestId;
+    }
     unawaited(_load());
   }
 
@@ -251,7 +263,17 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
         title: const Text('备份结果'),
         content: SizedBox(
           width: double.maxFinite,
-          child: operation?.isPreflight == true
+          child: operation?.isRestoreAction == true
+              ? PanelBackupOriginalView.restore(
+                  manager: widget.manager,
+                  requestId: requestId,
+                  initialRestoreReceipt: operation?.restoreOriginal,
+                  isCurrent: () => _canObserve(generation),
+                  onUnauthorized: (error) async {
+                    await _handleUnauthorized(error, generation: generation);
+                  },
+                )
+              : operation?.isPreflight == true
               ? PanelBackupOriginalView.preflight(
                   manager: widget.manager,
                   requestId: requestId,
@@ -501,6 +523,21 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
                                 await _handleUnauthorized(error);
                               },
                             )
+                          else if (operation.usesReceipts &&
+                              operation.isRestoreAction)
+                            PanelBackupOriginalView.restore(
+                              key: ValueKey(operation.key),
+                              manager: widget.manager,
+                              requestId: operation.requestId,
+                              initialRestoreReceipt: operation.restoreOriginal,
+                              isCurrent: () => _canInteract,
+                              onRestoreReceipt: (_) {
+                                if (dialogContext.mounted) update(() {});
+                              },
+                              onUnauthorized: (error) async {
+                                await _handleUnauthorized(error);
+                              },
+                            )
                           else if (operation.usesReceipts)
                             PanelBackupOriginalView(
                               key: ValueKey(operation.key),
@@ -640,11 +677,17 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
         _restoreDependencies = false;
         _restore = null;
         _restoreRequestId = null;
+        _recordedRestoreId = null;
+        _recordedResolveId = null;
+        _recordedDirectoryId = null;
       } else if (selected is PanelBackupRestore) {
         _recordedPreflightId = null;
         _recordedPreflightCancelId = null;
         _restore = selected;
         _restoreRequestId = selected.requestId;
+        _recordedRestoreId = null;
+        _recordedResolveId = null;
+        _recordedDirectoryId = null;
         _preflight = null;
         _preflightRequestId = null;
       }
@@ -842,6 +885,9 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
       _preflight = null;
       _restore = null;
       _restoreRequestId = null;
+      _recordedRestoreId = null;
+      _recordedResolveId = null;
+      _recordedDirectoryId = null;
       _restoreItems.clear();
       _restoreDependencies = false;
       _preflightRequestId = requestId;
@@ -1166,11 +1212,22 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
     final requestId = PanelBackupManager.newRequestId();
     setState(() {
       _busy = 'restore';
-      _restoreRequestId = requestId;
       _restore = null;
       _preflightError = null;
     });
     try {
+      if (await _runRecordedRestore(
+        action: 'submit',
+        requestId: requestId,
+        generation: generation,
+        preflight: preflight,
+        items: selected,
+        restoreDependencies: restoreDependencies,
+      )) {
+        return;
+      }
+      _checkDispatch(generation);
+      setState(() => _restoreRequestId = requestId);
       var result = await widget.manager.createRestore(
         requestId: requestId,
         preflight: preflight,
@@ -1205,8 +1262,112 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
         _notice('无法确认恢复结果；原请求 $requestId 保留，请稍后查询，不要重复恢复');
       }
     } finally {
-      if (mounted) setState(() => _busy = null);
+      if (mounted) {
+        setState(() => _busy = null);
+      }
       if (_canObserve(generation)) unawaited(_load(refresh: true));
+    }
+  }
+
+  Future<bool> _runRecordedRestore({
+    required String action,
+    required String requestId,
+    required int generation,
+    PanelBackupRestore? restore,
+    PanelBackupPreflight? preflight,
+    List<String> items = const [],
+    bool restoreDependencies = false,
+    bool restored = false,
+  }) async {
+    void rememberDispatch() {
+      setState(() {
+        if (action == 'submit') {
+          _recordedRestoreId = requestId;
+          _restoreRequestId = requestId;
+        } else if (action == 'resolve') {
+          _recordedResolveId = requestId;
+        } else {
+          _recordedDirectoryId = requestId;
+        }
+      });
+    }
+
+    try {
+      if (!await widget.manager.prepareRestoreAction(
+        beforeDispatch: () => _checkDispatch(generation),
+      )) {
+        return false;
+      }
+      _checkDispatch(generation);
+      final receipt = switch (action) {
+        'submit' => await widget.manager.createRestoreRecorded(
+          requestId: requestId,
+          preflight: preflight!,
+          items: items,
+          restoreDependencies: restoreDependencies,
+          confirmDataImpact: items.contains('data'),
+          beforeDispatch: () => _checkDispatch(generation),
+          onDispatch: rememberDispatch,
+        ),
+        'resolve' => await widget.manager.resolveRestoreRecorded(
+          requestId: requestId,
+          restoreId: restore!.requestId,
+          restored: restored,
+          expectedRestore: restore,
+          beforeDispatch: () => _checkDispatch(generation),
+          onDispatch: rememberDispatch,
+        ),
+        _ => await widget.manager.recoverRestoreDirectoriesRecorded(
+          requestId: requestId,
+          restoreId: restore!.requestId,
+          expectedRestore: restore,
+          beforeDispatch: () => _checkDispatch(generation),
+          onDispatch: rememberDispatch,
+        ),
+      };
+      if (mounted &&
+          _canObserve(generation) &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        _notice(receipt.resultLabel);
+      }
+    } catch (error) {
+      if (mounted &&
+          _canObserve(generation) &&
+          ModalRoute.of(context)?.isCurrent == true &&
+          !await _handleUnauthorized(error, generation: generation)) {
+        _notice(_messageFor(error));
+      }
+    }
+    return true;
+  }
+
+  Iterable<Widget> _restoreOriginalWidgets() sync* {
+    for (final id in [
+      _recordedRestoreId,
+      _recordedResolveId,
+      _recordedDirectoryId,
+    ]) {
+      if (id == null) continue;
+      final operation = widget.manager.recovery.find(id);
+      final generation = _foregroundGeneration;
+      yield PanelBackupOriginalView.restore(
+        key: ValueKey('restore-original-$id'),
+        manager: widget.manager,
+        requestId: id,
+        initialRestoreReceipt: operation?.restoreOriginal,
+        isCurrent: () => _canObserve(generation) && _busy == null,
+        onCurrentRestore: (value) {
+          if (!_canObserve(generation) || _busy != null) return;
+          setState(() {
+            _restore = value;
+            _restoreRequestId = value.requestId;
+          });
+        },
+        onUnauthorized: (error) async {
+          await _handleUnauthorized(error, generation: generation);
+        },
+      );
+      yield const Divider();
     }
   }
 
@@ -1333,7 +1494,10 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
     PanelBackupRestore restore, {
     required bool directoriesRestored,
   }) async {
-    if (!_canInteract || restore.directoryRecoveryRequired || _busy != null) {
+    if (!_canInteract ||
+        restore.directoryRecoveryRequired ||
+        _busy != null ||
+        _recordedResolveId != null) {
       return;
     }
     final confirmed = await _confirm<bool>(
@@ -1360,6 +1524,16 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
     final generation = _foregroundGeneration;
     setState(() => _busy = 'restore-resolve');
     try {
+      if (await _runRecordedRestore(
+        action: 'resolve',
+        requestId: PanelBackupManager.newRequestId(),
+        generation: generation,
+        restore: restore,
+        restored: directoriesRestored,
+      )) {
+        return;
+      }
+      _checkDispatch(generation);
       final result = await widget.manager.resolveRestore(
         requestId: restore.requestId,
         restored: directoriesRestored,
@@ -1373,7 +1547,9 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
       if (await _handleUnauthorized(error, generation: generation)) return;
       if (mounted) _notice('人工确认未能保存；请查询原恢复请求');
     } finally {
-      if (mounted) setState(() => _busy = null);
+      if (mounted) {
+        setState(() => _busy = null);
+      }
     }
   }
 
@@ -1480,6 +1656,7 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
     if (!_canInteract ||
         !restore.directoryRecoveryRequired ||
         _busy != null ||
+        _recordedDirectoryId != null ||
         _sessionExpired) {
       return;
     }
@@ -1507,6 +1684,15 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
     final generation = _foregroundGeneration;
     setState(() => _busy = 'directory-recovery');
     try {
+      if (await _runRecordedRestore(
+        action: 'recover_directories',
+        requestId: PanelBackupManager.newRequestId(),
+        generation: generation,
+        restore: restore,
+      )) {
+        return;
+      }
+      _checkDispatch(generation);
       final result = await widget.manager.recoverRestoreDirectories(
         restore.requestId,
         expectedRestore: restore,
@@ -1536,7 +1722,9 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
         if (mounted && !_sessionExpired) _notice('现场恢复结果未知，请查询原恢复请求');
       }
     } finally {
-      if (mounted) setState(() => _busy = null);
+      if (mounted) {
+        setState(() => _busy = null);
+      }
       if (_canObserve(generation)) unawaited(_load(refresh: true));
     }
   }
@@ -1987,6 +2175,7 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
         padding: const EdgeInsets.all(16),
         children: [
           ..._preflightOriginalWidgets(),
+          ..._restoreOriginalWidgets(),
           if (busy) _preflightProgress(),
           if (_preflightError != null) ...[
             Text(_preflightError!),
@@ -2025,6 +2214,7 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
         padding: const EdgeInsets.all(16),
         children: [
           ..._preflightOriginalWidgets(),
+          ..._restoreOriginalWidgets(),
           Text(
             preflight.filename,
             maxLines: 2,
@@ -2084,6 +2274,7 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
       padding: const EdgeInsets.all(16),
       children: [
         ..._preflightOriginalWidgets(),
+        ..._restoreOriginalWidgets(),
         Text(
           preflight.filename,
           style: Theme.of(context).textTheme.titleMedium,
@@ -2147,7 +2338,9 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
         ] else
           const Text('预检查完成，但此面板尚未开放原生恢复提交。'),
         if (busy) ...[const SizedBox(height: 16), _preflightProgress()],
-        if (_restoreRequestId != null && _restore == null)
+        if (_restoreRequestId != null &&
+            _restore == null &&
+            _recordedRestoreId == null)
           TextButton.icon(
             onPressed: _busy == null ? _queryRestore : null,
             icon: const Icon(Icons.sync),
@@ -2188,7 +2381,7 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
         Align(
           alignment: Alignment.centerLeft,
           child: OutlinedButton.icon(
-            onPressed: _busy == null
+            onPressed: _busy == null && _recordedDirectoryId == null
                 ? () => _recoverRestoreDirectories(restore)
                 : null,
             icon: const Icon(Icons.restore),
@@ -2204,7 +2397,7 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
           runSpacing: 4,
           children: [
             OutlinedButton(
-              onPressed: _busy == null
+              onPressed: _busy == null && _recordedResolveId == null
                   ? () => _resolveUnknownRestore(
                       restore,
                       directoriesRestored: true,
@@ -2213,7 +2406,7 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
               child: const Text('确认归档已应用'),
             ),
             OutlinedButton(
-              onPressed: _busy == null
+              onPressed: _busy == null && _recordedResolveId == null
                   ? () => _resolveUnknownRestore(
                       restore,
                       directoriesRestored: false,

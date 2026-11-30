@@ -1,0 +1,268 @@
+"""Isolated real restore transactions and immutable originals over native HTTP."""
+
+import argparse
+from contextlib import ExitStack
+import json
+from pathlib import Path
+import subprocess
+import sys
+import threading
+from unittest.mock import patch
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--backend', required=True, type=Path)
+    parser.add_argument('--revision', required=True)
+    parser.add_argument('--legacy', action='store_true')
+    parser.add_argument('--unsupported', action='store_true')
+    parser.add_argument('--self-test', action='store_true')
+    args = parser.parse_args()
+    backend = args.backend.resolve(strict=True)
+    actual = subprocess.check_output(['git', '-C', str(backend), 'rev-parse', 'HEAD'], text=True).strip()
+    if actual != args.revision:
+        raise RuntimeError('Restore fixture revision mismatch')
+    subprocess.run(['git', '-C', str(backend), 'diff', '--exit-code', 'HEAD', '--', 'fls_manager'], check=True)
+    sys.path[:0] = [str(backend / 'tests'), str(backend)]
+    sys.dont_write_bytecode = True
+    from flask import Flask, jsonify, request
+    from werkzeug.middleware.dispatcher import DispatcherMiddleware
+    from werkzeug.serving import WSGIRequestHandler, make_server
+    from test_auth_backup import isolated_fls_env, load_app
+    from tests.test_bulk_workflows import TOKEN
+    from tests.test_native_backup_api import NativeBackupApiTests
+
+    class QuietHandler(WSGIRequestHandler):
+        def log(self, kind, message, *values):
+            pass
+
+    with isolated_fls_env(token=TOKEN) as base, ExitStack() as overrides:
+        app = load_app()
+        if not args.unsupported:
+            from fls_manager import backup_commit
+        from fls_manager.routes.backup import native_api as native, restore
+        calls, originals, effects, entries = [], {}, {}, []
+        failed_ids = set()
+        fixture = NativeBackupApiTests()
+
+        def unexpected(*values, **kwargs):
+            raise AssertionError('Restore fixture touched commands, network or hardened current state')
+
+        for target in ('requests.sessions.Session.request', 'subprocess.Popen',
+                       'fls_manager.notify.send_one', 'fls_manager.task_runner.run_task_now'):
+            overrides.enter_context(patch(target, side_effect=unexpected))
+
+        def workers():
+            for worker in threading.enumerate():
+                if worker.name.startswith(('backup-preflight-', 'backup-native-restore-')):
+                    worker.join(10)
+                    if worker.is_alive():
+                        raise AssertionError('Restore fixture worker did not release its lease')
+
+        if not args.legacy:
+            from fls_manager import backup_actions
+            write = backup_actions._write
+
+            def write_result(row, key):
+                if row['request_id'] in failed_ids and row['state'] == 'finished':
+                    raise OSError('fixture result publication interrupted after effect')
+                return write(row, key)
+
+            overrides.enter_context(patch.object(backup_actions, '_write', side_effect=write_result))
+
+        @app.before_request
+        def record():
+            calls.append(dict(method=request.method, path=request.path))
+
+        @app.after_request
+        def lose_response(response):
+            if '/restore-action-requests/' in request.path and response.status_code == 200:
+                row = response.get_json()['receipt']
+                path = base / '.backup_action_requests' / (row['request_id'] + '.json')
+                originals.setdefault(path, path.read_bytes())
+            if not args.legacy and request.method == 'POST' and '/restores' in request.path:
+                response = jsonify(ok=False, msg='fixture restore response lost')
+                response.status_code = 503
+            return response
+
+        control = Flask('restore-evidence')
+
+        def seed(identifier, **extra):
+            row = dict(version=1, request_id=identifier, preflight_id='b' * 32,
+                       archive_sha256='d' * 64, archive_size_bytes=12, filename='fixture.tar.gz',
+                       restore_items=['scripts'], restore_dependencies=False, state='unknown',
+                       live_state_unchanged=False, scheduler_state='not_required',
+                       scheduler_operation_id='', scheduler_error='', dependency_state='not_requested',
+                       dependency_operation_id='', dependency_error='', dependency_output='',
+                       error='', created_at=1, updated_at=2)
+            row.update(extra)
+            native._write_native_restore(row)
+
+        @control.post('/prepare')
+        def prepare():
+            workers()
+            body = request.get_json()
+            identifier, mode = body['restore_id'], body['mode']
+            if not isinstance(identifier, str) or len(identifier) != 32 or any(c not in '0123456789abcdef' for c in identifier):
+                raise AssertionError('Invalid fixture identifier')
+            if body.get('fail_result'):
+                failed_ids.add(body['request_id'])
+            if mode == 'submit':
+                response = fixture.submit_preflight(app.test_client(), identifier)
+                workers()
+                assert response.status_code == 200, response.get_json()
+                return jsonify(response.get_json())
+            seed(identifier, state='committing' if mode != 'resolve' else 'unknown')
+            if mode == 'resolve':
+                return jsonify(ok=True)
+            original = base / 'scripts/original.py'
+            original.write_bytes(b'original-script\n')
+            source = base / ('fixture-' + identifier) / 'scripts'
+            source.mkdir(parents=True)
+            (source / 'replacement.py').write_bytes(b'replacement-script\n')
+            entry = restore._stage_restore_directory(source, restore.SCRIPT_DIR)
+            entries.append((identifier, mode, entry))
+            if mode == 'committed':
+                restore._commit_restore_directories([entry], preserve_runtime_identity=True, request_id=identifier)
+            elif mode in ('prepared', 'rolled_back'):
+                rename = backup_commit._rename
+
+                def interrupt(source, destination, identity):
+                    rename(source, destination, identity)
+                    raise KeyboardInterrupt('fixture process interrupted after real rename')
+
+                try:
+                    with patch.object(backup_commit, '_rename', side_effect=interrupt):
+                        restore._commit_restore_directories([entry], preserve_runtime_identity=True, request_id=identifier)
+                except KeyboardInterrupt:
+                    pass
+                else:
+                    raise AssertionError('Directory transaction did not interrupt')
+                if mode == 'rolled_back':
+                    assert backup_commit.recover(base, identifier) == 'not_applied'
+            else:
+                raise AssertionError('Unknown fixture mode')
+            return jsonify(ok=True)
+
+        @control.post('/capture')
+        def capture():
+            workers()
+            body = request.get_json()
+            identifier, mode = body['restore_id'], body['mode']
+            row = native._read_native_restore(identifier)
+            if mode == 'submit':
+                valid = row['state'] == 'restored' and (base / 'scripts/example.py').read_bytes() == b"print('ok')\n"
+            elif mode == 'resolve':
+                valid = row['state'] == 'failed' and row['operator_resolution'] == 'not_applied'
+            else:
+                entry = next(entry for key, _, entry in entries if key == identifier)
+                restored = mode == 'committed'
+                file = base / 'scripts' / ('replacement.py' if restored else 'original.py')
+                valid = (row['state'] == ('restored' if restored else 'failed')
+                         and file.read_bytes() == (b'replacement-script\n' if restored else b'original-script\n')
+                         and not entry['workspace'].exists() and backup_commit.read(base, identifier) is None)
+            effects[identifier] = bool(valid)
+            assert valid, (identifier, mode, row)
+            return jsonify(ok=True)
+
+        @control.post('/harden')
+        def harden():
+            workers()
+            for path in native.RESTORE_DIR.glob('*.json'):
+                path.unlink()
+            for path in native.PREFLIGHT_DIR.glob('*.json'):
+                path.unlink()
+            for name in ('_read_native_restore', '_write_native_restore', '_read_preflight_record',
+                         '_create_native_restore', '_resolve_native_restore', '_recover_native_directories'):
+                overrides.enter_context(patch.object(native, name, side_effect=unexpected))
+            for name in ('read', 'recover', 'finish'):
+                overrides.enter_context(patch.object(backup_commit, name, side_effect=unexpected))
+            return jsonify(ok=True)
+
+        @control.get('/evidence')
+        def evidence():
+            return jsonify(calls=calls, effects=effects, originals=len(originals),
+                           unchanged=all(path.read_bytes() == raw for path, raw in originals.items()))
+
+        server = make_server('127.0.0.1', 0, DispatcherMiddleware(control, {'/restore-pair': app}), request_handler=QuietHandler)
+        origin = 'http://127.0.0.1:' + str(server.server_port)
+        print(json.dumps(dict(restore_ready=True, revision=actual, origin=origin,
+                              base_url=origin + '/restore-pair', token=TOKEN)), flush=True)
+        try:
+            if not args.self_test:
+                server.serve_forever()
+            else:
+                worker = threading.Thread(target=server.serve_forever, daemon=True)
+                worker.start()
+                import urllib.error
+                import urllib.request
+                headers = {'X-Token': TOKEN}
+
+                def send(path, data=None):
+                    req = urllib.request.Request(origin + path, data=None if data is None else json.dumps(data).encode(),
+                                                 headers={**headers, 'Content-Type': 'application/json'})
+                    try:
+                        response = urllib.request.urlopen(req, timeout=30)
+                    except urllib.error.HTTPError as error:
+                        response = error
+                    with response:
+                        raw = response.read()
+                        return response.status, json.loads(raw) if response.headers.get_content_type() == 'application/json' else dict(error=raw.decode())
+
+                root = '/restore-pair/api/backup/native'
+                assert send(root + '/restore-action-capabilities')[0] == (404 if args.legacy else 200)
+                if not args.legacy:
+                    headers['X-FLS-Installation'] = send('/restore-pair/api/about/native/installation')[1]['installation']['installation_id']
+                identifiers = []
+                modes = [] if args.unsupported else ['submit', 'resolve', 'prepared', 'committed', 'rolled_back']
+                cases = [(mode, False) for mode in modes]
+                if not args.legacy:
+                    cases += [(mode, True) for mode in ['submit', 'resolve', 'prepared']]
+                for index, (mode, fail) in enumerate(cases, 1):
+                    target = format(index, '032x')
+                    identifier = target if mode == 'submit' else format(index + 100, '032x')
+                    setup = dict(mode=mode, restore_id=target, request_id=identifier, fail_result=fail)
+                    status, prepared = send('/prepare', setup)
+                    assert status == 200, prepared
+                    body = dict(confirm=True)
+                    path = root + '/restores/' + target + '/recover-directories'
+                    if mode == 'submit':
+                        preflight = prepared['preflight']
+                        body = dict(request_id=target, preflight_id=target, archive_sha256=preflight['archive_sha256'],
+                                    restore_items=['scripts'], restore_dependencies=False, confirm_data_impact=False)
+                        path = root + '/restores'
+                    elif mode == 'resolve':
+                        body['outcome'] = 'not_applied'
+                        path = root + '/restores/' + target + '/resolve'
+                    if not args.legacy:
+                        body.update(request_id=identifier, record_result=True)
+                    status, result = send(path, body)
+                    assert status == (503 if not args.legacy else 202 if mode == 'submit' else 200), result
+                    assert send('/capture', setup)[0] == 200
+                    if not args.legacy:
+                        identifiers.append(identifier)
+                        row = send(root + '/restore-action-requests/' + identifier)[1]['receipt']
+                        assert row['code'] == ('interrupted' if fail else {
+                            'submit': 'restore_submitted', 'resolve': 'operator_confirmed_not_applied',
+                            'prepared': 'directories_rolled_back', 'committed': 'directory_cleanup_restored',
+                            'rolled_back': 'directory_cleanup_not_applied'}[mode]), row
+                if not args.legacy:
+                    assert send('/harden', {})[0] == 200
+                    for identifier in identifiers:
+                        assert send(root + '/restore-action-requests/' + identifier)[0] == 200
+                if args.unsupported:
+                    assert send(root + '/capabilities')[1]['restore_enabled'] is False
+                proof = send('/evidence')[1]
+                assert proof['unchanged'] and all(proof['effects'].values()), proof
+                assert len(proof['effects']) == len(cases), proof
+                assert proof['originals'] == (0 if args.legacy else len(cases)), proof
+                print(json.dumps(dict(restore_self_test=True, legacy=args.legacy, cases=len(cases))), flush=True)
+                server.shutdown()
+                worker.join(5)
+        finally:
+            workers()
+            server.server_close()
+
+
+if __name__ == '__main__':
+    main()

@@ -4,12 +4,14 @@ import 'dart:math';
 import '../models/panel_backup.dart';
 import '../models/panel_backup_receipt.dart';
 import '../models/panel_backup_preflight_receipt.dart';
+import '../models/panel_backup_restore_receipt.dart';
 import '../models/panel_directory_maintenance.dart';
 import '../models/panel_dependency_maintenance.dart';
 import 'panel_api_client.dart';
 import 'panel_backup_recovery.dart';
 import 'panel_backup_actions.dart';
 import 'panel_backup_preflight_actions.dart';
+import 'panel_backup_restore_actions.dart';
 
 class PanelBackupManager {
   PanelBackupManager(this._api, {PanelBackupRecovery? recovery})
@@ -23,6 +25,235 @@ class PanelBackupManager {
   final PanelBackupRecovery recovery;
   late final actions = PanelBackupActions(_api);
   late final preflightActions = PanelBackupPreflightActions(_api);
+  late final restoreActions = PanelBackupRestoreActions(_api);
+
+  Future<bool> prepareRestoreAction({void Function()? beforeDispatch}) {
+    final generation = recovery.generation;
+    return restoreActions.prepare(
+      beforeDispatch: () {
+        if (generation != recovery.generation) {
+          throw const PanelApiException('备份页面状态已改变，未提交操作');
+        }
+        beforeDispatch?.call();
+      },
+    );
+  }
+
+  Future<PanelBackupRestoreReceipt> restoreOriginalResult(
+    PanelBackupOperation operation, {
+    void Function()? beforeAcceptResponse,
+  }) async {
+    if (!identical(
+          recovery.find(operation.requestId, kind: operation.kind),
+          operation,
+        ) ||
+        !operation.usesReceipts ||
+        !operation.isRestoreAction) {
+      throw ArgumentError('原恢复记录不属于当前面板');
+    }
+    final generation = recovery.generation;
+    final observation = operation.beginObservation();
+    void check() {
+      if (generation != recovery.generation) {
+        throw const PanelApiException('备份页面状态已改变，已忽略迟到响应');
+      }
+      beforeAcceptResponse?.call();
+    }
+
+    final result = await restoreActions.original(
+      operation.requestId,
+      beforeAcceptResponse: check,
+    );
+    check();
+    operation.acceptRestoreOriginal(result, observation);
+    return result;
+  }
+
+  Future<PanelBackupRestoreReceipt> createRestoreRecorded({
+    required String requestId,
+    required PanelBackupPreflight preflight,
+    required List<String> items,
+    required bool restoreDependencies,
+    required bool confirmDataImpact,
+    void Function()? beforeDispatch,
+    void Function()? onDispatch,
+  }) async {
+    _validateRestoreScope(
+      preflight,
+      items,
+      restoreDependencies,
+      confirmDataImpact,
+    );
+    return _postRestoreRecorded(
+      requestId: requestId,
+      restoreId: requestId,
+      action: 'submit',
+      path: '/api/backup/native/restores',
+      body: {
+        'preflight_id': preflight.requestId,
+        'archive_sha256': preflight.archiveSha256,
+        'restore_items': items,
+        'restore_dependencies': restoreDependencies,
+        'confirm_data_impact': confirmDataImpact,
+      },
+      admit: () => recovery.admitRestore(
+        requestId: requestId,
+        preflight: preflight,
+        items: items,
+        restoreDependencies: restoreDependencies,
+      ),
+      beforeDispatch: beforeDispatch,
+      onDispatch: onDispatch,
+    );
+  }
+
+  Future<PanelBackupRestoreReceipt> resolveRestoreRecorded({
+    required String requestId,
+    required String restoreId,
+    required bool restored,
+    PanelBackupRestore? expectedRestore,
+    void Function()? beforeDispatch,
+    void Function()? onDispatch,
+  }) => _postRestoreRecorded(
+    requestId: requestId,
+    restoreId: restoreId,
+    action: 'resolve',
+    path: '/api/backup/native/restores/$restoreId/resolve',
+    body: {'outcome': restored ? 'restored' : 'not_applied', 'confirm': true},
+    admit: () => recovery.admitAction(
+      kind: 'restore-resolve',
+      rootId: restoreId,
+      operationId: requestId,
+      restore: expectedRestore,
+      directoriesRestored: restored,
+    ),
+    beforeDispatch: beforeDispatch,
+    onDispatch: onDispatch,
+  );
+
+  Future<PanelBackupRestoreReceipt> recoverRestoreDirectoriesRecorded({
+    required String requestId,
+    required String restoreId,
+    PanelBackupRestore? expectedRestore,
+    void Function()? beforeDispatch,
+    void Function()? onDispatch,
+  }) => _postRestoreRecorded(
+    requestId: requestId,
+    restoreId: restoreId,
+    action: 'recover_directories',
+    path: '/api/backup/native/restores/$restoreId/recover-directories',
+    body: {'confirm': true},
+    admit: () => recovery.admitAction(
+      kind: 'directory-recovery',
+      rootId: restoreId,
+      operationId: requestId,
+      restore: expectedRestore,
+    ),
+    beforeDispatch: beforeDispatch,
+    onDispatch: onDispatch,
+  );
+
+  Future<PanelBackupRestoreReceipt> _postRestoreRecorded({
+    required String requestId,
+    required String restoreId,
+    required String action,
+    required String path,
+    required Map<String, Object> body,
+    required PanelBackupOperation Function() admit,
+    void Function()? beforeDispatch,
+    void Function()? onDispatch,
+  }) async {
+    _validateRequestId(requestId);
+    _validateRequestId(restoreId);
+    if ((action == 'submit') != (requestId == restoreId)) {
+      throw ArgumentError('恢复后续动作需要独立的新请求标识');
+    }
+    final generation = recovery.generation;
+    final guard = _api.captureMutationDispatch();
+    void check() {
+      guard();
+      if (generation != recovery.generation) {
+        throw const PanelApiException('备份页面状态已改变，未提交操作');
+      }
+      beforeDispatch?.call();
+    }
+
+    check();
+    if (recovery.find(requestId) != null) {
+      throw StateError('该操作已有原请求，请先查询并核对结果');
+    }
+    if (!await prepareRestoreAction(beforeDispatch: check)) {
+      throw const PanelApiException('当前面板不支持独立恢复结果，请升级 FLS');
+    }
+    check();
+    final operation = admit()..usesReceipts = true;
+    final observation = operation.beginObservation();
+    try {
+      final payload = await _api.postJson(
+        path,
+        {...body, 'request_id': requestId, 'record_result': true},
+        beforeSend: check,
+        beforeAcceptResponse: check,
+        onDispatch: () {
+          if (operation.dispatchAttempted) throw StateError('请查询原请求，不能重复恢复');
+          operation.dispatchAttempted = true;
+          onDispatch?.call();
+        },
+      );
+      check();
+      final receipt = restoreActions.parse(
+        payload,
+        requestId,
+        action,
+        restoreId,
+      );
+      operation.acceptRestoreOriginal(receipt, observation);
+      return receipt;
+    } catch (_) {
+      releaseUnsent(operation);
+      rethrow;
+    }
+  }
+
+  Future<PanelBackupRestore> currentRestore(
+    String restoreId, {
+    required String expectedInstallation,
+    void Function()? beforeAcceptResponse,
+  }) async {
+    _validateRequestId(restoreId);
+    final path = '/api/backup/native/restores/$restoreId';
+    try {
+      final result = _parseRestore(
+        await _api.getJson(
+          path,
+          expectedInstallation: expectedInstallation,
+          beforeAcceptResponse: beforeAcceptResponse,
+        ),
+        restoreId,
+      );
+      beforeAcceptResponse?.call();
+      return result;
+    } on FormatException catch (error) {
+      throw PanelApiException(error.message, path: path);
+    }
+  }
+
+  void _validateRestoreScope(
+    PanelBackupPreflight preflight,
+    List<String> items,
+    bool restoreDependencies,
+    bool confirmDataImpact,
+  ) {
+    _validateRequestId(preflight.requestId);
+    _validateDigest(preflight.archiveSha256);
+    if (items.isEmpty ||
+        items.any((item) => !preflight.items.contains(item)) ||
+        items.toSet().length != items.length ||
+        (items.contains('data') && !confirmDataImpact) ||
+        (restoreDependencies && preflight.dependencyFiles.isEmpty)) {
+      throw ArgumentError('恢复范围或确认无效');
+    }
+  }
 
   Future<bool> preparePreflightAction({void Function()? beforeDispatch}) {
     final generation = recovery.generation;
@@ -569,6 +800,7 @@ class PanelBackupManager {
   }) => [
     for (final operation in recovery.operations)
       if (operation.rootId == rootId &&
+          !operation.usesReceipts &&
           !operation.isFileRequest &&
           operation.kind != 'job-cancel' &&
           operation.isPreflight == preflight)
@@ -583,6 +815,7 @@ class PanelBackupManager {
       throw ArgumentError('原请求记录不属于当前面板');
     }
     if (operation.usesReceipts) {
+      if (operation.isRestoreAction) return restoreOriginalResult(operation);
       return operation.isPreflight
           ? preflightOriginalResult(operation)
           : originalResult(operation);
@@ -610,15 +843,12 @@ class PanelBackupManager {
     required bool confirmDataImpact,
   }) async {
     _validateRequestId(requestId);
-    _validateRequestId(preflight.requestId);
-    _validateDigest(preflight.archiveSha256);
-    if (items.isEmpty ||
-        items.any((item) => !preflight.items.contains(item)) ||
-        items.toSet().length != items.length ||
-        (items.contains('data') && !confirmDataImpact) ||
-        (restoreDependencies && preflight.dependencyFiles.isEmpty)) {
-      throw ArgumentError('恢复范围或确认无效');
-    }
+    _validateRestoreScope(
+      preflight,
+      items,
+      restoreDependencies,
+      confirmDataImpact,
+    );
     const path = '/api/backup/native/restores';
     final operation = recovery.admitRestore(
       requestId: requestId,

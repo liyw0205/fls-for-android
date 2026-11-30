@@ -27,7 +27,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: liyw0205/fls
-          ref: 6efd7df37d06b95abdd53eca9eb8d1b6e4431511
+          ref: 6a972e7ad722ed79bd27defede1c5ced4b86eb65
           path: .fls-pair
           persist-credentials: false
       - name: Check out exact older FLS for compatibility
@@ -40,6 +40,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Check out FLS with original restore protocol for compatibility
+        uses: actions/checkout@v4
+        with:
+          repository: liyw0205/fls
+          ref: 6efd7df37d06b95abdd53eca9eb8d1b6e4431511
+          path: .fls-pair-restore-legacy
+          persist-credentials: false
       - name: Install isolated backend dependencies
         run: python -m pip install Flask 'APScheduler<4' requests PySocks tzdata qrcode
       - run: flutter pub get
@@ -96,10 +103,17 @@ jobs:
         env:
           FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
           FLS_PAIR_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-legacy
+      - name: Verify original restore submission, declaration and directory recovery
+        run: flutter test test/panel_backup_restore_recovery_test.dart test/panel_backup_restore_view_test.dart test/panel_backup_restore_flow_test.dart test/panel_backup_restore_pair_test.dart
+        env:
+          FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
+          FLS_PAIR_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-legacy
+          FLS_PAIR_RESTORE_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-restore-legacy
       - run: flutter test
         env:
           FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
           FLS_PAIR_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-legacy
+          FLS_PAIR_RESTORE_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-restore-legacy
           FLS_UI_ARTIFACT_DIR: .ui-review
           FLS_UI_FONT: /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
           FLS_UI_MONO_FONT: /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf

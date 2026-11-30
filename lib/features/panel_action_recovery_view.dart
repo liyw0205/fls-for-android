@@ -185,6 +185,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
     'log_cleanup' => '日志清理与现场核对',
     'backup' => '备份创建、删除与取消',
     'backup_preflight' => '备份预检查上传与取消',
+    'backup_restore' => '恢复提交与目录处理',
     'global_env' => '全局变量操作',
     'config_save' => '保存应用配置',
     'config_apply' => '应用已保存配置',
@@ -355,6 +356,37 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                             ),
                           ),
                         if (receipt != null) ...[
+                          if (receipt.backupRestore case final restore?)
+                            PanelBackupOriginalView.restore(
+                              key: ValueKey(key),
+                              manager: _backupManagers.putIfAbsent(
+                                key,
+                                () => PanelBackupManager(widget.manager.api),
+                              ),
+                              requestId: record.requestId,
+                              expectedInstallation: record.installationId,
+                              initialRestoreReceipt: restore,
+                              isCurrent: () =>
+                                  mounted &&
+                                  _active &&
+                                  _records?.contains(record) == true,
+                              onUnauthorized: widget.onUnauthorized,
+                              onOpenRestore: (current) {
+                                final manager = PanelBackupManager(
+                                  widget.manager.api,
+                                );
+                                final onUnauthorized = widget.onUnauthorized;
+                                Navigator.of(context).push<void>(
+                                  MaterialPageRoute(
+                                    builder: (_) => PanelBackupView(
+                                      manager: manager,
+                                      initialRestore: current,
+                                      onUnauthorized: onUnauthorized,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
                           if (receipt.backupPreflight case final preflight?)
                             PanelBackupOriginalView.preflight(
                               key: ValueKey(key),
