@@ -1,11 +1,19 @@
 # FLS Web 到 APP 原生功能矩阵
 
+最新完整配对为FLS `d986611` / `.17`与APP `3d9edb3` / `.140+154`：Android
+`46364259204`完整1838项、99项传输专项、13份实际HTTP及APK成功；Native
+`46358008053`完整19 jobs与产品`6626c32`三真实打包成功。file/repo/import开始及
+各自取消的派发前索引、独立原结果与原生查询分区已实现，原结果GET不读可变现场。
+22项页面生命周期回归通过；截图取景跟进已通过并实际查看24帧，准确失败/画面边界见
+[传输恢复规格](PANEL-SCRIPT-TRANSFER-RECOVERY-PLAN.md)。下一批
+[运行环境恢复](PANEL-ENVIRONMENT-RECOVERY-PLAN.md)尚未实现；全量M5/M6/M7仍开放。
+
 任务保存、文件写操作、改名及目录删除/显式恢复的持久原结果已完整配对验证，
 原请求GET独立于当前对象；准确失败修正、APK及剩余长作业缺口见
 [任务保存规格](PANEL-TASK-SAVE-RECOVERY-PLAN.md)、[文件恢复方案](PANEL-FILE-RECOVERY-PLAN.md)
 和[改名恢复规格](PANEL-RENAME-RECOVERY-PLAN.md)。
 
-最新成功产品配对为`.16`/`.139`（FLS`578518d`/APP`1e702c7`）：Android [46349542212](https://github.com/liyw0205/fls-for-android/actions/runs/46349542212)全部1752项/APK、51/87/73/69/113/121/26项专项门禁及12份实际HTTP文件；Native `46345825383`全19 jobs及三打包成功。APK `15345928221`与12帧基础检查/有限实际审阅见[目录规格](PANEL-DIRECTORY-DELETE-PLAN.md)。测试跟进`2db40df`的Android `46352610259`通过22项点击专项及完整1752项/HTTP/APK，两处旧hit-test警告在原场景关闭；2228图基础检查与剩余M6缺口见[验收清单](APP-RENDERING-ACCEPTANCE.md)。入口覆盖及CI通过不代表全部操作、恢复和全量视觉验收完成。
+上一目录成功配对为`.16`/`.139`（FLS`578518d`/APP`1e702c7`）：Android [46349542212](https://github.com/liyw0205/fls-for-android/actions/runs/46349542212)全部1752项/APK、51/87/73/69/113/121/26项专项门禁及12份实际HTTP文件；Native `46345825383`全19 jobs及三打包成功。APK `15345928221`与12帧基础检查/有限实际审阅见[目录规格](PANEL-DIRECTORY-DELETE-PLAN.md)。测试跟进`2db40df`的Android `46352610259`通过22项点击专项及完整1752项/HTTP/APK，两处旧hit-test警告在原场景关闭；2228图基础检查与剩余M6缺口见[验收清单](APP-RENDERING-ACCEPTANCE.md)。入口覆盖及CI通过不代表全部操作、恢复和全量视觉验收完成。
 
 M6首批 APP `a8fcb47` / `.98+112` 已实做并验证五域导航、任务/合集及文件/在线脚本分组、管理入口、访问后状态保留、宽屏侧栏及外观选择，准确验证见 [工作区规格](PANEL-WORKSPACE-PLAN.md)。其他域持久恢复、全部适用Web操作与页面适配、正式签名及用户验收仍需逐项完成，不合并main、不正式发布。下文各批CI为对应历史证据。
 
@@ -54,9 +62,10 @@ Native `46345825383`全19 jobs及三打包成功；Android `46349542212`目录26
 [目录删除方案](PANEL-DIRECTORY-DELETE-PLAN.md)
 记录准确失败修正、用户手测待办与保留现场边界；不以单批代替全量交付。
 
-文件/Git拉取和上传导入的当前会话作业流程已存在；跨进程原请求索引、独立回执及
-multipart身份/派发代次仍待补齐，见[下一批规格](PANEL-SCRIPT-TRANSFER-RECOVERY-PLAN.md)。
-不以可变历史或现场检查推断原次提交结果。
+文件/Git拉取和上传导入的跨进程索引、独立回执、multipart身份/派发代次及
+原生原结果/当前作业分区已由文首`.17`/`.140`配对补齐，见
+[传输恢复规格](PANEL-SCRIPT-TRANSFER-RECOVERY-PLAN.md)。原结果不通过可变历史
+或现场检查推断；运行环境、日志清理、备份和维护等恢复继续按各域推进。
 
 脚本拉取在首次交付后已继续加固：FLS `160a78a` / `20261126.1` 新增本地上传/归档导入作业；本批 `5c5c0ae` 再新增面板调试运行 JSON 契约，APP `0.1.45+58` 增加原生运行/日志和历史页。下方较早的提交/workflow 是各子批历史记录；真实面板手动验收仍待用户。
 

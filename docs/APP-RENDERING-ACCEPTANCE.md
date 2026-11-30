@@ -36,6 +36,12 @@ APP `1e702c72df58dcf880ec7d20340945cf2cc4f93f` / `0.1.139+153`，FLS
 
 ## 必须补齐的证据
 
+最新传输补充基线为APP`3d9edb3`/`.140+154`与FLS`d986611`/`.17`，Android
+`46364259204`完整1838项/APK成功。UI`15351727921`中24张传输图名称/尺寸/非空
+检查通过，12张联系图实际查看；此前pull短横屏4帧的状态取景已修正。本次未重新
+检查整个截图包，也不把有限图审阅算作全量验收。APK及公开debug证书、有效期见
+[传输恢复规格](PANEL-SCRIPT-TRANSFER-RECOVERY-PLAN.md#最终截图跟进与开发包)。
+
 1. **APP自更新。** `app_update_view_test.dart`已有360x640、1.5倍文字等行为回归，
    当前截图包没有该页；补浅/深色、320窄屏/短横屏、双倍文字、长提交/日志和失败状态，
    核对下载入口及跳转结果。不得在测试中真实安装APK或生成签名。
@@ -51,6 +57,23 @@ APP `1e702c72df58dcf880ec7d20340945cf2cc4f93f` / `0.1.139+153`，FLS
    不因已有大量截图而免除未覆盖的适用业务。
 5. **最终配对与用户手测。** 所有适用Web流程、旧端降级、远程/本机同页、固定签名、
    覆盖升级及数据保留必须绑定最终确切SHA，由双方完整CI和用户验收完成M7。
+
+## 后续画面实施入口
+
+APP自更新使用`AppUpdateView(manager: ...)`及`AppUpdateManager`已有的HTTP client/
+versionLoader注入；在现有`app_update_view_test.dart`行为回归之外增加共享真实主题、
+CJK字体和双倍文字画面。长提交、Markdown日志、失败重试及已最新状态须实际触达；
+下载点击通过受控url_launcher平台实现验证目标URL和失败反馈，不打开浏览器或安装APK。
+
+首次设置使用`PanelSetupView(client: ...)`的现有注入和受控bootstrap响应；复用
+`panel_setup_test.dart`的两次Token校验及401/404边界，补键盘下的有效点击、未知提交
+只读核对和返回登录截图。不得将bootstrap Cookie记录成原生登录凭据。
+
+本机环境页面是`LocalSetupView(manager: ...)`；`LocalInstallManager`可以受控子类
+替换，`LocalPanelHost`的状态及通知查询通过已有`top.fls/local_panel` MethodChannel
+测试边界返回固定结果。覆盖basic/full差异、已知/未知总量进度、源开关/批量测延和
+最近10版/日志/切换；断言这些仅调用测试替身，不触发真实下载、包管理、探测或服务启动。
+该页须另建布局用例，现有`local_script_layout_test.dart`不能替代本机管理验收。
 
 两处旧hit-test警告由原测试专项跟踪：`panel_control_test.dart`的核对按钮，
 `online_scripts_view_test.dart`的未知长度下载取消。严格断言版本`829aac2`的
