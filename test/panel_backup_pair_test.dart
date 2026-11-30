@@ -10,7 +10,7 @@ import 'package:fls_for_android/services/panel_credential_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
-const _backendRevision = 'fc986f6ff94fcca6f3e75f4c51379ad21206b759';
+const _backendRevision = 'a33aa1c971cbec128661f11f662c5d262260bc5b';
 const _legacyRevision = 'ec318d8659fad6c9fd75b97e18fe6978c735e8a1';
 const _token = 'bulk-workflow-token';
 
@@ -50,10 +50,17 @@ class _DropAcceptedResponse extends http.BaseClient {
       );
     }
     if (request.method == 'POST' && request.url.path == dropPath) {
-      expect(response.statusCode, inInclusiveRange(200, 299));
+      final bytes = await response.stream.toBytes();
+      final payload = jsonDecode(utf8.decode(bytes));
+      expect(
+        response.statusCode,
+        inInclusiveRange(200, 299),
+        reason:
+            '${request.method} ${request.url.path}: '
+            '${payload is Map ? payload['code'] : 'invalid fixture response'}',
+      );
       dropPath = null;
       dropped.add(request.url.path);
-      await response.stream.drain<void>();
       throw http.ClientException(
         'Dropped accepted fixture response',
         request.url,
@@ -352,6 +359,16 @@ void _registerPair(
           throwsStateError,
         );
 
+        Future<void> cleanupGate(String action) async {
+          final response = await transport.post(
+            Uri.parse(fixture!['restore_cleanup_url'] as String),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'request_id': restoreId, 'action': action}),
+          );
+          expect(response.statusCode, 200);
+        }
+
+        await cleanupGate('arm');
         transport.dropPath = '/fls-pair/api/backup/native/restores';
         await expectLater(
           manager.createRestore(
@@ -367,6 +384,30 @@ void _registerPair(
           client(api.sessionCredentials),
           recovery: recovery,
         );
+        final finishingEvidence = await _wait(
+          evidence,
+          (value) =>
+              (value['restore_cleanup_gates'] as Map)[restoreId]?['entered'] ==
+              true,
+          retryRead: transport.isBusyRead,
+        );
+        expect(finishingEvidence['restore_lease_held'], isTrue);
+        final finishing = await manager.fetchRestore(restoreId);
+        expect(finishing.active, isTrue);
+        expect(finishing.state, 'committing');
+        expect(finishing.phase, 'committing');
+        expect(finishing.committed, isFalse);
+        expect(finishing.directoryRecoveryRequired, isFalse);
+        expect(
+          (finishingEvidence['requests'] as List).where(
+            (value) =>
+                value['method'] == 'POST' &&
+                value['path'] ==
+                    '/api/backup/native/restores/$restoreId/scheduler-reload',
+          ),
+          isEmpty,
+        );
+        await cleanupGate('release');
         final restored = await _wait(
           () => manager.fetchRestore(restoreId),
           (PanelBackupRestore value) => !value.active,

@@ -99,6 +99,7 @@ def main():
 
         fault_lock = threading.Lock()
         faults = {}
+        restore_cleanup_gates = {}
         inspect_archive = native._inspect_preflight_archive
 
         def inspect_with_fault(archive_path, suffix, work_dir, cancel_event=None):
@@ -119,6 +120,20 @@ def main():
             raise native.PreflightStorageError("fixture exhausted staging storage")
 
         stack.enter_context(patch.object(native, "_inspect_preflight_archive", inspect_with_fault))
+
+        if hasattr(native, "backup_commit"):
+            finish_restore = native.backup_commit.finish
+
+            def finish_with_gate(base_dir, request_id):
+                with fault_lock:
+                    gate = restore_cleanup_gates.get(request_id)
+                if gate is not None and threading.current_thread().name.startswith("backup-native-restore-"):
+                    gate["entered"].set()
+                    if not gate["release"].wait(15):
+                        raise RuntimeError("fixture restore cleanup gate timed out")
+                return finish_restore(base_dir, request_id)
+
+            stack.enter_context(patch.object(native.backup_commit, "finish", finish_with_gate))
 
         dependency_runs = []
         if hasattr(native, "DependencyProcess"):
@@ -163,6 +178,27 @@ def main():
             return response
 
         control = Flask("pair_control")
+
+        @control.post("/restore-cleanup")
+        def control_restore_cleanup():
+            payload = request.get_json(silent=True)
+            if (not isinstance(payload, dict) or set(payload) != {"request_id", "action"}
+                or not isinstance(payload["request_id"], str)
+                or not native.REQUEST_ID_RE.fullmatch(payload["request_id"])
+                or payload["action"] not in ("arm", "release")):
+                return jsonify({"ok": False}), 400
+            with fault_lock:
+                request_id = payload["request_id"]
+                gate = restore_cleanup_gates.get(request_id)
+                if payload["action"] == "arm":
+                    if gate is not None:
+                        return jsonify({"ok": False}), 409
+                    restore_cleanup_gates[request_id] = {"entered": threading.Event(), "release": threading.Event()}
+                else:
+                    if gate is None:
+                        return jsonify({"ok": False}), 404
+                    gate["release"].set()
+            return jsonify({"ok": True})
 
         @control.post("/age-preflight")
         def age_preflight():
@@ -217,6 +253,8 @@ def main():
                           for path in native.PREFLIGHT_ARCHIVE_DIR.glob("*.archive")}
             with fault_lock:
                 fault_evidence = {key: dict(value) for key, value in faults.items()}
+                cleanup_gates = {key: {"entered": value["entered"].is_set(), "released": value["release"].is_set()}
+                                 for key, value in restore_cleanup_gates.items()}
                 runs = [{"cleanup_attempts": value["cleanup_attempts"],
                          "process_stopped": value["process"]._stopped,
                          "stdout_closed": value["process"].stdout.closed,
@@ -238,6 +276,7 @@ def main():
                 "dependency_runs": runs,
                 "dependency_evidence_states": dependency_states,
                 "restore_lease_held": lease_held,
+                "restore_cleanup_gates": cleanup_gates,
                 "staged_archives": staged,
                 "preflight_workspaces": sorted(path.name for path in native.PREFLIGHT_WORK_DIR.glob("*")),
                 "preflight_work_files": sorted(str(path.relative_to(native.PREFLIGHT_WORK_DIR))
@@ -265,6 +304,7 @@ def main():
             "base_url": f"http://127.0.0.1:{server.server_port}/fls-pair",
             "evidence_url": f"http://127.0.0.1:{server.server_port}/evidence",
             "fault_url": f"http://127.0.0.1:{server.server_port}/preflight-fault",
+            "restore_cleanup_url": f"http://127.0.0.1:{server.server_port}/restore-cleanup",
             "age_url": f"http://127.0.0.1:{server.server_port}/age-preflight",
             "base_dir": str(base),
             "archives": [str(tar_path), str(zip_path)],
@@ -275,6 +315,9 @@ def main():
         try:
             sys.stdin.readline()
         finally:
+            with fault_lock:
+                for gate in restore_cleanup_gates.values():
+                    gate["release"].set()
             with native.PREFLIGHT_LOCK:
                 for cancel_event in native.PREFLIGHT_CANCEL_EVENTS.values():
                     cancel_event.set()
