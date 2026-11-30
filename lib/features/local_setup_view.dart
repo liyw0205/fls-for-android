@@ -364,7 +364,7 @@ class _LocalSetupViewState extends State<LocalSetupView>
         titleTextStyle: Theme.of(
           dialogContext,
         ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-        title: const Text('FLS 版本与更新日志'),
+        title: const Text('FLS 版本'),
         content: SizedBox(
           width: 520,
           height: 520,

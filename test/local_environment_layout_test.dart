@@ -181,7 +181,7 @@ void main() {
         expect(manager.releaseLimits, [10]);
         await tapScriptControl(tester, find.text('版本与更新日志'));
         await tester.pumpAndSettle();
-        expect(find.text('FLS 版本与更新日志'), findsOneWidget);
+        expect(find.text('FLS 版本'), findsOneWidget);
         await captureScriptLayout(tester, key, '$prefix-release-list');
         final oldest = manager.releases.last;
         final target = find.widgetWithText(ExpansionTile, oldest.name);
