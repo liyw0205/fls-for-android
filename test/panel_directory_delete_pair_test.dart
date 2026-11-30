@@ -10,7 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-const _revision = '578518dbcad861ba7bb08a536e30b753e84029b6';
+const _revision = 'd986611525490837d654d6fca06c7239a4520579';
 const _legacyRevision = 'ec318d8659fad6c9fd75b97e18fe6978c735e8a1';
 
 void main() {

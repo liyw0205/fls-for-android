@@ -787,6 +787,7 @@ class PanelApiClient {
       }
     }
     beforeSend?.call();
+    _checkSessionResponse(sessionGeneration);
     final request = http.Request(method, uri)
       ..headers.addAll({
         'Accept': 'application/json',

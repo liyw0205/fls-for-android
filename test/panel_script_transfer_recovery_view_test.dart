@@ -107,8 +107,10 @@ void main() {
                     'id': 'a' * 32,
                     'request_id': id,
                     'path': 'small.py',
-                    'kind': surface == 'import' ? 'file' : 'file',
-                    'source_host': 'fixture',
+                    'kind': 'file',
+                    'source_host': surface == 'import'
+                        ? 'local-upload'
+                        : 'fixture',
                     'status': 'cancelled',
                     'error_code': '',
                     'replayed': false,
@@ -184,7 +186,29 @@ void main() {
                 await pumpUntilFound(tester, find.text('small.py'));
                 await tapScriptControl(tester, find.text('上传并导入'));
               }
-              await pumpUntilFound(tester, find.text('Lost transfer reply'));
+              await pumpUntil(tester, () => writes == 1);
+              await pumpUntil(
+                tester,
+                () =>
+                    tester
+                        .widget<FilledButton>(
+                          find.widgetWithText(
+                            FilledButton,
+                            surface == 'pull' ? '开始拉取' : '上传并导入',
+                          ),
+                        )
+                        .onPressed ==
+                    null,
+              );
+              await pumpUntil(
+                tester,
+                () => find.byType(CircularProgressIndicator).evaluate().isEmpty,
+              );
+              await revealScriptControl(
+                tester,
+                find.text('Lost transfer reply'),
+              );
+              expect(find.text('Lost transfer reply'), findsOneWidget);
             }
             final historyBefore = historyReads;
             final originalBefore = originals;
