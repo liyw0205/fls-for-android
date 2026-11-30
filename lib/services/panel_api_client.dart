@@ -299,6 +299,14 @@ class PanelApiClient {
     if (method != 'POST') return null;
     if (body is Map &&
         body['record_result'] == true &&
+        (route == '/api/logs/cleanup' ||
+            RegExp(
+              r'^/api/logs/cleanup/requests/[a-f0-9]{32}/reconcile$',
+            ).hasMatch(route))) {
+      return 'log_cleanup';
+    }
+    if (body is Map &&
+        body['record_result'] == true &&
         (route == '/api/deps/install' ||
             route == '/api/deps/uninstall' ||
             RegExp(
@@ -380,6 +388,7 @@ class PanelApiClient {
         'script_directory_delete',
         'script_transfer',
         'environment',
+        'log_cleanup',
       }.contains(kind)) {
         throw const PanelApiException('无法记录操作的面板身份，未提交操作');
       }
@@ -765,7 +774,8 @@ class PanelApiClient {
         ).hasMatch(Uri.parse(path).path) ||
         RegExp(
           r'^/api/(?:deps/|runtime/status$|install/runtime/)',
-        ).hasMatch(Uri.parse(path).path);
+        ).hasMatch(Uri.parse(path).path) ||
+        RegExp(r'^/api/logs/cleanup(?:/|$)').hasMatch(Uri.parse(path).path);
     void checkResponse() {
       _checkSessionResponse(sessionGeneration);
       if (guardedResponse &&
@@ -777,7 +787,11 @@ class PanelApiClient {
 
     beforeSend?.call();
     final requestedKind = _actionKind(method, path, body);
-    if (const {'script_transfer', 'environment'}.contains(requestedKind) &&
+    if (const {
+          'script_transfer',
+          'environment',
+          'log_cleanup',
+        }.contains(requestedKind) &&
         actionStore == null) {
       throw const PanelApiException('无法保存操作记录，未提交操作');
     }
@@ -790,7 +804,12 @@ class PanelApiClient {
         kind,
         body,
         expectedInstallation: expectedInstallation,
-        beforePersist: const {'script_transfer', 'environment'}.contains(kind)
+        beforePersist:
+            const {
+              'script_transfer',
+              'environment',
+              'log_cleanup',
+            }.contains(kind)
             ? () {
                 _checkSessionResponse(sessionGeneration);
                 if (generation != _mutationGeneration ||

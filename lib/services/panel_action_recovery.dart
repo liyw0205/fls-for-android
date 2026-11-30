@@ -6,6 +6,7 @@ import '../models/panel_script_rename_receipt.dart';
 import '../models/panel_directory_delete.dart';
 import '../models/panel_script_transfer_receipt.dart';
 import '../models/panel_environment_receipt.dart';
+import '../models/panel_log_cleanup_receipt.dart';
 import 'panel_action_store.dart';
 import 'panel_api_client.dart';
 
@@ -30,6 +31,7 @@ class PanelActionReceipt {
     this.directoryDelete,
     this.scriptTransfer,
     this.environment,
+    this.logCleanup,
   });
 
   final PanelActionRecord record;
@@ -50,6 +52,7 @@ class PanelActionReceipt {
   final PanelDirectoryDeleteReceipt? directoryDelete;
   final PanelScriptTransferReceipt? scriptTransfer;
   final PanelEnvironmentReceipt? environment;
+  final PanelLogCleanupReceipt? logCleanup;
   final List<({String targetId, String status})> results;
 
   factory PanelActionReceipt.fromJson(Object? value, PanelActionRecord record) {
@@ -57,6 +60,17 @@ class PanelActionReceipt {
       throw const FormatException('原操作查询响应无效');
     }
     final row = value['receipt'];
+    if (record.kind == 'log_cleanup') {
+      final cleanup = PanelLogCleanupReceipt.fromJson(row, record.requestId);
+      return PanelActionReceipt(
+        record: record,
+        state: cleanup.status == 'unknown' ? 'unknown' : cleanup.state,
+        saved: null,
+        results: const [],
+        action: cleanup.action,
+        logCleanup: cleanup,
+      );
+    }
     if (record.kind == 'environment') {
       final environment = PanelEnvironmentReceipt.fromJson(
         row,
@@ -367,6 +381,7 @@ class PanelActionRecoveryManager {
       'script_transfer' =>
         '/api/scripts/transfer-action-requests/${record.requestId}',
       'environment' => '/api/deps/action-requests/${record.requestId}',
+      'log_cleanup' => '/api/logs/cleanup/action-requests/${record.requestId}',
       'global_env' => '/api/env/action-requests/${record.requestId}',
       'config_save' => '/api/config/action-requests/save/${record.requestId}',
       'config_apply' => '/api/config/action-requests/apply/${record.requestId}',

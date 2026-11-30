@@ -27,7 +27,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: liyw0205/fls
-          ref: 69e839e76765c62dadae5d093f07bac8fa5e80cf
+          ref: b9a32e0ec38c504d5be05c573a018e2ad6653079
           path: .fls-pair
           persist-credentials: false
       - name: Check out exact older FLS for compatibility
@@ -78,6 +78,11 @@ jobs:
           FLS_PAIR_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-legacy
       - name: Verify original environment action recovery
         run: flutter test test/panel_environment_recovery_test.dart test/panel_environment_recovery_view_test.dart test/panel_environment_dispatch_view_test.dart test/panel_environment_pair_test.dart test/panel_runtime_deps_manager_test.dart test/panel_runtime_deps_view_test.dart test/panel_environment_layout_test.dart
+        env:
+          FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
+          FLS_PAIR_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-legacy
+      - name: Verify original log cleanup recovery and explicit observation
+        run: flutter test test/panel_log_cleanup_recovery_test.dart test/panel_log_cleanup_recovery_view_test.dart test/panel_log_cleanup_pair_test.dart test/panel_log_cleanup_manager_test.dart test/panel_log_cleanup_view_test.dart
         env:
           FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
           FLS_PAIR_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-legacy

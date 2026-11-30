@@ -27,6 +27,7 @@ class PanelActionRecord {
     'script_directory_delete',
     'script_transfer',
     'environment',
+    'log_cleanup',
     'global_env',
     'config_save',
     'config_apply',

@@ -2,17 +2,23 @@ import 'dart:convert';
 import 'dart:math';
 
 import '../models/panel_log_cleanup.dart';
+import '../models/panel_log_cleanup_receipt.dart';
 import '../models/panel_records.dart';
 import 'panel_api_client.dart';
+import 'panel_log_cleanup_actions.dart';
 
 class PanelLogCleanupOperation {
   PanelLogCleanupOperation._(this.requestId, this.preview);
   final String requestId;
   final PanelLogCleanupPreview preview;
   PanelLogCleanupResult? _result;
+  PanelLogCleanupReceipt? _receipt;
+  bool? _recorded;
   bool _submitted = false;
   int _generation = 0;
   PanelLogCleanupResult? get result => _result;
+  PanelLogCleanupReceipt? get receipt => _receipt;
+  bool get usesReceipts => _recorded == true;
 }
 
 class PanelLogCleanupRecovery {
@@ -24,7 +30,9 @@ class PanelLogCleanupRecovery {
       List.unmodifiable(_operations.values.toList().reversed);
 
   void clearCompleted() => _operations.removeWhere(
-    (_, operation) => operation.result?.status == 'completed',
+    (_, operation) => operation.usesReceipts
+        ? operation.receipt?.status == 'completed'
+        : operation.result?.status == 'completed',
   );
 }
 
@@ -42,14 +50,17 @@ class PanelLogCleanupManager {
   final String panelId;
   final String panelLabel;
   final PanelLogCleanupRecovery recovery;
+  late final actions = PanelLogCleanupActions(_api);
   final Map<String, PanelLogCleanupPreview> _previews = {};
   PanelLogCleanupCapabilities? _capabilities;
 
-  Future<PanelLogCleanupCapabilities> capabilities() async {
+  Future<PanelLogCleanupCapabilities> capabilities({
+    void Function()? beforeAcceptResponse,
+  }) async {
     const path = '/api/logs/cleanup/capabilities';
     try {
       return _capabilities = PanelLogCleanupCapabilities.fromJson(
-        await _api.getJson(path),
+        await _api.getJson(path, beforeAcceptResponse: beforeAcceptResponse),
       );
     } on PanelApiException catch (error) {
       if (error.statusCode != 404) rethrow;
@@ -62,7 +73,15 @@ class PanelLogCleanupManager {
   Future<PanelLogCleanupPreview> preview({
     List<PanelLogFile> files = const [],
     List<String> groups = const [],
+    void Function()? beforeDispatch,
   }) async {
+    final guard = _api.captureMutationDispatch();
+    void check() {
+      guard();
+      beforeDispatch?.call();
+    }
+
+    check();
     if (files.isEmpty == groups.isEmpty ||
         files.length > 200 ||
         groups.length > 20 ||
@@ -83,7 +102,9 @@ class PanelLogCleanupManager {
         groups.toSet().length != groups.length) {
       throw ArgumentError('日志清理选择或文件版本无效');
     }
-    final limits = _capabilities ?? await capabilities();
+    final limits =
+        _capabilities ?? await capabilities(beforeAcceptResponse: check);
+    check();
     if (!limits.supported) throw const PanelApiException('当前面板不支持日志清理');
     if (files.length > limits.maxFiles || groups.length > limits.maxGroups) {
       throw ArgumentError('日志清理选择超过面板限制');
@@ -91,14 +112,19 @@ class PanelLogCleanupManager {
     const path = '/api/logs/cleanup/preview';
     try {
       final preview = PanelLogCleanupPreview.fromJson(
-        await _api.postJson(path, {
-          if (files.isNotEmpty)
-            'files': [
-              for (final file in files)
-                {'filename': file.filename, 'version': file.version},
-            ],
-          if (groups.isNotEmpty) 'groups': groups,
-        }),
+        await _api.postJson(
+          path,
+          {
+            if (files.isNotEmpty)
+              'files': [
+                for (final file in files)
+                  {'filename': file.filename, 'version': file.version},
+              ],
+            if (groups.isNotEmpty) 'groups': groups,
+          },
+          beforeSend: check,
+          beforeAcceptResponse: check,
+        ),
       );
       final expected = {for (final file in files) file.filename: file.version};
       if (preview.items.length > limits.maxFiles ||
@@ -149,13 +175,46 @@ class PanelLogCleanupManager {
     return operation;
   }
 
-  Future<PanelLogCleanupResult> submit(
-    PanelLogCleanupOperation operation,
-  ) async {
+  Future<void> submit(
+    PanelLogCleanupOperation operation, {
+    void Function()? beforeDispatch,
+  }) async {
     _owned(operation);
     if (operation._submitted) throw StateError('请查询原日志清理请求，不能重复提交');
     operation._submitted = true;
-    return _result(
+    final guard = _api.captureMutationDispatch();
+    void check() {
+      guard();
+      beforeDispatch?.call();
+    }
+
+    operation._recorded = await actions.prepare(
+      operation.requestId,
+      beforeDispatch: check,
+    );
+    check();
+    if (operation.usesReceipts) {
+      final payload = await _api.postJson(
+        '/api/logs/cleanup',
+        {
+          'request_id': operation.requestId,
+          'preview_id': operation.preview.id,
+          'digest': operation.preview.digest,
+          'record_result': true,
+        },
+        beforeSend: check,
+        beforeAcceptResponse: check,
+        onDispatch: () => actions.markDispatchAttempt(operation.requestId),
+      );
+      operation._receipt = actions.parse(
+        payload,
+        operation.requestId,
+        'delete',
+        operation.requestId,
+      );
+      return;
+    }
+    await _result(
       operation,
       '/api/logs/cleanup',
       body: {
@@ -163,23 +222,60 @@ class PanelLogCleanupManager {
         'preview_id': operation.preview.id,
         'digest': operation.preview.digest,
       },
+      beforeDispatch: check,
     );
   }
 
-  Future<PanelLogCleanupResult> query(PanelLogCleanupOperation operation) {
+  bool releaseUnsent(PanelLogCleanupOperation operation) {
     _owned(operation);
+    if (actions.dispatchAttempted(operation.requestId)) return false;
+    recovery._operations.remove(operation.requestId);
+    if (!operation.preview.expired) {
+      _previews[operation.preview.id] = operation.preview;
+    }
+    return true;
+  }
+
+  Future<PanelLogCleanupReceipt> queryOriginal(
+    PanelLogCleanupOperation operation, {
+    void Function()? beforeAcceptResponse,
+  }) async {
+    _owned(operation);
+    if (!operation.usesReceipts) throw StateError('旧面板仅支持会话内清理记录');
+    final generation = ++operation._generation;
+    final receipt = await actions.original(
+      operation.requestId,
+      beforeAcceptResponse: beforeAcceptResponse,
+    );
+    beforeAcceptResponse?.call();
+    if (generation == operation._generation) operation._receipt = receipt;
+    return receipt;
+  }
+
+  Future<PanelLogCleanupResult> query(
+    PanelLogCleanupOperation operation, {
+    void Function()? beforeAcceptResponse,
+  }) {
+    _owned(operation);
+    if (operation.usesReceipts) throw StateError('请查询独立原清理结果');
     return _result(
       operation,
       '/api/logs/cleanup/requests/${operation.requestId}',
+      beforeDispatch: beforeAcceptResponse,
     );
   }
 
-  Future<PanelLogCleanupResult> reconcile(PanelLogCleanupOperation operation) {
+  Future<PanelLogCleanupResult> reconcile(
+    PanelLogCleanupOperation operation, {
+    void Function()? beforeDispatch,
+  }) {
     _owned(operation);
+    if (operation.usesReceipts) throw StateError('现场核对需要独立的新请求与确认');
     return _result(
       operation,
       '/api/logs/cleanup/requests/${operation.requestId}/reconcile',
       body: const {},
+      beforeDispatch: beforeDispatch,
     );
   }
 
@@ -191,12 +287,20 @@ class PanelLogCleanupManager {
     PanelLogCleanupOperation operation,
     String path, {
     Map<String, Object?>? body,
+    void Function()? beforeDispatch,
   }) async {
     final generation = ++operation._generation;
     try {
       final payload = body == null
-          ? await _api.getJson(path)
-          : await _api.postJson(path, body);
+          ? await _api.getJson(path, beforeAcceptResponse: beforeDispatch)
+          : await _api.postJson(
+              path,
+              body,
+              beforeSend: beforeDispatch,
+              beforeAcceptResponse: beforeDispatch,
+              onDispatch: () =>
+                  actions.markDispatchAttempt(operation.requestId),
+            );
       final result = PanelLogCleanupResult.fromJson(
         payload,
         requestId: operation.requestId,

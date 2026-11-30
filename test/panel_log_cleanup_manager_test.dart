@@ -108,7 +108,8 @@ void main() {
       final preview = await manager.preview(files: files());
       final operation = manager.prepare(preview);
       expect(manager.recovery.operations.single, same(operation));
-      expect((await manager.submit(operation)).counts['busy'], 1);
+      await manager.submit(operation);
+      expect(operation.result!.counts['busy'], 1);
       expect((await manager.query(operation)).counts['deleted'], 1);
       await expectLater(manager.submit(operation), throwsStateError);
       expect(() => manager.prepare(preview), throwsStateError);
@@ -319,7 +320,8 @@ void main() {
       final operation = manager.prepare(
         await manager.preview(groups: ['Workers']),
       );
-      expect((await manager.submit(operation)).status, 'unknown');
+      await manager.submit(operation);
+      expect(operation.result!.status, 'unknown');
       final other = managerFor(api);
       expect(() => other.query(operation), throwsArgumentError);
       expect(

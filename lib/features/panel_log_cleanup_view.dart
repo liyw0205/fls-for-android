@@ -7,6 +7,7 @@ import '../models/panel_log_cleanup.dart';
 import '../models/panel_records.dart';
 import '../services/panel_api_client.dart';
 import '../services/panel_log_cleanup_manager.dart';
+import 'panel_log_cleanup_recovery.dart';
 
 class PanelLogCleanupView extends StatefulWidget {
   const PanelLogCleanupView({
@@ -89,7 +90,17 @@ class _PanelLogCleanupViewState extends State<PanelLogCleanupView>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!mounted) return;
-    setState(() => _background = state != AppLifecycleState.resumed);
+    _generation++;
+    setState(() {
+      _background = state != AppLifecycleState.resumed;
+      _busy = false;
+      final operation = _operation;
+      if (operation != null &&
+          widget.manager.owns(operation) &&
+          widget.manager.releaseUnsent(operation)) {
+        _operation = null;
+      }
+    });
     if (_background) _closeDialog();
   }
 
@@ -102,7 +113,13 @@ class _PanelLogCleanupViewState extends State<PanelLogCleanupView>
   }
 
   bool _current(int generation) =>
-      mounted && _authorized && generation == _generation;
+      mounted && _authorized && !_background && generation == _generation;
+
+  void _check(int generation) {
+    if (!_current(generation) || ModalRoute.of(context)?.isCurrent != true) {
+      throw const PanelApiException('页面状态已变化，已忽略迟到响应');
+    }
+  }
 
   void _closeDialog() {
     final route = _confirmationRoute;
@@ -150,7 +167,9 @@ class _PanelLogCleanupViewState extends State<PanelLogCleanupView>
       _unsupported = false;
     });
     try {
-      final capabilities = await manager.capabilities();
+      final capabilities = await manager.capabilities(
+        beforeAcceptResponse: () => _check(generation),
+      );
       if (!_current(generation)) return;
       if (!capabilities.supported) {
         setState(() => _unsupported = true);
@@ -159,6 +178,7 @@ class _PanelLogCleanupViewState extends State<PanelLogCleanupView>
       final preview = await manager.preview(
         files: widget.files,
         groups: widget.groups,
+        beforeDispatch: () => _check(generation),
       );
       if (!_current(generation)) return;
       setState(() => _preview = preview);
@@ -218,9 +238,17 @@ class _PanelLogCleanupViewState extends State<PanelLogCleanupView>
     try {
       final operation = manager.prepare(preview);
       setState(() => _operation = operation);
-      await manager.submit(operation);
+      await manager.submit(operation, beforeDispatch: () => _check(generation));
       if (_current(generation)) setState(() {});
     } catch (error) {
+      final operation = _operation;
+      if (identical(manager, widget.manager) &&
+          operation != null &&
+          manager.owns(operation) &&
+          manager.releaseUnsent(operation) &&
+          _current(generation)) {
+        setState(() => _operation = null);
+      }
       await _fail(error, generation);
     } finally {
       if (_current(generation)) setState(() => _busy = false);
@@ -238,9 +266,20 @@ class _PanelLogCleanupViewState extends State<PanelLogCleanupView>
     });
     try {
       if (reconcile) {
-        await manager.reconcile(operation);
+        await manager.reconcile(
+          operation,
+          beforeDispatch: () => _check(generation),
+        );
+      } else if (operation.usesReceipts) {
+        await manager.queryOriginal(
+          operation,
+          beforeAcceptResponse: () => _check(generation),
+        );
       } else {
-        await manager.query(operation);
+        await manager.query(
+          operation,
+          beforeAcceptResponse: () => _check(generation),
+        );
       }
       if (_current(generation)) setState(() {});
     } catch (error) {
@@ -250,13 +289,50 @@ class _PanelLogCleanupViewState extends State<PanelLogCleanupView>
     }
   }
 
+  Future<void> _confirmLegacyObservation() async {
+    if (!_canAct || _operation == null) return;
+    final generation = _generation;
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final route = DialogRoute<bool>(
+      context: context,
+      themes: InheritedTheme.capture(from: context, to: navigator.context),
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('确认核对未知目标'),
+        content: const Text('只观察原清理目标是否缺失或变化。旧面板会更新清理记录，观察结果不能证明原次删除成功。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('确认核对'),
+          ),
+        ],
+      ),
+    );
+    setState(() {
+      _confirming = true;
+      _confirmationRoute = route;
+    });
+    final confirmed = await navigator.push<bool>(route);
+    if (!identical(_confirmationRoute, route)) return;
+    _confirmationRoute = null;
+    if (!_current(generation)) return;
+    setState(() => _confirming = false);
+    if (confirmed == true && _canAct) await _query(reconcile: true);
+  }
+
   @override
   Widget build(BuildContext context) {
     final operation = _operation;
     final preview = _preview;
     final result = operation?.result;
-    final items =
-        result?.items ?? preview?.items ?? const <PanelLogCleanupItem>[];
+    final recorded = operation?.usesReceipts == true;
+    final items = recorded
+        ? const <PanelLogCleanupItem>[]
+        : result?.items ?? preview?.items ?? const <PanelLogCleanupItem>[];
     return Scaffold(
       appBar: AppBar(
         title: Text(operation == null ? '日志清理' : '清理结果'),
@@ -303,7 +379,7 @@ class _PanelLogCleanupViewState extends State<PanelLogCleanupView>
                             ),
                           ),
                         if (_unsupported) const Text('当前面板不支持日志清理'),
-                        if (preview != null) ...[
+                        if (preview != null && !recorded) ...[
                           Text(
                             '${preview.items.length} 个文件 · ${_bytes(preview.totalBytes)}',
                           ),
@@ -314,7 +390,17 @@ class _PanelLogCleanupViewState extends State<PanelLogCleanupView>
                               '预检查有效至 ${DateTime.fromMillisecondsSinceEpoch((preview.expiresAt * 1000).round()).toLocal().toString().substring(0, 19)}',
                             ),
                         ],
-                        if (operation != null) ...[
+                        if (recorded)
+                          PanelLogCleanupRecoveryView(
+                            key: ValueKey(operation!.requestId),
+                            actions: widget.manager.actions,
+                            requestId: operation.requestId,
+                            initialReceipt: operation.receipt,
+                            isCurrent: () =>
+                                mounted && _authorized && !_background,
+                            onUnauthorized: widget.onUnauthorized,
+                          ),
+                        if (operation != null && !recorded) ...[
                           const SizedBox(height: 8),
                           Text(
                             result?.status == 'completed'
@@ -347,18 +433,19 @@ class _PanelLogCleanupViewState extends State<PanelLogCleanupView>
                                 icon: const Icon(Icons.delete_outline),
                                 label: const Text('确认清理'),
                               ),
-                            if (operation != null)
+                            if (operation != null && !recorded)
                               OutlinedButton.icon(
                                 onPressed: _canAct ? () => _query() : null,
                                 icon: const Icon(Icons.refresh),
                                 label: const Text('查询原请求'),
                               ),
                             if (operation != null &&
+                                !recorded &&
                                 result?.status != 'completed' &&
                                 result?.status != 'missing')
                               OutlinedButton.icon(
                                 onPressed: _canAct
-                                    ? () => _query(reconcile: true)
+                                    ? _confirmLegacyObservation
                                     : null,
                                 icon: const Icon(Icons.fact_check_outlined),
                                 label: const Text('核对未知目标'),

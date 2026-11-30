@@ -226,7 +226,7 @@ class PanelLogCleanupResult {
   factory PanelLogCleanupResult.fromJson(
     Object? payload, {
     required String requestId,
-    required PanelLogCleanupPreview preview,
+    PanelLogCleanupPreview? preview,
   }) {
     final root = _map(payload);
     final row = _map(root['request']);
@@ -260,20 +260,27 @@ class PanelLogCleanupResult {
         false,
       );
     }
-    if (row['preview_id'] != preview.id ||
-        row['digest'] != preview.digest ||
+    if (!validLogCleanupId(row['preview_id']) ||
+        !validLogCleanupId(row['digest'], length: 64) ||
+        (preview != null &&
+            (row['preview_id'] != preview.id ||
+                row['digest'] != preview.digest)) ||
         row['reconciled'] is! bool) {
       throw const FormatException('日志清理回执与预检查不匹配');
     }
     _time(row['created_at']);
     final items = _items(row['items']);
-    final expected = {for (final item in preview.items) item.filename: item};
-    if (items.length != expected.length ||
-        items.any(
-          (item) =>
-              !expected.containsKey(item.filename) ||
-              !item.sameTarget(expected[item.filename]!),
-        ) ||
+    final expected = {
+      if (preview != null)
+        for (final item in preview.items) item.filename: item,
+    };
+    if (preview != null &&
+            (items.length != expected.length ||
+                items.any(
+                  (item) =>
+                      !expected.containsKey(item.filename) ||
+                      !item.sameTarget(expected[item.filename]!),
+                )) ||
         logCleanupOutcomes.any(
           (key) =>
               counts[key] != items.where((item) => item.status == key).length,
