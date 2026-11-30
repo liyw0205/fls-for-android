@@ -61,6 +61,7 @@ void main() {
         tester.view.viewInsets = FakeViewPadding(bottom: size.height / 3);
         await tester.pumpAndSettle();
         await focusScriptField(tester, confirmation);
+        await tester.pumpAndSettle();
         await tapScriptControl(tester, find.text('保存并登录'));
         await tester.pumpAndSettle();
         expect(find.text('两次输入不一致'), findsOneWidget);
@@ -68,6 +69,7 @@ void main() {
         await revealScriptControl(tester, find.text('两次输入不一致'));
         await captureScriptLayout(tester, key, '$prefix-validation-keyboard');
         await tester.enterText(confirmation, 'original-token');
+        await tester.pumpAndSettle();
         await tapScriptControl(tester, find.text('保存并登录'));
         await pumpUntilFound(tester, find.text('使用原 Token 登录核对'));
         tester.view.resetViewInsets();
