@@ -77,7 +77,7 @@ jobs:
           FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
           FLS_PAIR_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-legacy
       - name: Verify original environment action recovery
-        run: flutter test test/panel_environment_recovery_test.dart test/panel_environment_recovery_view_test.dart test/panel_environment_pair_test.dart test/panel_runtime_deps_manager_test.dart test/panel_runtime_deps_view_test.dart test/panel_environment_layout_test.dart
+        run: flutter test test/panel_environment_recovery_test.dart test/panel_environment_recovery_view_test.dart test/panel_environment_dispatch_view_test.dart test/panel_environment_pair_test.dart test/panel_runtime_deps_manager_test.dart test/panel_runtime_deps_view_test.dart test/panel_environment_layout_test.dart
         env:
           FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
           FLS_PAIR_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-legacy
