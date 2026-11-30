@@ -1,5 +1,10 @@
 # FLS APP 全量原生前端路线
 
+测试跟进`2db40df` / Android `46352610259`已完整通过22项点击专项、1752项及APK，
+在原控制/本机脚本场景关闭两处旧hit-test警告，产品版本不变。全量2228图的基础
+检查、APP更新/首次设置/本机环境管理画面等证据缺口见[验收清单](APP-RENDERING-ACCEPTANCE.md)；
+下一批拉取/导入恢复已冻结v1契约，尚未实现。总Goal及main门槛不变。
+
 本批目录删除与显式继续已完整配对验证：FLS `578518d` / `.16`配APP
 `1e702c7` / `.139+153`，Android
 [46349542212](https://github.com/liyw0205/fls-for-android/actions/runs/46349542212)

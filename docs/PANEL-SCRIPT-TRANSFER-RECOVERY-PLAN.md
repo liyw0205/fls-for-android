@@ -61,6 +61,70 @@ FLS `routes/scripts/native_pull.py`、`native_repo_pull.py`、`native_import.py`
 最终路由、字段白名单、取消状态及保留数值须在服务实现前补入本规格，并实码追踪
 所有受理、线程启动、发布、异常、取消和回执失败分支；本文不提前宣称supported。
 
+## 冻结的v1契约与实施边界
+
+以下为下一批实现契约，当前基线尚未提供这些接口或字段。
+
+| 接口 | 约定 |
+| --- | --- |
+| `GET /api/scripts/transfer-action-capabilities` | `ok`及`capabilities`；v1明确返回`version: 1`、`original_results: true`、三种transport和`start/cancel`动作、`max_records: 4096`、`max_record_bytes: 16384`、`automatic_expiry: false`。仅全部六条写路径接入后开放能力 |
+| `GET /api/scripts/transfer-action-requests/<request_id>` | `ok: true`及`receipt`；只读独立签名记录，缺失404、无效ID400、损坏/不可读503；200中的unknown仍为未知 |
+| 现有file/repo开始POST | 原字段加`record_result: true`；显式协商，不能忽略错误flag。请求携带既有`X-FLS-Installation`，旧无flag客户端保持原契约 |
+| 现有import开始POST | multipart原字段`request_id/path`、单file，加唯一`record_result`且值严格为`true`；其他值、重复/未知字段拒绝，不能失败后去flag重传 |
+| 三种现有cancel POST | 新协议body严格为`request_id/record_result`，后者为bool true；目标job ID仍在URL。取消ID与开始ID不同，各自记录原次结果；旧空body行为保留 |
+
+公开`receipt`严格八字段：`request_id`、`kind: script_transfer`、`transport`（`file/repo/import`）、
+`action`（`start/cancel`）、`state`（`unknown/recorded`）、`status`、`job_id`、`code`。
+两个ID均为32位小写hex；尚未持久绑定作业时`job_id`为null，不猜作业ID。
+不返回时间、输入指纹、路径、URL、文件名或内容；手机沿用原五字段索引，kind为
+`script_transfer`。UI只能从原回执取得job ID，检查当前作业须另行明确触发。
+
+- prepared公开为`state: unknown/status: unknown/code: interrupted`，即使作业ID已绑定也
+  不表示执行完成。GET不会判断worker是否存活、读取历史或把当前目标补算为成功。
+- finished开始回执的status为`completed/failed/cancelled/rejected/unknown`；只有实际本次
+  发布完成并形成持久终态证据才能completed，code为`published`。拒绝/确定未启动与
+  开始后确定失败分别表达；发布或清理边界不明为unknown，不使用当前目标推断。
+- finished取消回执的status为`accepted/rejected/unknown`；accepted的code为
+  `cancel_requested`，只证明本次取消受理已持久化，不证明worker已停止。开始回执
+  的cancelled只能来自该worker确认取消后的终态；取消回执不能改写开始回执。
+- rejected的code限定为`invalid_request/target_exists/not_found/not_cancellable/busy/worker_start_failed`。
+  入参各类错误统一映射`invalid_request`，活动数量/父目录占用映射`busy`；原接口
+  仍可在直接响应中保留现有校验code。只有明确未开始副作用的分支才能rejected。
+- failed的code按transport限定：file为`download_failed/too_large/target_exists/path_changed`，
+  repo为`clone_failed/target_exists/path_changed`，import为`import_failed/too_large/target_exists`；
+  均须证明本次尚未发布。取消终态固定`cancelled`；unknown限定为
+  `interrupted/job_persistence_failed/cleanup_failed/publish_unknown`。未列出的状态、
+  错误或不符合阶段的组合拒绝解析，禁止透传异常文本、远端正文或任意历史字符串。
+
+记录位于`BASE_DIR/.script_transfer_requests`，独立于可恢复的data和scripts；单记录
+16KiB、最多4096份（prepared与finished合计），不自动过期、淘汰或随200条历史裁剪。
+达到上限拒绝新的副作用，已有ID仍可查询；不提供隐式清空或用旧ID再执行的入口。
+写入和容量预留用单一跨worker记录锁，保留原文件字节及签名校验。原结果GET不取
+写锁、不创建目录或身份。开始预留记录后释放记录锁，再进入现有作业域锁；
+允许域锁内写回记录，禁止持有记录锁反向等待域锁。
+
+import先设置现有65MiB请求上限；Werkzeug有界接收的临时流仅在当前请求内读取，
+在FLS显式上传暂存、作业历史写入或启动worker前完成输入摘要和prepared回执。
+摘要后复位临时流，沿用现有分块暂存/校验和清理；不把文件读入手机或服务端整块内存。
+接收中断、摘要失败及prepared失败均不得启动导入；APP已保存的索引仍查询原ID，
+没有回执也不能自动再上传。临时流和显式暂存的不同阶段分别测试，不能只测最终发布。
+
+### 已追踪的关键分支
+
+| 实码 | 新协议接入要求 |
+| --- | --- |
+| `native_pull.py:api_script_pull_submit/_run_pull/_finish_or_fail` | owner与历史保存前预留原记录；在线程启动前绑定job；实际publish后的直接证据单独收尾。`_finish_or_fail`目前可用`_target_matches`推断complete，禁止将该推断写入独立原回执 |
+| `native_repo_pull.py:api_script_repo_pull_submit/_run_clone/_finish_or_fail` | 复用原目录owner、stage和命令监管；对线程返回、publish和清理分别留证。原helper会用`_repo_target_matches`检查当前目标，不能作为独立原结果的来源 |
+| `native_import.py:api_script_import_submit/_run_import` | 表单校验/摘要/prepared/显式上传暂存/作业绑定/worker按序推进；file及ZIP/TAR两类publish均接入。`terminal`与实际发布意图分开，通用异常不能把发布后失联报告为确定未写入 |
+| 三个`api_*_cancel` | 先保存独立取消prepared，再在域锁内持久cancelling，最后记录受理；末次记录失败保留unknown。GET及重复ID不再调用cancel.set或保存cancelling |
+
+线程所需签名上下文显式作为内存参数传入，不把key保存到job历史或回执。
+进程退出后prepared维持unknown；旧Web的现场协调可继续使用原路径，新原结果GET
+不触发该协调。后端实现须逐分支测试后再宣称能力开放；本文冻结不计为已实现。
+完成发布后、写completed前还须同步本次目标及父目录，沿用已有Linux/Windows持久
+发布原语；同步失败仍未知。测试覆盖发布前后、目录同步及终态回执的各失败点，
+不能只以线程返回、历史保存成功或下载字节100%作为完成证据。
+
 ## APP接入与验证
 
 复用统一五字段索引和恢复列表，新增严格DTO及领域manager。multipart路径在任何

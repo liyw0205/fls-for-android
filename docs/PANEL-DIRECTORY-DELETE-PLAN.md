@@ -421,9 +421,11 @@ UI artifact `15345708350`的12张目录图已核对完整名字、尺寸及非�
 及双倍字体。未见明显文字相互重叠；320确认标题换行、正文使用滚动区，横屏正文
 需要滚动，确认/取消按钮保持可见。本次只计该页有限审阅，不替代全量视觉或用户验收。
 
-完整测试仍有两个既有hit-test警告：`panel_control_test.dart:345`的原请求核对按钮、
-`online_scripts_view_test.dart:223`的取消。下一轮须在各自原测试核对实际点击与后置条件，
-不能用新目录页通过来消除这些警告，也不能通过隐藏警告冒充有效操作。
+此目录批完整测试曾有两个既有hit-test警告：`panel_control_test.dart:345`的原请求核对按钮、
+`online_scripts_view_test.dart:223`的取消。后续`829aac2`严格断言复现20通过/2失败，
+`2db40df`修正各自展开/滚动及路由转场等待，Android `46352610259`通过22项点击专项、
+完整1752项/12份HTTP/APK，日志零hit-test警告；保留立即查询及取消计数/状态断言。
+该两项已关闭，准确失败和新artifact范围见[全量验收清单](APP-RENDERING-ACCEPTANCE.md)。
 
 后续接续[脚本拉取与导入恢复](PANEL-SCRIPT-TRANSFER-RECOVERY-PLAN.md)，
 不以目录删除单批替代其他M5、全量M6或M7发布验收。

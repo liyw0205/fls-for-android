@@ -5,7 +5,7 @@
 [任务保存规格](PANEL-TASK-SAVE-RECOVERY-PLAN.md)、[文件恢复方案](PANEL-FILE-RECOVERY-PLAN.md)
 和[改名恢复规格](PANEL-RENAME-RECOVERY-PLAN.md)。
 
-最新成功配对为`.16`/`.139`（FLS`578518d`/APP`1e702c7`）：Android [46349542212](https://github.com/liyw0205/fls-for-android/actions/runs/46349542212)全部1752项/APK、51/87/73/69/113/121/26项专项门禁及12份实际HTTP文件；Native `46345825383`全19 jobs及三打包成功。APK `15345928221`与12帧基础检查/有限实际审阅见[目录规格](PANEL-DIRECTORY-DELETE-PLAN.md)。旧hit-test警告仍需在原控制/在线脚本测试核对。入口覆盖及CI通过不代表全部操作、恢复和全量视觉验收完成。
+最新成功产品配对为`.16`/`.139`（FLS`578518d`/APP`1e702c7`）：Android [46349542212](https://github.com/liyw0205/fls-for-android/actions/runs/46349542212)全部1752项/APK、51/87/73/69/113/121/26项专项门禁及12份实际HTTP文件；Native `46345825383`全19 jobs及三打包成功。APK `15345928221`与12帧基础检查/有限实际审阅见[目录规格](PANEL-DIRECTORY-DELETE-PLAN.md)。测试跟进`2db40df`的Android `46352610259`通过22项点击专项及完整1752项/HTTP/APK，两处旧hit-test警告在原场景关闭；2228图基础检查与剩余M6缺口见[验收清单](APP-RENDERING-ACCEPTANCE.md)。入口覆盖及CI通过不代表全部操作、恢复和全量视觉验收完成。
 
 M6首批 APP `a8fcb47` / `.98+112` 已实做并验证五域导航、任务/合集及文件/在线脚本分组、管理入口、访问后状态保留、宽屏侧栏及外观选择，准确验证见 [工作区规格](PANEL-WORKSPACE-PLAN.md)。其他域持久恢复、全部适用Web操作与页面适配、正式签名及用户验收仍需逐项完成，不合并main、不正式发布。下文各批CI为对应历史证据。
 
