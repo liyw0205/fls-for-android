@@ -1,7 +1,7 @@
 # 面板目录递归删除
 
 本批属于M5剩余真实功能缺口。范围预览和工作区协调已进入后端develop并通过完整CI，
-删除执行器及APP仍未实现。
+删除执行器已有本机验证中的后端候选，尚未通过本轮双平台工作流；APP仍未接入。
 接续改名完整配对之后，先补FLS契约和回归，再接APP原生目录菜单及恢复页。
 全部通过之前不合并main。
 
@@ -242,7 +242,7 @@ EXE `46337639528`成功，三项正式发布job均skipped；完整
 
 ## 阶段2执行器的下一实施入口
 
-本节是待实现契约，不是已存在接口。工作区协调批已通过，下一批按以下顺序落地：
+本节保留执行器写码前的要求；后端候选实施结果见下节，APP及完整配对仍未完成：
 
 1. 冻结范围与持久记录。启动端在独占workspace下重新执行双遍扫描及引用核对，
    只接受与用户确认相同的revision；当前普通文件删除只是确认引用而不改写任务，
@@ -284,3 +284,91 @@ EXE `46337639528`成功，三项正式发布job均skipped；完整
 逐项意图/删除/fsync/回执各失败点、两worker同ID与新继续竞争、原GET零业务访问、
 原路径重建及旧Web兼容；再实现service/route。执行器通过后接APP生命周期、五字段
 索引、确认/进度/部分结果/新继续和真实新旧HTTP配对，不能只把API数量当作完成证据。
+
+## 持久执行器后端候选
+
+FLS `b3b266e` / `20261130.15`（220）实现如下契约，Native
+[46343409029](https://github.com/liyw0205/fls/actions/runs/46343409029)全部19 jobs成功，
+三打包`46343409032`、`46343408931`、`46343408891`成功，正式发布均跳过。
+原回执专项Linux184项/3平台跳过/430子用例、Windows178项/9平台跳过/428子用例通过。
+本批后续候选及APP接入见下一节，`.15`自身未声明能力。
+
+| 接口 | 精确用途 |
+| --- | --- |
+| `POST /api/scripts/directory-delete` | 严格接收`request_id/path/revision/confirm_references`；相同输入及ID只返回原回执，启动返回202、重复查询式提交返回200 |
+| `GET /api/scripts/directory-delete/requests/<request_id>` | 只读独立签名原结果，无现场、任务、Git或manifest访问 |
+| `GET /api/scripts/directory-delete/jobs/<job_id>` | 只读scope/checkpoint及不创建、不退休的owner lease探测，返回当前active与进度 |
+| `GET /api/scripts/directory-delete/jobs/<job_id>/remaining-preview` | 原worker结束后重新核对原剩余身份、内容及引用，返回新的确认revision，GET不修复或删除 |
+| `POST /api/scripts/directory-delete/jobs/<job_id>/continue` | 严格接收新的`request_id/revision/confirm_references`，保留原job及旧回执，新确认后才启动 |
+
+所有接口沿用会话、CSRF、安装身份及目录恢复门禁；拒绝重复JSON字段、额外字段和查询参数，
+请求体最多16KiB。旧普通文件DELETE不扩展为目录删除，旧Web业务保持兼容。
+
+完整scope位于BASE_DIR的`.script_directory_delete_jobs/<id>/scope.json`，严格白名单，
+8MiB上限；内容为版本、job ID、原相对路径、revision、total及现有双遍snapshot。
+snapshot沿用10000项/64层/512MiB/路径2MiB的预览上限。checkpoint独立16KiB，
+仅存job/request ID、绑定revision/total、后序cursor、phase、状态、错误码和时间。
+原请求位于BASE_DIR的`.script_directory_delete_requests/<id>.json`，16KiB上限，
+只存ID、delete/continue、输入HMAC、状态、已删除/总数、错误码及时间，不含路径/正文/指纹。
+三类记录使用分域HMAC、重复字段拒绝和原子发布；scope和终态原回执不可改写。
+读者可保留原子替换前已经打开且签名有效的旧检查点，不以链接数变成0误报损坏。
+
+worker沿用DirectoryJobLock身份及start_directory_job；新增可转移的独占workspace lease，
+由请求直接交接，持续到owner清理后释放。普通脚本写入/命令监管仍走前批共享协议。
+每16项在模型→任务文件发布锁内重新核对引用签名，不在锁内等待网络或外部进程；
+一次attempt最多120秒，达到上限留下部分现场，由用户明确新请求继续，不自动重启。
+引用变化停止，目录删除仅确认影响，不删除任务或清空配置。
+
+执行先写root_handoff意图，使用POSIX renameat2 NOREPLACE或Windows同卷写穿透move
+将根目录移到私有`tree`；不支持原子移动时先用私有探针拒绝，禁止copy后删。
+之后按冻结scope的后序cursor，逐项写交接意图、移动到私有`entry`、核对身份和内容，
+写删除意图、实际删除并等待相应目录持久化，再递增cursor。Windows删除按打开句柄核对
+并设置删除标记，POSIX只在独占owner控制的私有命名空间内unlink/rmdir。
+该边界保护面板受理的写者，不宣称阻止拥有同一OS账号/管理员权限的任意外部进程。
+Windows句柄行为和全部平台回归仍须由本轮Actions确认；物理断电未验证。
+
+中断于根或条目移动后、删除前可重新证明原对象再继续；中断于删除后但cursor落盘前，
+缺失条目保持`entry_unknown`，拒绝用“已不存在”补算成功。原路径重建、剩余对象改动、
+私有现场新增/替换均停止。已交接而未删的内容留在私有现场，不自动返回原位置或清理；
+本协议只提供核对后的显式继续，没有还原入口，也不承诺恢复已经删除的数据。
+prepared原回执始终是unknown；新continue不会把旧unknown或partial改成completed。
+
+测试先得到缺模块/路由404的Red，再实现records、transaction和HTTP流程。新增覆盖
+签名/字段/容量/发布失败、空/嵌套/只读对象、替换/新增/根重建、检查点丢失、引用变更、
+线程启动失败、请求返回后独占保持、真实子进程在根交接/删除后被杀，以及另一worker
+查询原ID不重放。审查复现读者已打开旧检查点后发生原子替换时的nlink=0竞争，
+独立Red后修正并保留签名/容量/多硬链接拒绝；owner门退休竞争亦有只读处理。
+本机四文件57项、74子用例通过，4项平台跳过；最终扩展八文件88项、110子用例通过，
+1项平台跳过。平台结果见本节开头，不把后端独立结果计为APP完整交付。
+
+## APP接入与收尾竞态候选
+
+FLS `578518d` / `20261130.16`（221）新增只读认证能力
+`GET /api/scripts/directory-delete/capabilities`，返回`ok:true,directory_delete:1`，
+复用安装身份和恢复门禁，拒绝额外查询参数，不扫描目录或创建删除记录。
+当前Native `46345825383`及APP配对结果仍须核对，不能把上一SHA的通过结果移用。
+
+本机追加回归发现两处收尾竞争，原四文件结果为56通过/2失败/4跳过：
+owner身份先退休、交接工作区锁后释放，会让刚显示停止的作业立即继续得到busy；
+门文件在路径查找到stat之间退休，可观察到链接数0并误报记录损坏。
+两处均新增确定性Red再修正：目标及其finally清理结束后先释放交接工作区锁，
+再退休owner身份；目录恢复锁仍覆盖owner收尾。只读probe仅在复核门文件已消失时
+接受此退休观察，异常替换/链接仍拒绝，不创建、退休或修复门文件。
+最终六文件88项/131子用例通过，4项平台跳过；发布说明2项通过。
+
+APP `.139+153`候选增加独立严格DTO、manager、文件目录菜单及原操作记录入口。
+初始预览展示目录、完整条目/文件/目录数量、字节数及最多200项任务引用；有引用时
+必须勾选影响，再用可滚动确认框明确删除。原次结果和当前作业进度分开展示。
+每次确认使用新请求ID，沿用手机五字段索引先保存再派发，不存路径/正文/范围SHA。
+原结果GET不检查现场；重进恢复页只查询原回执，当前作业由独立按钮核对。
+当前作业仅前台每2秒刷新，最多60次；后台/切面板/身份变化废弃延迟响应与确认。
+继续必须在原worker停止后重新预览剩余范围，再确认并记录新ID；旧partial/unknown
+回执不被继续完成改写。未知删除条目不提供继续按钮，不承诺取消或找回已删数据。
+
+新增单测/Widget及实际新旧HTTP配对候选，固定`.16`与旧`ec318d8`，加入Android专项。
+本机夹具自测已通过新旧版本：新端3POST/5项实际删除、3独立终态原回执、继续后旧
+partial不变、原路径重建后原GET不读现场且新对象保留；任务和其他文件字节不变。
+旧版仅能力404，零POST/零删除/零手机索引。夹具首轮将路径词partial与合法status
+同名误判为隐私泄露，改为禁止路径字段/目录内文件名/正文/revision，未放宽业务断言。
+Flutter实际运行、全部既有HTTP配对、截图审阅及新APK仍以新CI为准；旧成功APK
+`b025ef8` / `.138+152`继续保留为已验证基线，暂不标记新候选通过。

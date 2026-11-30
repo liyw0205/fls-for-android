@@ -9,6 +9,8 @@ import '../services/panel_action_store.dart';
 import '../services/panel_api_client.dart';
 import '../services/panel_script_files_manager.dart';
 import 'panel_script_rename_recovery_view.dart';
+import 'panel_directory_delete_view.dart';
+import '../services/panel_directory_delete_manager.dart';
 
 class PanelActionRecoveryView extends StatefulWidget {
   const PanelActionRecoveryView({
@@ -150,6 +152,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
     'task_save' => '任务新建或编辑',
     'script_file' => '文件新建、编辑或删除',
     'script_rename' => '改名与恢复操作',
+    'script_directory_delete' => '目录删除',
     'global_env' => '全局变量操作',
     'config_save' => '保存应用配置',
     'config_apply' => '应用已保存配置',
@@ -177,6 +180,22 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
           manager: files,
           requestId: receipt.record.requestId,
           operationId: receipt.scriptRename!.operationId,
+          installationId: receipt.record.installationId,
+          isCurrent: () =>
+              mounted && _active && identical(widget.manager, manager),
+          onUnauthorized: widget.onUnauthorized,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openDirectoryDelete(PanelActionReceipt receipt) async {
+    final manager = widget.manager;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => PanelDirectoryDeleteView(
+          manager: PanelDirectoryDeleteManager(manager.api),
+          requestId: receipt.record.requestId,
           installationId: receipt.record.installationId,
           isCurrent: () =>
               mounted && _active && identical(widget.manager, manager),
@@ -304,6 +323,19 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                             ),
                           ),
                         if (receipt != null) ...[
+                          if (receipt.directoryDelete case final deletion?) ...[
+                            Text(deletion.label),
+                            Text(
+                              '原次已确认删除 ${deletion.deleted} / ${deletion.total} 项',
+                            ),
+                            TextButton.icon(
+                              onPressed: _active && _busy == null
+                                  ? () => _openDirectoryDelete(receipt)
+                                  : null,
+                              icon: const Icon(Icons.folder_delete_outlined),
+                              label: const Text('查看目录删除'),
+                            ),
+                          ],
                           if (receipt.scriptRename case final rename?) ...[
                             Text(rename.actionLabel),
                             Text(rename.resultLabel),

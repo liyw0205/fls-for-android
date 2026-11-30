@@ -282,6 +282,12 @@ class PanelApiClient {
       return 'task_save';
     }
     if (method != 'POST') return null;
+    if (route == '/api/scripts/directory-delete' ||
+        RegExp(
+          r'^/api/scripts/directory-delete/jobs/[a-f0-9]{32}/continue$',
+        ).hasMatch(route)) {
+      return 'script_directory_delete';
+    }
     if (body is Map &&
         body['record_result'] == true &&
         (route == '/api/scripts/rename' ||
@@ -328,7 +334,12 @@ class PanelApiClient {
     }
     final installation = await fetchInstallationIdentity();
     if (installation == null) {
-      if ({'task_save', 'script_file', 'script_rename'}.contains(kind)) {
+      if ({
+        'task_save',
+        'script_file',
+        'script_rename',
+        'script_directory_delete',
+      }.contains(kind)) {
         throw const PanelApiException('无法记录操作的面板身份，未提交操作');
       }
       return null;

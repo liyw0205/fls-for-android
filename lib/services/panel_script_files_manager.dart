@@ -4,11 +4,14 @@ import '../models/panel_script_rename_receipt.dart';
 import 'panel_action_recovery.dart';
 import 'panel_action_store.dart';
 import 'panel_api_client.dart';
+import 'panel_directory_delete_manager.dart';
 
 class PanelScriptFilesManager {
   PanelScriptFilesManager(this._api);
 
   final PanelApiClient _api;
+  PanelDirectoryDeleteManager get directoryDeletion =>
+      PanelDirectoryDeleteManager(_api);
   ({String requestId, bool recorded})? _lastFileProtocol;
   ({String requestId, bool recorded})? _lastRenameProtocol;
 

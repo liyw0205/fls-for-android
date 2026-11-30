@@ -24,6 +24,7 @@ class PanelActionRecord {
     'task_save',
     'script_file',
     'script_rename',
+    'script_directory_delete',
     'global_env',
     'config_save',
     'config_apply',

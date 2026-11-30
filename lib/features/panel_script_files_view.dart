@@ -14,6 +14,7 @@ import 'panel_script_debug_view.dart';
 import 'panel_script_import_view.dart';
 import 'panel_script_pull_view.dart';
 import 'panel_script_rename_recovery_view.dart';
+import 'panel_directory_delete_view.dart';
 
 class PanelScriptFilesView extends StatefulWidget {
   const PanelScriptFilesView({
@@ -66,6 +67,25 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView>
       identical(widget.manager, manager);
 
   Future<void> refresh() => _load(page: _data?.page ?? 1);
+
+  Future<void> _deleteDirectory(PanelScriptFileItem item) async {
+    if (!_canWrite) return;
+    final manager = widget.manager;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => PanelDirectoryDeleteView(
+          manager: manager.directoryDeletion,
+          path: item.path,
+          isCurrent: () =>
+              mounted && _foreground && identical(widget.manager, manager),
+          onUnauthorized: widget.onUnauthorized,
+        ),
+      ),
+    );
+    if (mounted && _foreground && identical(widget.manager, manager)) {
+      await refresh();
+    }
+  }
 
   @override
   void initState() {
@@ -779,6 +799,9 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView>
                         onSelected: (action) {
                           if (action == 'rename') _rename(item);
                           if (action == 'delete') _delete(item);
+                          if (action == 'delete_directory') {
+                            _deleteDirectory(item);
+                          }
                         },
                         itemBuilder: (_) => [
                           const PopupMenuItem(
@@ -789,6 +812,11 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView>
                             const PopupMenuItem(
                               value: 'delete',
                               child: Text('删除文件'),
+                            ),
+                          if (item.isDirectory)
+                            const PopupMenuItem(
+                              value: 'delete_directory',
+                              child: Text('删除目录'),
                             ),
                         ],
                         icon: const Icon(Icons.more_vert),
