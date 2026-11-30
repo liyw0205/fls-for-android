@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../models/panel_script_pull.dart';
 import '../services/panel_api_client.dart';
 import '../services/panel_script_pull_manager.dart';
+import 'panel_script_transfer_recovery.dart';
 
 class PanelScriptPullView extends StatefulWidget {
   const PanelScriptPullView({
@@ -22,7 +23,8 @@ class PanelScriptPullView extends StatefulWidget {
   State<PanelScriptPullView> createState() => _PanelScriptPullViewState();
 }
 
-class _PanelScriptPullViewState extends State<PanelScriptPullView> {
+class _PanelScriptPullViewState extends State<PanelScriptPullView>
+    with WidgetsBindingObserver {
   final _urlController = TextEditingController();
   final _nameController = TextEditingController();
   final _scrollController = ScrollController();
@@ -35,6 +37,9 @@ class _PanelScriptPullViewState extends State<PanelScriptPullView> {
   bool _repositoryMode = false;
   String? _error;
   String? _pendingRequestId;
+  String? _lastRequestId;
+  int _contextGeneration = 0;
+  bool _active = true;
   bool _loading = true;
   bool _submitting = false;
   bool _refreshing = false;
@@ -43,11 +48,14 @@ class _PanelScriptPullViewState extends State<PanelScriptPullView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_loadInitial());
   }
 
   @override
   void dispose() {
+    _contextGeneration++;
+    WidgetsBinding.instance.removeObserver(this);
     _pollTimer?.cancel();
     _refreshGeneration++;
     _urlController.dispose();
@@ -56,7 +64,52 @@ class _PanelScriptPullViewState extends State<PanelScriptPullView> {
     super.dispose();
   }
 
+  bool _current(PanelScriptPullManager manager, int generation) =>
+      mounted &&
+      _active &&
+      identical(manager, widget.manager) &&
+      generation == _contextGeneration;
+
+  @override
+  void didUpdateWidget(covariant PanelScriptPullView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.manager != widget.manager ||
+        oldWidget.currentPath != widget.currentPath) {
+      _contextGeneration++;
+      _pollTimer?.cancel();
+      _pollTimer = null;
+      _refreshGeneration++;
+      _refreshing = false;
+      _submitting = false;
+      _pendingRequestId = null;
+      _lastRequestId = null;
+      _selected = null;
+      _history = const [];
+      _options = null;
+      _proxyId = '';
+      _urlController.clear();
+      _nameController.clear();
+      if (_active) unawaited(_loadInitial());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _contextGeneration++;
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    _refreshGeneration++;
+    setState(() {
+      _active = state == AppLifecycleState.resumed;
+      _refreshing = false;
+      _submitting = false;
+    });
+    if (_active && _pendingRequestId == null) unawaited(_loadInitial());
+  }
+
   Future<void> _loadInitial() async {
+    if (!_active) return;
+    final manager = widget.manager, generation = _contextGeneration;
     setState(() {
       _loading = true;
       _error = null;
@@ -66,7 +119,7 @@ class _PanelScriptPullViewState extends State<PanelScriptPullView> {
         widget.manager.fetchOptions(),
         widget.manager.fetchHistory(),
       ]);
-      if (!mounted) return;
+      if (!_current(manager, generation)) return;
       final options = results[0] as PanelScriptPullOptions;
       final history = results[1] as PanelScriptPullHistory;
       PanelScriptPullJob? activeJob;
@@ -84,7 +137,7 @@ class _PanelScriptPullViewState extends State<PanelScriptPullView> {
       });
       if (_history.any((job) => job.isActive)) _startPolling();
     } catch (error) {
-      if (!mounted) return;
+      if (!_current(manager, generation)) return;
       if (error is PanelApiException && error.statusCode == 401) {
         await _handleUnauthorized(error);
         return;
@@ -111,37 +164,45 @@ class _PanelScriptPullViewState extends State<PanelScriptPullView> {
   }
 
   Future<void> _submit() async {
+    if (_submitting || !_active || _pendingRequestId != null) return;
+    final manager = widget.manager, generation = _contextGeneration;
+    void check() {
+      if (!_current(manager, generation)) {
+        throw const PanelApiException('页面状态已变化，未提交操作');
+      }
+    }
+
     final url = _urlController.text.trim();
     final path = _destinationPath();
     if (url.isEmpty || path == null) {
       setState(() => _error = '请输入有效 URL 和名称');
       return;
     }
-    final requestId =
-        _pendingRequestId ?? PanelScriptPullManager.newRequestId();
-    if (_pendingRequestId == null) {
-      _pendingKind = _repositoryMode ? 'repo' : 'file';
-    }
+    final requestId = PanelScriptPullManager.newRequestId();
+    _pendingKind = _repositoryMode ? 'repo' : 'file';
     _pendingRequestId = requestId;
+    _lastRequestId = requestId;
     setState(() {
       _submitting = true;
       _error = null;
     });
     try {
       final job = _pendingKind == 'repo'
-          ? await widget.manager.submitRepository(
+          ? await manager.submitRepository(
               url: url,
               path: path,
               requestId: requestId,
               proxyId: _proxyId,
+              beforeDispatch: check,
             )
-          : await widget.manager.submitFile(
+          : await manager.submitFile(
               url: url,
               path: path,
               requestId: requestId,
               proxyId: _proxyId,
+              beforeDispatch: check,
             );
-      if (!mounted) return;
+      if (!_current(manager, generation)) return;
       _pendingRequestId = null;
       setState(() {
         _submitting = false;
@@ -151,12 +212,13 @@ class _PanelScriptPullViewState extends State<PanelScriptPullView> {
       _startPolling();
       if (job.isComplete) _showCompleted(job);
     } catch (error) {
-      if (!mounted) return;
+      if (!_current(manager, generation)) return;
       if (error is PanelApiException && error.statusCode == 401) {
         await _handleUnauthorized(error);
         return;
       }
       if (error is PanelApiException &&
+          manager.transfers.usesReceipts(requestId) == false &&
           error.statusCode != null &&
           error.statusCode! < 500) {
         _pendingRequestId = null;
@@ -166,27 +228,81 @@ class _PanelScriptPullViewState extends State<PanelScriptPullView> {
         _submitting = false;
         _error = error.toString();
       });
-      unawaited(_refreshHistory(silent: true));
+      _pollTimer?.cancel();
+      _pollTimer = null;
     }
   }
 
   Future<void> _cancel(PanelScriptPullJob job) async {
+    if (_submitting || !_active || _pendingRequestId != null) return;
+    final manager = widget.manager, generation = _contextGeneration;
+    final requestId = PanelScriptPullManager.newRequestId();
+    void check() {
+      if (!_current(manager, generation)) {
+        throw const PanelApiException('页面状态已变化，未提交操作');
+      }
+    }
+
+    setState(() {
+      _submitting = true;
+      _pendingRequestId = requestId;
+      _lastRequestId = requestId;
+      _error = null;
+    });
     try {
-      final updated = await widget.manager.cancel(job.id, kind: job.kind);
-      if (!mounted) return;
+      final updated = await manager.cancel(
+        job.id,
+        kind: job.kind,
+        requestId: requestId,
+        beforeDispatch: check,
+      );
+      if (!_current(manager, generation)) return;
       setState(() {
+        _submitting = false;
+        _pendingRequestId = null;
         _selected = updated;
         _upsertHistory(updated);
       });
       _startPolling();
     } catch (error) {
-      if (!mounted) return;
+      if (!_current(manager, generation)) return;
       if (error is PanelApiException && error.statusCode == 401) {
         await _handleUnauthorized(error);
         return;
       }
-      setState(() => _error = error.toString());
-      unawaited(_refreshHistory(silent: true));
+      setState(() {
+        _submitting = false;
+        _error = error.toString();
+      });
+      _pollTimer?.cancel();
+      _pollTimer = null;
+    }
+  }
+
+  Future<void> _newAttempt() async {
+    final manager = widget.manager, generation = _contextGeneration;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('发起新操作？'),
+        content: const Text('原操作可能仍在执行。请先核对原结果、当前作业及目标，新操作将使用新的请求标识。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('返回核对'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('确认新操作'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && _current(manager, generation)) {
+      setState(() {
+        _pendingRequestId = null;
+        _error = null;
+      });
     }
   }
 
@@ -199,6 +315,7 @@ class _PanelScriptPullViewState extends State<PanelScriptPullView> {
   }
 
   void _startPolling() {
+    if (!_active || _pendingRequestId != null) return;
     _pollTimer ??= Timer.periodic(
       const Duration(seconds: 1),
       (_) => unawaited(_refreshHistory(silent: true)),
@@ -207,12 +324,16 @@ class _PanelScriptPullViewState extends State<PanelScriptPullView> {
   }
 
   Future<void> _refreshHistory({bool silent = false}) async {
-    if (_refreshing || !mounted) return;
+    if (_refreshing || !mounted || !_active) return;
+    final manager = widget.manager, contextGeneration = _contextGeneration;
     _refreshing = true;
     final generation = ++_refreshGeneration;
     try {
       final history = await widget.manager.fetchHistory();
-      if (!mounted || generation != _refreshGeneration) return;
+      if (!_current(manager, contextGeneration) ||
+          generation != _refreshGeneration) {
+        return;
+      }
       setState(() {
         _history = history.items;
         final selectedId = _selected?.id;
@@ -230,18 +351,23 @@ class _PanelScriptPullViewState extends State<PanelScriptPullView> {
         _pollTimer = null;
       }
     } catch (error) {
-      if (!mounted || generation != _refreshGeneration) return;
+      if (!_current(manager, contextGeneration) ||
+          generation != _refreshGeneration) {
+        return;
+      }
       if (error is PanelApiException && error.statusCode == 401) {
         await _handleUnauthorized(error);
         return;
       }
       if (!silent) setState(() => _error = error.toString());
     } finally {
-      _refreshing = false;
+      if (_current(manager, contextGeneration)) _refreshing = false;
     }
   }
 
   Future<void> _refreshSelected() async {
+    if (!_active) return;
+    final manager = widget.manager, generation = _contextGeneration;
     final selected = _selected;
     if (selected == null) return;
     try {
@@ -249,7 +375,9 @@ class _PanelScriptPullViewState extends State<PanelScriptPullView> {
         selected.id,
         kind: selected.kind,
       );
-      if (!mounted) return;
+      if (!_current(manager, generation) || _selected?.id != selected.id) {
+        return;
+      }
       setState(() {
         _selected = job;
         _upsertHistory(job);
@@ -257,7 +385,9 @@ class _PanelScriptPullViewState extends State<PanelScriptPullView> {
       });
       if (job.isActive) _startPolling();
     } catch (error) {
-      if (!mounted) return;
+      if (!_current(manager, generation) || _selected?.id != selected.id) {
+        return;
+      }
       if (error is PanelApiException && error.statusCode == 401) {
         await _handleUnauthorized(error);
       } else {
@@ -274,8 +404,13 @@ class _PanelScriptPullViewState extends State<PanelScriptPullView> {
   }
 
   Future<void> _handleUnauthorized(Object error) async {
+    final manager = widget.manager, generation = _contextGeneration;
     await widget.onUnauthorized(error);
-    if (mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
+    if (mounted &&
+        _current(manager, generation) &&
+        Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
   }
 
   void _showCompleted(PanelScriptPullJob job) {
@@ -364,7 +499,9 @@ class _PanelScriptPullViewState extends State<PanelScriptPullView> {
     trailing: job.isActive
         ? IconButton(
             tooltip: '取消拉取',
-            onPressed: () => _cancel(job),
+            onPressed: _submitting || _pendingRequestId != null
+                ? null
+                : () => _cancel(job),
             icon: const Icon(Icons.stop_circle_outlined),
           )
         : const Icon(Icons.chevron_right),
@@ -385,7 +522,9 @@ class _PanelScriptPullViewState extends State<PanelScriptPullView> {
           ),
         ],
       ),
-      body: _loading
+      body: !_active
+          ? const SizedBox.shrink()
+          : _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
               controller: _scrollController,
@@ -412,6 +551,7 @@ class _PanelScriptPullViewState extends State<PanelScriptPullView> {
                 TextField(
                   key: const ValueKey('panel-script-pull-url'),
                   controller: _urlController,
+                  enabled: !_submitting && _pendingRequestId == null,
                   keyboardType: TextInputType.url,
                   textInputAction: TextInputAction.next,
                   decoration: const InputDecoration(
@@ -424,6 +564,7 @@ class _PanelScriptPullViewState extends State<PanelScriptPullView> {
                 TextField(
                   key: const ValueKey('panel-script-pull-name'),
                   controller: _nameController,
+                  enabled: !_submitting && _pendingRequestId == null,
                   textInputAction: TextInputAction.done,
                   decoration: InputDecoration(
                     labelText: _repositoryMode ? '仓库目录名' : '文件名',
@@ -460,7 +601,7 @@ class _PanelScriptPullViewState extends State<PanelScriptPullView> {
                       ),
                     ),
                   ],
-                  onChanged: _submitting
+                  onChanged: _submitting || _pendingRequestId != null
                       ? null
                       : (value) => setState(() => _proxyId = value ?? ''),
                 ),
@@ -471,15 +612,32 @@ class _PanelScriptPullViewState extends State<PanelScriptPullView> {
                   ),
                 const SizedBox(height: 16),
                 FilledButton.icon(
-                  onPressed: _submitting ? null : _submit,
+                  onPressed: _submitting || _pendingRequestId != null
+                      ? null
+                      : _submit,
                   icon: _submitting
                       ? const SizedBox.square(
                           dimension: 18,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.download),
-                  label: Text(_pendingRequestId == null ? '开始拉取' : '重试并核实原请求'),
+                  label: const Text('开始拉取'),
                 ),
+                if (_lastRequestId != null &&
+                    widget.manager.transfers.usesReceipts(_lastRequestId!) !=
+                        false)
+                  PanelScriptTransferRecovery(
+                    manager: widget.manager.transfers,
+                    requestId: _lastRequestId!,
+                    isCurrent: () => mounted && _active,
+                    onUnauthorized: _handleUnauthorized,
+                  ),
+                if (_pendingRequestId != null && !_submitting)
+                  TextButton.icon(
+                    onPressed: _newAttempt,
+                    icon: const Icon(Icons.add),
+                    label: const Text('发起新操作'),
+                  ),
                 if (_error != null) ...[
                   const SizedBox(height: 12),
                   MaterialBanner(

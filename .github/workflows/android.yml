@@ -69,6 +69,8 @@ jobs:
         env:
           FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
           FLS_PAIR_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-legacy
+      - name: Verify original script transfer recovery and upload dispatch
+        run: flutter test test/panel_script_transfer_recovery_test.dart test/panel_script_transfer_recovery_view_test.dart test/panel_script_pull_manager_test.dart test/panel_script_import_manager_test.dart test/panel_script_pull_view_test.dart test/panel_script_import_view_test.dart test/panel_backup_dispatch_test.dart
       - run: flutter test
         env:
           FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair

@@ -4,6 +4,7 @@ import '../models/panel_task_save.dart';
 import '../models/panel_script_file_receipt.dart';
 import '../models/panel_script_rename_receipt.dart';
 import '../models/panel_directory_delete.dart';
+import '../models/panel_script_transfer_receipt.dart';
 import 'panel_action_store.dart';
 import 'panel_api_client.dart';
 
@@ -26,6 +27,7 @@ class PanelActionReceipt {
     this.scriptFile,
     this.scriptRename,
     this.directoryDelete,
+    this.scriptTransfer,
   });
 
   final PanelActionRecord record;
@@ -44,6 +46,7 @@ class PanelActionReceipt {
   final PanelScriptFileReceipt? scriptFile;
   final PanelScriptRenameReceipt? scriptRename;
   final PanelDirectoryDeleteReceipt? directoryDelete;
+  final PanelScriptTransferReceipt? scriptTransfer;
   final List<({String targetId, String status})> results;
 
   factory PanelActionReceipt.fromJson(Object? value, PanelActionRecord record) {
@@ -51,6 +54,20 @@ class PanelActionReceipt {
       throw const FormatException('原操作查询响应无效');
     }
     final row = value['receipt'];
+    if (record.kind == 'script_transfer') {
+      final transfer = PanelScriptTransferReceipt.fromJson(
+        row,
+        record.requestId,
+      );
+      return PanelActionReceipt(
+        record: record,
+        state: transfer.status == 'unknown' ? 'unknown' : transfer.state,
+        saved: null,
+        results: const [],
+        action: transfer.action,
+        scriptTransfer: transfer,
+      );
+    }
     if (record.kind == 'script_directory_delete') {
       final deletion = PanelDirectoryDeleteReceipt.fromJson(
         row,
@@ -305,11 +322,16 @@ class PanelActionRecoveryManager {
 
   Future<List<PanelActionRecord>> load() => store.load(api.panelId);
 
-  Future<PanelActionReceipt> query(PanelActionRecord record) async {
+  Future<PanelActionReceipt> query(
+    PanelActionRecord record, {
+    void Function()? beforeAcceptResponse,
+  }) async {
+    beforeAcceptResponse?.call();
     if (record.panelId != PanelActionRecord.canonicalPanelId(api.panelId)) {
       throw const PanelApiException('操作记录属于其他面板');
     }
     final installation = await api.fetchInstallationIdentity();
+    beforeAcceptResponse?.call();
     if (installation == null) {
       throw const PanelApiException('当前面板尚不支持原操作查询，请升级 FLS');
     }
@@ -325,6 +347,8 @@ class PanelActionRecoveryManager {
         '/api/script-rename-actions/requests/${record.requestId}',
       'script_directory_delete' =>
         '/api/scripts/directory-delete/requests/${record.requestId}',
+      'script_transfer' =>
+        '/api/scripts/transfer-action-requests/${record.requestId}',
       'global_env' => '/api/env/action-requests/${record.requestId}',
       'config_save' => '/api/config/action-requests/save/${record.requestId}',
       'config_apply' => '/api/config/action-requests/apply/${record.requestId}',
@@ -341,6 +365,7 @@ class PanelActionRecoveryManager {
       payload = await api.getJson(
         path,
         expectedInstallation: record.installationId,
+        beforeAcceptResponse: beforeAcceptResponse,
       );
     } on PanelApiException catch (error) {
       if (error.statusCode == 404) {

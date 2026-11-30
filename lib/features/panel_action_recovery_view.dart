@@ -11,6 +11,8 @@ import '../services/panel_script_files_manager.dart';
 import 'panel_script_rename_recovery_view.dart';
 import 'panel_directory_delete_view.dart';
 import '../services/panel_directory_delete_manager.dart';
+import '../services/panel_script_transfer_manager.dart';
+import 'panel_script_transfer_recovery.dart';
 
 class PanelActionRecoveryView extends StatefulWidget {
   const PanelActionRecoveryView({
@@ -32,6 +34,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
   List<PanelActionRecord>? _records;
   final _results = <String, PanelActionReceipt>{};
   final _errors = <String, String>{};
+  final _transferManagers = <String, PanelScriptTransferManager>{};
   String? _error;
   String? _busy;
   int _generation = 0;
@@ -52,6 +55,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
       _records = null;
       _results.clear();
       _errors.clear();
+      _transferManagers.clear();
       unawaited(_load());
     }
   }
@@ -153,6 +157,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
     'script_file' => '文件新建、编辑或删除',
     'script_rename' => '改名与恢复操作',
     'script_directory_delete' => '目录删除',
+    'script_transfer' => '脚本拉取、导入与取消',
     'global_env' => '全局变量操作',
     'config_save' => '保存应用配置',
     'config_apply' => '应用已保存配置',
@@ -323,6 +328,24 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                             ),
                           ),
                         if (receipt != null) ...[
+                          if (receipt.scriptTransfer case final transfer?)
+                            PanelScriptTransferRecovery(
+                              key: ValueKey(key),
+                              manager: _transferManagers.putIfAbsent(
+                                key,
+                                () => PanelScriptTransferManager(
+                                  widget.manager.api,
+                                ),
+                              ),
+                              requestId: record.requestId,
+                              expectedInstallation: record.installationId,
+                              initialReceipt: transfer,
+                              isCurrent: () =>
+                                  mounted &&
+                                  _active &&
+                                  _records?.contains(record) == true,
+                              onUnauthorized: widget.onUnauthorized,
+                            ),
                           if (receipt.directoryDelete case final deletion?) ...[
                             Text(deletion.label),
                             Text(

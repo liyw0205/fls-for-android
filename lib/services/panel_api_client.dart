@@ -71,6 +71,7 @@ class PanelApiClient {
   bool _closed = false;
   bool _mutationDispatchEnabled = true;
   int _mutationGeneration = 0;
+  int _sessionGeneration = 0;
   String? _sessionCookie;
   String? _csrfToken;
   String? _setupCookie;
@@ -165,6 +166,7 @@ class PanelApiClient {
     if (inputToken.isEmpty || inputToken.length > 4096) {
       throw const PanelApiException('Token 无效');
     }
+    _sessionGeneration++;
     _sessionCookie = null;
     _csrfToken = null;
 
@@ -211,16 +213,27 @@ class PanelApiClient {
   }
 
   Future<void> logout() async {
+    final generation = ++_sessionGeneration;
     try {
       if (hasSession) await postJson('/api/auth/logout', const {});
     } finally {
-      _sessionCookie = null;
-      _csrfToken = null;
+      if (generation == _sessionGeneration) {
+        _sessionCookie = null;
+        _csrfToken = null;
+      }
     }
   }
 
-  Future<Object?> getJson(String path, {String? expectedInstallation}) =>
-      _sendJson('GET', path, expectedInstallation: expectedInstallation);
+  Future<Object?> getJson(
+    String path, {
+    String? expectedInstallation,
+    void Function()? beforeAcceptResponse,
+  }) => _sendJson(
+    'GET',
+    path,
+    expectedInstallation: expectedInstallation,
+    beforeAcceptResponse: beforeAcceptResponse,
+  );
 
   Future<String?> fetchInstallationIdentity() {
     return _installationRequest ??= _fetchInstallationIdentity();
@@ -255,9 +268,11 @@ class PanelApiClient {
 
   void Function() captureMutationDispatch() {
     final generation = _mutationGeneration;
+    final sessionGeneration = _sessionGeneration;
     void check() {
       if (_closed ||
           !_mutationDispatchEnabled ||
+          sessionGeneration != _sessionGeneration ||
           generation != _mutationGeneration) {
         throw const PanelApiException('页面状态已变化，未提交操作');
       }
@@ -282,6 +297,16 @@ class PanelApiClient {
       return 'task_save';
     }
     if (method != 'POST') return null;
+    if (body is Map &&
+        body['record_result'] == true &&
+        (route == '/api/scripts/pull' ||
+            route == '/api/scripts/repo-pull' ||
+            route == '/api/scripts/import' ||
+            RegExp(
+              r'^/api/scripts/(?:pull|repo-pull|import)/[a-f0-9]{32}/cancel$',
+            ).hasMatch(route))) {
+      return 'script_transfer';
+    }
     if (route == '/api/scripts/directory-delete' ||
         RegExp(
           r'^/api/scripts/directory-delete/jobs/[a-f0-9]{32}/continue$',
@@ -326,6 +351,7 @@ class PanelApiClient {
     String kind,
     Object? body, {
     String? expectedInstallation,
+    void Function()? beforePersist,
   }) async {
     if (body is! Map ||
         body['request_id'] is! String ||
@@ -333,12 +359,14 @@ class PanelApiClient {
       throw const PanelApiException('操作标识无效，未提交操作');
     }
     final installation = await fetchInstallationIdentity();
+    beforePersist?.call();
     if (installation == null) {
       if ({
         'task_save',
         'script_file',
         'script_rename',
         'script_directory_delete',
+        'script_transfer',
       }.contains(kind)) {
         throw const PanelApiException('无法记录操作的面板身份，未提交操作');
       }
@@ -530,12 +558,14 @@ class PanelApiClient {
     Object? body, {
     void Function()? beforeSend,
     String? expectedInstallation,
+    void Function()? beforeAcceptResponse,
   }) => _sendJson(
     'POST',
     path,
     body: body,
     beforeSend: beforeSend,
     expectedInstallation: expectedInstallation,
+    beforeAcceptResponse: beforeAcceptResponse,
   );
 
   Future<Object?> putJson(
@@ -558,50 +588,92 @@ class PanelApiClient {
     required void Function(int sentBytes, int totalBytes) onProgress,
     Duration? timeout,
     void Function()? beforeSend,
+    void Function()? beforeAcceptResponse,
+    String? expectedInstallation,
   }) async {
     final uri = _apiUri(path);
+    final guard = captureMutationDispatch();
+    final sessionGeneration = _sessionGeneration;
+    final cookie = _sessionCookie;
+    final csrf = _csrfToken;
     final multipart = http.MultipartRequest('POST', uri)
       ..fields.addAll(fields)
       ..files.add(
         await http.MultipartFile.fromPath('file', filePath, filename: filename),
       );
+    guard();
     beforeSend?.call();
-    final cookie = _sessionCookie;
-    final csrf = _csrfToken;
+    final recordBody = <String, Object?>{
+      ...fields,
+      if (fields['record_result'] == 'true') 'record_result': true,
+    };
+    final kind = _actionKind('POST', path, recordBody);
+    if (kind == 'script_transfer') {
+      if (actionStore == null) throw const PanelApiException('无法保存操作记录，未上传文件');
+      expectedInstallation = await _recordAction(
+        kind!,
+        recordBody,
+        expectedInstallation: expectedInstallation,
+        beforePersist: () {
+          guard();
+          beforeSend?.call();
+        },
+      );
+      guard();
+      beforeSend?.call();
+    }
+    if (expectedInstallation != null &&
+        !PanelActionRecord.validId(expectedInstallation)) {
+      throw const PanelApiException('操作记录安装身份无效');
+    }
     final headers = <String, String>{
       'Accept': 'application/json',
       'X-Requested-With': 'FLS-APP',
     };
     if (cookie != null) headers['Cookie'] = cookie;
     if (csrf != null) headers['X-CSRF-Token'] = csrf;
+    if (expectedInstallation != null) {
+      headers['X-FLS-Installation'] = expectedInstallation;
+    }
     multipart.headers.addAll(headers);
     final body = multipart.finalize();
     final totalBytes = multipart.contentLength;
     final request = http.StreamedRequest('POST', uri)
       ..contentLength = totalBytes
       ..headers.addAll(multipart.headers);
-    final responseFuture = _client
-        .send(request)
-        .timeout(timeout ?? requestTimeout * 60);
+    if (expectedInstallation != null) request.followRedirects = false;
     var sentBytes = 0;
-    try {
-      await for (final chunk in body) {
-        request.sink.add(chunk);
-        sentBytes += chunk.length;
-        onProgress(sentBytes, totalBytes);
+    Future<void> upload() async {
+      try {
+        await for (final chunk in body) {
+          guard();
+          beforeAcceptResponse?.call();
+          request.sink.add(chunk);
+          sentBytes += chunk.length;
+          onProgress(sentBytes, totalBytes);
+        }
+      } finally {
+        unawaited(request.sink.close());
       }
-      request.sink.close();
-    } catch (_) {
-      request.sink.close();
-      rethrow;
     }
 
     try {
-      final response = await responseFuture;
+      // Observe both futures immediately, including early network failures.
+      final results = await Future.wait<Object?>([
+        _client.send(request).timeout(timeout ?? requestTimeout * 60),
+        upload(),
+      ], eagerError: true);
+      final response = results.first as http.StreamedResponse;
+      void checkResponse() {
+        _checkSessionResponse(sessionGeneration);
+        guard();
+        beforeAcceptResponse?.call();
+      }
+
+      checkResponse();
       final newCookie = _sessionCookieFromHeader(
         response.headers['set-cookie'],
       );
-      if (newCookie != null) _sessionCookie = newCookie;
       final bytes = <int>[];
       await for (final chunk in response.stream.timeout(requestTimeout)) {
         if (bytes.length + chunk.length > maxResponseBytes) {
@@ -613,10 +685,12 @@ class PanelApiClient {
         }
         bytes.addAll(chunk);
       }
+      checkResponse();
       final text = utf8.decode(bytes, allowMalformed: true).trim();
       final decoded = text.isEmpty
           ? null
           : _decodeJson(text, response.statusCode, uri.path);
+      if (newCookie != null) _sessionCookie = newCookie;
       if (response.statusCode < 200 || response.statusCode >= 300) {
         final redactValues = [if (cookie != null) cookie.split('=').last];
         throw PanelApiException(
@@ -664,11 +738,29 @@ class PanelApiClient {
     bool setup = false,
     String? expectedInstallation,
     void Function()? beforeSend,
+    void Function()? beforeAcceptResponse,
   }) async {
     final uri = _apiUri(path);
     final generation = _mutationGeneration;
+    final sessionGeneration = _sessionGeneration;
+    final transfer = RegExp(
+      r'^/api/scripts/(?:pull(?:/|$)|repo-pull(?:/|$)|import(?:/|$)|transfer-action-)',
+    ).hasMatch(Uri.parse(path).path);
+    void checkResponse() {
+      _checkSessionResponse(sessionGeneration);
+      if (transfer &&
+          (generation != _mutationGeneration || !_mutationDispatchEnabled)) {
+        throw const PanelApiException('页面状态已变化，已忽略迟到响应');
+      }
+      beforeAcceptResponse?.call();
+    }
+
     beforeSend?.call();
-    final kind = actionStore == null ? null : _actionKind(method, path, body);
+    final requestedKind = _actionKind(method, path, body);
+    if (requestedKind == 'script_transfer' && actionStore == null) {
+      throw const PanelApiException('无法保存操作记录，未提交操作');
+    }
+    final kind = actionStore == null ? null : requestedKind;
     if (kind != null) {
       if (_closed || !_mutationDispatchEnabled) {
         throw const PanelApiException('页面已离开前台，未提交操作');
@@ -677,6 +769,16 @@ class PanelApiClient {
         kind,
         body,
         expectedInstallation: expectedInstallation,
+        beforePersist: kind == 'script_transfer'
+            ? () {
+                _checkSessionResponse(sessionGeneration);
+                if (generation != _mutationGeneration ||
+                    !_mutationDispatchEnabled) {
+                  throw const PanelApiException('页面状态已变化，未提交操作');
+                }
+                beforeSend?.call();
+              }
+            : null,
       );
       if (_closed ||
           !_mutationDispatchEnabled ||
@@ -711,16 +813,10 @@ class PanelApiClient {
 
     try {
       final response = await _client.send(request).timeout(requestTimeout);
+      checkResponse();
       final newCookie = _sessionCookieFromHeader(
         response.headers['set-cookie'],
       );
-      if (newCookie != null) {
-        if (setup) {
-          _setupCookie = newCookie;
-        } else {
-          _sessionCookie = newCookie;
-        }
-      }
 
       final bytes = <int>[];
       await for (final chunk in response.stream.timeout(requestTimeout)) {
@@ -733,11 +829,18 @@ class PanelApiClient {
         }
         bytes.addAll(chunk);
       }
-
+      checkResponse();
       final text = utf8.decode(bytes, allowMalformed: true).trim();
       final decoded = text.isEmpty
           ? null
           : _decodeJson(text, response.statusCode, uri.path);
+      if (newCookie != null) {
+        if (setup) {
+          _setupCookie = newCookie;
+        } else {
+          _sessionCookie = newCookie;
+        }
+      }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         final errorRedactValues = [
           ...redactValues,
@@ -813,6 +916,12 @@ class PanelApiClient {
       throw PanelApiException('无法连接到面板，请检查地址和网络', path: uri.path);
     } on http.ClientException {
       throw PanelApiException('面板连接失败，请检查地址和网络', path: uri.path);
+    }
+  }
+
+  void _checkSessionResponse(int generation) {
+    if (_closed || generation != _sessionGeneration) {
+      throw const PanelApiException('面板会话已变化，已忽略迟到响应');
     }
   }
 

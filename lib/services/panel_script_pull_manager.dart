@@ -2,11 +2,14 @@ import 'dart:math';
 
 import '../models/panel_script_pull.dart';
 import 'panel_api_client.dart';
+import 'panel_script_transfer_manager.dart';
 
 class PanelScriptPullManager {
-  const PanelScriptPullManager(this._api);
+  PanelScriptPullManager(this._api)
+    : transfers = PanelScriptTransferManager(_api);
 
   final PanelApiClient _api;
+  final PanelScriptTransferManager transfers;
 
   static String newRequestId() {
     final random = Random.secure();
@@ -30,17 +33,23 @@ class PanelScriptPullManager {
     required String path,
     required String requestId,
     String proxyId = '',
+    void Function()? beforeDispatch,
   }) async {
     _requirePath(path);
     if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(requestId)) {
       throw ArgumentError.value(requestId, 'requestId');
     }
-    final payload = await _api.postJson('/api/scripts/pull', {
-      'url': url.trim(),
-      'path': path,
-      'proxy_id': proxyId,
-      'request_id': requestId,
-    });
+    final payload = await _submit(
+      '/api/scripts/pull',
+      {
+        'url': url.trim(),
+        'path': path,
+        'proxy_id': proxyId,
+        'request_id': requestId,
+      },
+      requestId,
+      beforeDispatch,
+    );
     return _readJob(payload, '/api/scripts/pull');
   }
 
@@ -49,18 +58,24 @@ class PanelScriptPullManager {
     required String path,
     required String requestId,
     String proxyId = '',
+    void Function()? beforeDispatch,
   }) async {
     _requirePath(path);
     if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(requestId)) {
       throw ArgumentError.value(requestId, 'requestId');
     }
     const endpoint = '/api/scripts/repo-pull';
-    final payload = await _api.postJson(endpoint, {
-      'url': url.trim(),
-      'path': path,
-      'proxy_id': proxyId,
-      'request_id': requestId,
-    });
+    final payload = await _submit(
+      endpoint,
+      {
+        'url': url.trim(),
+        'path': path,
+        'proxy_id': proxyId,
+        'request_id': requestId,
+      },
+      requestId,
+      beforeDispatch,
+    );
     return _readJob(payload, endpoint);
   }
 
@@ -92,19 +107,68 @@ class PanelScriptPullManager {
   Future<PanelScriptPullJob> fetchJob(
     String jobId, {
     String kind = 'file',
+    String? expectedInstallation,
   }) async {
     _requireId(jobId, 'jobId');
     final path = '${_endpointForKind(kind)}/$jobId';
-    return _readJob(await _api.getJson(path), path);
+    return _readJob(
+      await _api.getJson(path, expectedInstallation: expectedInstallation),
+      path,
+    );
   }
 
   Future<PanelScriptPullJob> cancel(
     String jobId, {
     String kind = 'file',
+    String? requestId,
+    String? expectedInstallation,
+    void Function()? beforeDispatch,
   }) async {
     _requireId(jobId, 'jobId');
     final path = '${_endpointForKind(kind)}/$jobId/cancel';
-    return _readJob(await _api.postJson(path, const {}), path);
+    final id = requestId ?? newRequestId();
+    return _readJob(
+      await _submit(
+        path,
+        const {},
+        id,
+        beforeDispatch,
+        expectedInstallation: expectedInstallation,
+      ),
+      path,
+    );
+  }
+
+  Future<Object?> _submit(
+    String endpoint,
+    Map<String, Object?> body,
+    String requestId,
+    void Function()? beforeDispatch, {
+    String? expectedInstallation,
+  }) async {
+    final guard = _api.captureMutationDispatch();
+    void check() {
+      guard();
+      beforeDispatch?.call();
+    }
+
+    final recorded = await transfers.prepare(
+      requestId,
+      beforeDispatch: check,
+      expectedInstallation: expectedInstallation,
+    );
+    check();
+    return _api.postJson(
+      endpoint,
+      {
+        ...body,
+        if (recorded) 'request_id': requestId,
+        if (recorded) 'record_result': true,
+      },
+      beforeSend: check,
+      beforeAcceptResponse: check,
+      expectedInstallation: expectedInstallation,
+    );
   }
 
   static String _endpointForKind(String kind) => switch (kind) {

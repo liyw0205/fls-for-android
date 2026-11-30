@@ -9,6 +9,7 @@ import '../models/panel_script_import.dart';
 import '../services/local_file_bridge.dart';
 import '../services/panel_api_client.dart';
 import '../services/panel_script_import_manager.dart';
+import 'panel_script_transfer_recovery.dart';
 
 class PanelScriptImportSource {
   const PanelScriptImportSource({
@@ -42,7 +43,8 @@ class PanelScriptImportView extends StatefulWidget {
   State<PanelScriptImportView> createState() => _PanelScriptImportViewState();
 }
 
-class _PanelScriptImportViewState extends State<PanelScriptImportView> {
+class _PanelScriptImportViewState extends State<PanelScriptImportView>
+    with WidgetsBindingObserver {
   final _nameController = TextEditingController();
   Timer? _pollTimer;
   PanelScriptImportSource? _source;
@@ -50,6 +52,10 @@ class _PanelScriptImportViewState extends State<PanelScriptImportView> {
   PanelScriptImportJob? _selected;
   String? _error;
   String? _pendingRequestId;
+  String? _lastRequestId;
+  int _generation = 0;
+  int _sourceGeneration = 0;
+  bool _active = true;
   int _uploadSent = 0;
   int _uploadTotal = 0;
   bool _loading = true;
@@ -60,21 +66,70 @@ class _PanelScriptImportViewState extends State<PanelScriptImportView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_loadInitial());
   }
 
   @override
   void dispose() {
+    _generation++;
+    _sourceGeneration++;
+    WidgetsBinding.instance.removeObserver(this);
     _pollTimer?.cancel();
     _nameController.dispose();
     if (!_submitting) _deleteSource();
     super.dispose();
   }
 
+  bool _current(PanelScriptImportManager manager, int generation) =>
+      mounted &&
+      _active &&
+      identical(manager, widget.manager) &&
+      generation == _generation;
+
+  @override
+  void didUpdateWidget(covariant PanelScriptImportView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.manager != widget.manager ||
+        oldWidget.currentPath != widget.currentPath) {
+      _generation++;
+      _sourceGeneration++;
+      _pollTimer?.cancel();
+      _pollTimer = null;
+      unawaited(_deleteSource());
+      _source = null;
+      _refreshing = false;
+      _submitting = false;
+      _picking = false;
+      _pendingRequestId = null;
+      _lastRequestId = null;
+      _selected = null;
+      _history = const [];
+      _nameController.clear();
+      _loading = true;
+      if (_active) unawaited(_loadInitial());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _generation++;
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    setState(() {
+      _active = state == AppLifecycleState.resumed;
+      _refreshing = false;
+      _submitting = false;
+    });
+    if (_active && _pendingRequestId == null) unawaited(_loadInitial());
+  }
+
   Future<void> _loadInitial() async {
+    if (!_active) return;
+    final manager = widget.manager, generation = _generation;
     try {
       final history = await widget.manager.fetchHistory(limit: 20);
-      if (!mounted) return;
+      if (!_current(manager, generation)) return;
       final active = _firstOrNull(history.items.where((job) => job.isActive));
       setState(() {
         _history = history.items;
@@ -83,7 +138,7 @@ class _PanelScriptImportViewState extends State<PanelScriptImportView> {
       });
       if (active != null) _startPolling();
     } catch (error) {
-      if (!mounted) return;
+      if (!_current(manager, generation)) return;
       if (error is PanelApiException && error.statusCode == 401) {
         await _handleUnauthorized(error);
         return;
@@ -96,41 +151,72 @@ class _PanelScriptImportViewState extends State<PanelScriptImportView> {
   }
 
   Future<PanelScriptImportSource?> _pickAndCopy() async {
+    final manager = widget.manager, generation = _sourceGeneration;
+    void check() {
+      if (!mounted ||
+          !_active ||
+          !identical(manager, widget.manager) ||
+          generation != _sourceGeneration) {
+        throw const PanelApiException('页面状态已变化，已取消文件选择');
+      }
+    }
+
     final picked = await LocalFileBridge.pickScriptImport();
+    check();
     if (picked == null) return null;
     final directory = await getTemporaryDirectory();
+    check();
     final destination = p.join(
       directory.path,
       'fls-script-import-${DateTime.now().microsecondsSinceEpoch}.upload',
     );
-    final copied = await LocalFileBridge.copyUriToPath(
-      uri: picked.uri,
-      path: destination,
-      maxBytes: PanelScriptImportManager.maxUploadBytes,
-    );
-    if (!copied) throw const FileSystemException('无法读取所选文件');
     final file = File(destination);
-    final size = await file.length();
-    if (size > PanelScriptImportManager.maxUploadBytes) {
-      await file.delete();
-      throw const PanelApiException('文件超过 64 MiB 限制', statusCode: 413);
+    try {
+      final copied = await LocalFileBridge.copyUriToPath(
+        uri: picked.uri,
+        path: destination,
+        maxBytes: PanelScriptImportManager.maxUploadBytes,
+      );
+      check();
+      if (!copied) throw const FileSystemException('无法读取所选文件');
+      final size = await file.length();
+      check();
+      if (size > PanelScriptImportManager.maxUploadBytes) {
+        await file.delete();
+        throw const PanelApiException('文件超过 64 MiB 限制', statusCode: 413);
+      }
+      return PanelScriptImportSource(
+        path: destination,
+        filename: picked.name,
+        sizeBytes: size,
+      );
+    } catch (_) {
+      try {
+        await file.delete();
+      } on FileSystemException {
+        /* The picker may not have created a copy. */
+      }
+      rethrow;
     }
-    return PanelScriptImportSource(
-      path: destination,
-      filename: picked.name,
-      sizeBytes: size,
-    );
   }
 
   Future<void> _pick() async {
-    if (_picking || _submitting) return;
+    if (_picking || _submitting || !_active || _pendingRequestId != null) {
+      return;
+    }
+    final manager = widget.manager, generation = _sourceGeneration;
+    bool valid() =>
+        mounted &&
+        _active &&
+        identical(manager, widget.manager) &&
+        generation == _sourceGeneration;
     setState(() {
       _picking = true;
       _error = null;
     });
     try {
       final picked = await (widget.pickFile ?? _pickAndCopy)();
-      if (!mounted) {
+      if (!valid()) {
         if (picked != null) {
           try {
             await File(picked.path).delete();
@@ -142,15 +228,23 @@ class _PanelScriptImportViewState extends State<PanelScriptImportView> {
       }
       if (picked == null) return;
       await _deleteSource();
+      if (!valid()) {
+        await _deleteSource(picked);
+        return;
+      }
       setState(() {
         _source = picked;
         _pendingRequestId = null;
         _nameController.text = _defaultTargetName(picked.filename);
       });
     } catch (error) {
-      if (mounted) setState(() => _error = _messageFor(error));
+      if (valid()) setState(() => _error = _messageFor(error));
     } finally {
-      if (mounted) setState(() => _picking = false);
+      if (mounted &&
+          identical(manager, widget.manager) &&
+          generation == _sourceGeneration) {
+        setState(() => _picking = false);
+      }
     }
   }
 
@@ -193,15 +287,23 @@ class _PanelScriptImportViewState extends State<PanelScriptImportView> {
   }
 
   Future<void> _submit() async {
+    if (_submitting || !_active || _pendingRequestId != null) return;
+    final manager = widget.manager, generation = _generation;
+    void check() {
+      if (!_current(manager, generation)) {
+        throw const PanelApiException('页面状态已变化，未提交操作');
+      }
+    }
+
     final source = _source;
     final path = _targetPath();
     if (source == null || path == null) {
       setState(() => _error = '请选择文件并填写有效的目标名称');
       return;
     }
-    final requestId =
-        _pendingRequestId ?? PanelScriptImportManager.newRequestId();
+    final requestId = PanelScriptImportManager.newRequestId();
     _pendingRequestId = requestId;
+    _lastRequestId = requestId;
     setState(() {
       _submitting = true;
       _uploadSent = 0;
@@ -209,23 +311,25 @@ class _PanelScriptImportViewState extends State<PanelScriptImportView> {
       _error = null;
     });
     try {
-      final job = await widget.manager.submit(
+      final job = await manager.submit(
         filePath: source.path,
         filename: source.filename,
         path: path,
         requestId: requestId,
+        beforeDispatch: check,
         onProgress: (sent, total) {
-          if (!mounted) return;
+          if (!_current(manager, generation)) return;
           setState(() {
             _uploadSent = sent;
             _uploadTotal = total;
           });
         },
       );
-      if (!mounted) return;
-      _pendingRequestId = null;
-      await _deleteSource();
+      if (!_current(manager, generation)) return;
+      await _deleteSource(source);
+      if (!_current(manager, generation)) return;
       setState(() {
+        _pendingRequestId = null;
         _source = null;
         _submitting = false;
         _selected = job;
@@ -234,12 +338,13 @@ class _PanelScriptImportViewState extends State<PanelScriptImportView> {
       _startPolling();
       if (job.isComplete) _showCompleted(job);
     } catch (error) {
-      if (!mounted) return;
+      if (!_current(manager, generation)) return;
       if (error is PanelApiException && error.statusCode == 401) {
         await _handleUnauthorized(error);
         return;
       }
       if (error is PanelApiException &&
+          manager.transfers.usesReceipts(requestId) == false &&
           error.statusCode != null &&
           error.statusCode! < 500) {
         _pendingRequestId = null;
@@ -248,9 +353,10 @@ class _PanelScriptImportViewState extends State<PanelScriptImportView> {
         _submitting = false;
         _error = _messageFor(error);
       });
-      unawaited(_refreshHistory(silent: true));
+      _pollTimer?.cancel();
+      _pollTimer = null;
     } finally {
-      if (!mounted) {
+      if (!mounted || !identical(manager, widget.manager)) {
         try {
           await File(source.path).delete();
         } on FileSystemException {
@@ -261,22 +367,47 @@ class _PanelScriptImportViewState extends State<PanelScriptImportView> {
   }
 
   Future<void> _cancel(PanelScriptImportJob job) async {
+    if (_submitting || !_active || _pendingRequestId != null) return;
+    final manager = widget.manager, generation = _generation;
+    final requestId = PanelScriptImportManager.newRequestId();
+    void check() {
+      if (!_current(manager, generation)) {
+        throw const PanelApiException('页面状态已变化，未提交操作');
+      }
+    }
+
+    setState(() {
+      _submitting = true;
+      _pendingRequestId = requestId;
+      _lastRequestId = requestId;
+      _error = null;
+    });
     try {
-      final updated = await widget.manager.cancel(job.id);
-      if (!mounted) return;
+      final updated = await manager.cancel(
+        job.id,
+        requestId: requestId,
+        beforeDispatch: check,
+      );
+      if (!_current(manager, generation)) return;
       setState(() {
+        _submitting = false;
+        _pendingRequestId = null;
         _selected = updated;
         _upsert(updated);
       });
       _startPolling();
     } catch (error) {
-      if (!mounted) return;
+      if (!_current(manager, generation)) return;
       if (error is PanelApiException && error.statusCode == 401) {
         await _handleUnauthorized(error);
         return;
       }
-      setState(() => _error = _messageFor(error));
-      unawaited(_refreshHistory(silent: true));
+      setState(() {
+        _submitting = false;
+        _error = _messageFor(error);
+      });
+      _pollTimer?.cancel();
+      _pollTimer = null;
     }
   }
 
@@ -289,6 +420,7 @@ class _PanelScriptImportViewState extends State<PanelScriptImportView> {
   }
 
   void _startPolling() {
+    if (!_active || _pendingRequestId != null) return;
     _pollTimer ??= Timer.periodic(
       const Duration(seconds: 1),
       (_) => unawaited(_refreshSelected()),
@@ -297,12 +429,15 @@ class _PanelScriptImportViewState extends State<PanelScriptImportView> {
   }
 
   Future<void> _refreshSelected() async {
+    final manager = widget.manager, generation = _generation;
     final selected = _selected;
-    if (_refreshing || selected == null || !mounted) return;
+    if (_refreshing || selected == null || !mounted || !_active) return;
     _refreshing = true;
     try {
       final job = await widget.manager.fetchJob(selected.id);
-      if (!mounted) return;
+      if (!_current(manager, generation) || _selected?.id != selected.id) {
+        return;
+      }
       setState(() {
         _selected = job;
         _upsert(job);
@@ -313,21 +448,25 @@ class _PanelScriptImportViewState extends State<PanelScriptImportView> {
         if (job.isComplete) _showCompleted(job);
       }
     } catch (error) {
-      if (!mounted) return;
+      if (!_current(manager, generation) || _selected?.id != selected.id) {
+        return;
+      }
       if (error is PanelApiException && error.statusCode == 401) {
         await _handleUnauthorized(error);
       } else {
         setState(() => _error = _messageFor(error));
       }
     } finally {
-      _refreshing = false;
+      if (_current(manager, generation)) _refreshing = false;
     }
   }
 
   Future<void> _refreshHistory({bool silent = false}) async {
+    if (!_active) return;
+    final manager = widget.manager, generation = _generation;
     try {
       final history = await widget.manager.fetchHistory(limit: 20);
-      if (!mounted) return;
+      if (!_current(manager, generation)) return;
       setState(() {
         _history = history.items;
         final selectedId = _selected?.id;
@@ -340,10 +479,10 @@ class _PanelScriptImportViewState extends State<PanelScriptImportView> {
         }
       });
     } catch (error) {
-      if (!mounted || silent) return;
+      if (!_current(manager, generation)) return;
       if (error is PanelApiException && error.statusCode == 401) {
         await _handleUnauthorized(error);
-      } else {
+      } else if (!silent) {
         setState(() => _error = _messageFor(error));
       }
     }
@@ -357,18 +496,54 @@ class _PanelScriptImportViewState extends State<PanelScriptImportView> {
   }
 
   Future<void> _handleUnauthorized(Object error) async {
+    final manager = widget.manager, generation = _generation;
     await widget.onUnauthorized(error);
-    if (mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
+    if (mounted &&
+        _current(manager, generation) &&
+        Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
   }
 
-  Future<void> _deleteSource() async {
-    final source = _source;
+  Future<void> _deleteSource([PanelScriptImportSource? selected]) async {
+    final source = selected ?? _source;
     if (source == null) return;
     try {
       await File(source.path).delete();
     } on FileSystemException {
       // The temporary picker copy may already have been removed by the OS.
     }
+  }
+
+  Future<void> _newAttempt() async {
+    final manager = widget.manager, generation = _generation;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('发起新操作？'),
+        content: const Text('原导入或取消可能仍在执行。请先核对原结果和目标，新操作需要重新选择文件并确认。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('返回核对'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('确认新操作'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !_current(manager, generation)) return;
+    final source = _source;
+    await _deleteSource(source);
+    if (!_current(manager, generation)) return;
+    setState(() {
+      _source = null;
+      _pendingRequestId = null;
+      _nameController.clear();
+      _error = null;
+    });
   }
 
   String _messageFor(Object error) {
@@ -458,7 +633,9 @@ class _PanelScriptImportViewState extends State<PanelScriptImportView> {
           ),
         ],
       ),
-      body: _loading
+      body: !_active
+          ? const SizedBox.shrink()
+          : _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -539,7 +716,9 @@ class _PanelScriptImportViewState extends State<PanelScriptImportView> {
                         if (selected.isCancellable)
                           IconButton(
                             tooltip: '取消导入',
-                            onPressed: () => _cancel(selected),
+                            onPressed: _submitting || _pendingRequestId != null
+                                ? null
+                                : () => _cancel(selected),
                             icon: const Icon(Icons.close),
                           ),
                       ],
@@ -563,7 +742,11 @@ class _PanelScriptImportViewState extends State<PanelScriptImportView> {
                 ],
                 const SizedBox(height: 16),
                 FilledButton.icon(
-                  onPressed: source == null || _submitting || _picking
+                  onPressed:
+                      source == null ||
+                          _submitting ||
+                          _picking ||
+                          _pendingRequestId != null
                       ? null
                       : _submit,
                   icon: _submitting
@@ -574,6 +757,21 @@ class _PanelScriptImportViewState extends State<PanelScriptImportView> {
                       : const Icon(Icons.upload_file_outlined),
                   label: Text(_submitting ? '正在上传' : '上传并导入'),
                 ),
+                if (_lastRequestId != null &&
+                    widget.manager.transfers.usesReceipts(_lastRequestId!) !=
+                        false)
+                  PanelScriptTransferRecovery(
+                    manager: widget.manager.transfers,
+                    requestId: _lastRequestId!,
+                    isCurrent: () => mounted && _active,
+                    onUnauthorized: _handleUnauthorized,
+                  ),
+                if (_pendingRequestId != null && !_submitting)
+                  TextButton.icon(
+                    onPressed: _newAttempt,
+                    icon: const Icon(Icons.add),
+                    label: const Text('发起新操作'),
+                  ),
                 if (selected?.isComplete == true) ...[
                   const SizedBox(height: 8),
                   OutlinedButton(onPressed: _finish, child: const Text('返回目录')),

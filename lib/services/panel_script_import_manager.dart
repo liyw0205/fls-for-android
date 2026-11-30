@@ -3,16 +3,19 @@ import 'dart:io';
 import '../models/panel_script_import.dart';
 import 'panel_api_client.dart';
 import 'panel_script_pull_manager.dart';
+import 'panel_script_transfer_manager.dart';
 
 typedef PanelScriptImportUploadProgress =
     void Function(int sentBytes, int totalBytes);
 
 class PanelScriptImportManager {
-  const PanelScriptImportManager(this._api);
+  PanelScriptImportManager(this._api)
+    : transfers = PanelScriptTransferManager(_api);
 
   static const maxUploadBytes = 64 * 1024 * 1024;
 
   final PanelApiClient _api;
+  final PanelScriptTransferManager transfers;
 
   Future<PanelScriptImportJob> submit({
     required String filePath,
@@ -20,7 +23,15 @@ class PanelScriptImportManager {
     required String path,
     required String requestId,
     required PanelScriptImportUploadProgress onProgress,
+    void Function()? beforeDispatch,
   }) async {
+    final guard = _api.captureMutationDispatch();
+    void check() {
+      guard();
+      beforeDispatch?.call();
+    }
+
+    check();
     _requirePath(path);
     if (filename.trim().isEmpty ||
         filename != filename.trim() ||
@@ -32,15 +43,24 @@ class PanelScriptImportManager {
     }
     final file = File(filePath);
     final size = await file.length();
+    check();
     if (size > maxUploadBytes) {
       throw const PanelApiException('文件超过 64 MiB 限制', statusCode: 413);
     }
+    final recorded = await transfers.prepare(requestId, beforeDispatch: check);
+    check();
     final payload = await _api.postMultipartFile(
       '/api/scripts/import',
       filePath: filePath,
       filename: filename,
-      fields: {'path': path, 'request_id': requestId},
+      fields: {
+        'path': path,
+        'request_id': requestId,
+        if (recorded) 'record_result': 'true',
+      },
       onProgress: onProgress,
+      beforeSend: check,
+      beforeAcceptResponse: check,
     );
     return _readJob(payload, '/api/scripts/import');
   }
@@ -57,16 +77,49 @@ class PanelScriptImportManager {
     }
   }
 
-  Future<PanelScriptImportJob> fetchJob(String jobId) async {
+  Future<PanelScriptImportJob> fetchJob(
+    String jobId, {
+    String? expectedInstallation,
+  }) async {
     _requireId(jobId, 'jobId');
     final path = '/api/scripts/import/$jobId';
-    return _readJob(await _api.getJson(path), path);
+    return _readJob(
+      await _api.getJson(path, expectedInstallation: expectedInstallation),
+      path,
+    );
   }
 
-  Future<PanelScriptImportJob> cancel(String jobId) async {
+  Future<PanelScriptImportJob> cancel(
+    String jobId, {
+    String? requestId,
+    String? expectedInstallation,
+    void Function()? beforeDispatch,
+  }) async {
     _requireId(jobId, 'jobId');
     final path = '/api/scripts/import/$jobId/cancel';
-    return _readJob(await _api.postJson(path, const {}), path);
+    final guard = _api.captureMutationDispatch();
+    void check() {
+      guard();
+      beforeDispatch?.call();
+    }
+
+    final id = requestId ?? newRequestId();
+    final recorded = await transfers.prepare(
+      id,
+      beforeDispatch: check,
+      expectedInstallation: expectedInstallation,
+    );
+    check();
+    return _readJob(
+      await _api.postJson(
+        path,
+        {if (recorded) 'request_id': id, if (recorded) 'record_result': true},
+        beforeSend: check,
+        beforeAcceptResponse: check,
+        expectedInstallation: expectedInstallation,
+      ),
+      path,
+    );
   }
 
   PanelScriptImportJob _readJob(Object? payload, String path) {
