@@ -138,6 +138,7 @@ void main() {
                   'accepted',
                 );
               }
+              manager.recovery.review(manager.recovery.find(id)!);
             } else {
               expect(
                 (await control.get(Uri.parse('$origin/checking'))).statusCode,
@@ -167,6 +168,7 @@ void main() {
             }
           }
           if (!legacy) {
+            manager.recovery.review(manager.recovery.find('2' * 32)!);
             await expectLater(
               upload('4' * 32),
               throwsA(isA<PanelApiException>()),

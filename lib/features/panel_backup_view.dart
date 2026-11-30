@@ -816,6 +816,8 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
       return;
     }
 
+    _tabs.animateTo(2);
+
     final requestId = PanelBackupManager.newRequestId();
     String? temporaryPath;
     var recorded = false;
