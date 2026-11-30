@@ -224,7 +224,11 @@ void main() {
             expect(writes, surface == 'records' ? 0 : 1);
             expect(currentReads, 0);
             expect(historyReads, historyBefore);
-            await revealScriptControl(tester, find.text('查询原请求结果'));
+            final originalResult = find.text(
+              surface == 'records' ? '原取消请求已受理，作业停止状态需另行核对' : '原操作已完成',
+            );
+            await revealScriptControl(tester, originalResult, delta: -100);
+            expect(originalResult.hitTestable(), findsOneWidget);
             await captureScriptLayout(
               tester,
               key,
@@ -240,6 +244,8 @@ void main() {
               findsOneWidget,
             );
             expect(writes, surface == 'records' ? 0 : 1);
+            await revealScriptControl(tester, find.text('已取消'), delta: -100);
+            expect(find.text('已取消').hitTestable(), findsOneWidget);
             await captureScriptLayout(
               tester,
               key,
