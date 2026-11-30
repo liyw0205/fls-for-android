@@ -212,6 +212,13 @@ void main() {
             }
             final historyBefore = historyReads;
             final originalBefore = originals;
+            if (surface != 'records') {
+              await revealScriptControl(
+                tester,
+                find.text('查询原请求结果'),
+                delta: -100,
+              );
+            }
             await tapScriptControl(tester, find.text('查询原请求结果'));
             await pumpUntil(tester, () => originals == originalBefore + 1);
             expect(writes, surface == 'records' ? 0 : 1);
