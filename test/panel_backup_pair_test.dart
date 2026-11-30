@@ -878,32 +878,12 @@ Future<void> _exerciseDependencies({
 
   await _agePreflight(transport, fixture, preflightId);
   final archive = (fixture['archives'] as List).last as String;
-  await manager.createPreflight(
-    filePath: archive,
-    filename: 'second.zip',
-    requestId: _id(302),
-    maxBytes: uploadLimitBytes,
-    onProgress: (_, _) {},
-  );
-  await _wait(
-    () => manager.fetchPreflight(_id(302)),
-    (PanelBackupPreflight value) => !value.active,
-    retryRead: transport.isBusyRead,
-  );
-  final retained = await evidence();
-  expect(
-    (retained['staged_archives'] as Map)['$preflightId.archive'],
-    preflight.archiveSha256,
-  );
-  expect(
-    retained['records'],
-    contains('.backup_native_preflights/$preflightId.json'),
-  );
+  final aged = await evidence();
   await expectLater(
     manager.createPreflight(
       filePath: archive,
-      filename: 'capacity.zip',
-      requestId: _id(303),
+      filename: 'blocked.zip',
+      requestId: _id(304),
       maxBytes: uploadLimitBytes,
       onProgress: (_, _) {},
     ),
@@ -911,11 +891,15 @@ Future<void> _exerciseDependencies({
       isA<PanelApiException>().having(
         (value) => value.statusCode,
         'status',
-        429,
+        503,
       ),
     ),
   );
-  expect((await evidence())['staged_archives'], retained['staged_archives']);
+  final blocked = await evidence();
+  expect(blocked['restore_lease_held'], isTrue);
+  expect(blocked['records'], aged['records']);
+  expect(blocked['staged_archives'], aged['staged_archives']);
+  expect(blocked['dependency_runs'], aged['dependency_runs']);
 
   transport.dropPath =
       '/fls-pair/api/backup/native/restores/$rootId/dependencies/cleanup';
@@ -958,16 +942,58 @@ Future<void> _exerciseDependencies({
   await manager.queryOperation(cleanup);
   expect((await evidence())['records'], cleaned['records']);
   expect((await evidence())['dependency_runs'], cleaned['dependency_runs']);
-  final posts = (cleaned['requests'] as List)
+
+  await manager.createPreflight(
+    filePath: archive,
+    filename: 'second.zip',
+    requestId: _id(302),
+    maxBytes: uploadLimitBytes,
+    onProgress: (_, _) {},
+  );
+  await _wait(
+    () => manager.fetchPreflight(_id(302)),
+    (PanelBackupPreflight value) => !value.active,
+    retryRead: transport.isBusyRead,
+  );
+  final retained = await evidence();
+  expect(
+    (retained['staged_archives'] as Map)['$preflightId.archive'],
+    preflight.archiveSha256,
+  );
+  expect(
+    retained['records'],
+    contains('.backup_native_preflights/$preflightId.json'),
+  );
+  await expectLater(
+    manager.createPreflight(
+      filePath: archive,
+      filename: 'capacity.zip',
+      requestId: _id(303),
+      maxBytes: uploadLimitBytes,
+      onProgress: (_, _) {},
+    ),
+    throwsA(
+      isA<PanelApiException>().having(
+        (value) => value.statusCode,
+        'status',
+        429,
+      ),
+    ),
+  );
+  final afterCapacity = await evidence();
+  expect(afterCapacity['staged_archives'], retained['staged_archives']);
+  expect(afterCapacity['records'], retained['records']);
+  final posts = (afterCapacity['requests'] as List)
       .skip((initial['requests'] as List).length)
       .where((value) => value['method'] == 'POST')
       .toList();
-  expect(posts, hasLength(6));
+  expect(posts, hasLength(7));
   expect(
     posts.where((value) => value['path'] == '/api/backup/native/preflights'),
-    hasLength(3),
+    hasLength(4),
   );
   expect(posts.where((value) => value['status'] == 429), hasLength(1));
+  expect(posts.where((value) => value['status'] == 503), hasLength(1));
   for (final path in [
     'restores',
     'restores/$rootId/dependencies',

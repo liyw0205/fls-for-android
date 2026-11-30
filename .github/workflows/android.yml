@@ -92,7 +92,7 @@ jobs:
           FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
           FLS_PAIR_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-legacy
       - name: Verify original preflight upload, cancellation and explicit inspection
-        run: flutter test test/panel_backup_preflight_recovery_test.dart test/panel_backup_preflight_view_test.dart test/panel_backup_preflight_flow_test.dart test/panel_backup_preflight_pair_test.dart
+        run: flutter test test/panel_backup_preflight_recovery_test.dart test/panel_backup_preflight_view_test.dart test/panel_backup_preflight_flow_test.dart test/panel_backup_preflight_pair_test.dart test/panel_backup_pair_test.dart
         env:
           FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
           FLS_PAIR_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-legacy
