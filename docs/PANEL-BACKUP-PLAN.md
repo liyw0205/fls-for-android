@@ -1,5 +1,97 @@
 # 备份恢复原生迁移规格
 
+## M5：独立原结果恢复（2026-12-01 开发中）
+
+FLS `9beafbd` / `20261130.26` 先覆盖创建、按版本删除及创建作业取消；验证修正
+`fb65b7197a1f19c2320be9292d7db9fecea583bd` / `20261201.1`（232）已推送 develop。
+新旧备份专项 Linux/Windows 各 59 项通过（102/101 子用例），完整
+[Native 46457476720](https://github.com/liyw0205/fls/actions/runs/46457476720)
+已终态成功，21/21 jobs 全绿；三次实际打包 Module `46457476855`、Desktop
+`46457477576`、EXE `46457477552` 均成功，正式发布步骤跳过。
+Linux 全回归 1255 passed、1 skipped、1226 subtests、2 个既有 warnings；
+Windows 原有回执门禁 242 passed、11 skipped、489 subtests。新备份专项另行运行，
+不将这些不同测试集合的数量当成同一个全量测试计数。
+APP 仍为 `30f9b72` / `0.1.144+158`，15 份 HTTP 固定后端仍是
+`b9a32e0` / `.25`，未接入本批备份协议，不能将已有 M3 会话恢复算作 M5 完成。
+
+新客户端先读取 `GET /api/backup/native/action-capabilities`，仅声明这三个动作。
+三个既有 POST 显式带 `record_result: true` 及匹配的 `X-FLS-Installation`：
+创建为 `/jobs`，删除为 `/files/delete`，取消为 `/jobs/<job_id>/cancel`。无标记时
+保留旧协议；标记为假、额外字段、非法 ID、重复 JSON 字段和查询参数均拒绝，不能
+悄悄移除标记后降级重发。取消必须使用与目标作业不同的独立 32 位请求 ID。
+
+`GET /api/backup/native/action-requests/<request_id>` 只读独立签名原回执，恰好返回
+`request_id/kind:backup/action/state/status/job_id/code` 七字段，不读取当前作业、
+归档、恢复记录或旧回执，不持回执写锁、不补算、不重放。认证、安装替换检查及恢复
+占用仍适用；查询禁缓存，额外参数拒绝，缺失和不可读取分别返回 404 和 503。
+
+| 动作 | 可以证明的原结果 | 不能据此推导 |
+| --- | --- | --- |
+| create | `accepted/backup_submitted`，真实启动 helper 返回后保存 | 归档已完成或成功 |
+| delete | `completed/deleted`，真实 unlink helper 的直接成功证据先于旧回执保存 | 文件后来缺失就是原请求删除成功 |
+| cancel | `accepted/cancel_requested`，实际 Event 信号发出后保存 | 作业已经停止或最终取消成功 |
+
+明确未删除和拒绝分别保留 `failed/not_deleted`、`rejected/not_found|stale_file`；
+取消目标不存在/不可取消分别为 `rejected/not_found|not_cancellable`。预留后中断
+保留 `unknown/interrupted`。仅有旧创建/删除回执、旧作业或已接受的旧取消状态时，
+返回 `unknown/legacy_result_unavailable`，不据当前状态补记本次成功。
+
+原回执位于恢复范围之外的 `.backup_action_requests`：最多 4096 份、每份 16 KiB，
+保存输入 HMAC 而不保存文件名、范围正文、路径或凭据；沿用私有文件、进程租约、
+原子发布与目录同步。相同 ID/输入只返回原结果，动作或输入改变返回 409。终态冻结，
+不自动过期、淘汰或复用 ID；容量满只拒绝新请求，原查询仍可用。预留失败不启动、
+删除或发送取消信号；效果发生后保存失败仍保留 ID，重复请求不得再次执行。
+
+新增存储/API 测试包含真实临时归档、真实取消 Event、旧取消不能冒充新证据、
+效果与终态保存失败、并发同 ID、多进程查询、坏签名/链接及容量、cookie/CSRF、
+安装替换与恢复占用。取消旧状态三种反例已先复现错误后修正。相关本机回归为
+143 passed、4 failed、1 skipped、252 subtests；四项真实归档均因 Termux 缺少
+`os.link` 失败（含三项旧测试），旧实现同样复现。原断言保留，Linux/Windows CI
+已加入同一专项，真实归档现已在两平台通过，不能称本地全回归通过。
+
+首轮 Native `46452757158` 终态 cancelled（18 success / 1 cancelled），不是成功。
+Linux 完整 1255 passed、1 skipped、1222 subtests、2 个既有 warnings；Linux 备份
+59/98 通过。Windows 原回执阶段通过，但追加的备份阶段达到累计 10 分钟上限，
+其中旧文件夹具另有三处失败：非法 Windows 文件名、无 `mkfifo`、相对文件名故障
+注入不匹配便携路径。`fb65b71` 将备份 59 项单独拆到两个平台的 10 分钟 job，
+保留全部测试；删除故障在共用目录接口注入并加两种访问方式，下载分别断言 POSIX
+替换后仍读原句柄和 Windows 打开句柄阻止替换/关闭后可删。链接仍验证，FIFO 仅在
+支持的平台构造。修正后本机文件专项 9/24 通过，新 Linux 59/102、Windows 59/101
+均终态 success；原失败日志及取消证据保留，不通过重跑掩盖。
+
+### 全部写入口核对
+
+以 `fb65b71` 的 `routes/backup/native_api.py` 实际 POST 注册为准，共 15 条写入口。
+其中创建、删除、创建作业取消三条已接新独立回执；以下 12 条仍须补齐 M5。
+表内路径省略 `/api/backup/native`，`id` 为资源身份，不能直接充当每次写入身份。
+
+| 剩余入口 | 当前实现与必须补齐的边界 |
+| --- | --- |
+| `/preflights` | multipart `preflight_id`；会触发过期清理、受管暂存及 worker。须先记录本次上传摘要/身份，再允许这些副作用；检查结果与上传受理分开，不能由 ready/过期现状补算原结果 |
+| `/preflights/<id>/cancel` | `PREFLIGHT_CANCEL_EVENTS` 直接发信号；需独立新 ID，直接记录本次信号，不能把检查终态当成本次取消成功 |
+| `/restores` | `request_id` 绑定预检查/摘要/范围/依赖确认；复用持久目录事务与 worker，在直接提交/完成处记录，不根据可变 restore 状态回填 |
+| `/restores/<id>/resolve` | `outcome/confirm` 人工核对写原回执；需独立核对 ID，只证明该次人工声明保存，不证明自动恢复成功 |
+| `/restores/<id>/recover-directories` | `confirm` 后执行 `backup_commit.recover/finish` 与可能的启动核对；需独立执行 ID，原事务已不存在不能补算本次执行成功 |
+| `/restores/<id>/scheduler-reload` | `operation_id/confirm_retry` 与 `_claim_restore_followup`；需将当前调度器/可变 operations 与本次 reload 的直接成功/失败证据分开 |
+| `/restores/<id>/dependencies` | 同一 claim helper 启动受监管 worker；受理、命令退出与资源清理结果分开，复用监督器，不能由当前依赖版本或输出猜测 |
+| `/restores/<id>/dependencies/cleanup` | 当前 `operation_id` 标识原安装；清理须独立新 ID，受理与资源实际清理分开，不能将 resources_cleaned 当安装成功 |
+| `/dependency-maintenance/<id>/<operation_id>/cleanup` | 版本确认后 `dependency_maintenance.request_cleanup` 和异步监管/归档；复用持久维护意图，记录本次清理/归档证据，不把旧 finalized 补算成新请求结果 |
+| `/directory-maintenance/<id>/recover` | `confirm/version` 校验后执行持久目录恢复，保留副本；新独立动作 ID，不根据后来目录状态推断本次恢复 |
+| `/directory-maintenance/<id>/finalize` | `directory_evidence.prepare/finalize`，可能继续原归档意图；须将明确继续动作与原完成证据分开，禁止未知时后台重发 |
+| `/restore-maintenance/<event_id>/ack` | 空 JSON 转 `_ack_restore_archive_maintenance`；需独立确认 ID，事件后来已确认不能冒充本次写入结果 |
+
+上述路由多处在恢复占用下执行恢复本身，不能机械套用普通 `directory_job_operation`
+而将合法恢复全部阻断。须逐条保留原进程租约、目录独占、会话锁及启动恢复顺序；
+独立原结果 GET 不执行清理、事务恢复、补写或维护确认。APP 重建后的查询仅凭五字段
+索引和签名回执，资源 ID 来自原回执而非手机持久草稿。扩展动作须先定义精确 DTO 和
+能力集合，再开放写入口，不把当前三个动作的能力声明扩大成全部备份恢复。
+
+后续继续上传/预检查及取消、恢复提交、resolve、目录恢复、调度器重载、依赖安装/
+清理、孤立目录/依赖维护及确认等全部写路径；本批不缩减备份恢复范围。APP 接入须
+有五字段持久索引、严格 DTO、独立原结果与显式当前作业分区、新旧真实 HTTP 配对、
+生命周期/布局验证及开发 APK。其余 M5、全量 M6 与 M7 签名/升级/用户验收继续开放，
+两仓保持 `develop`，不合并 `main` 或正式发布。
+
 ## 范围与基线
 
 M3 接续通知域 M2a/M2b。调研时以 FLS develop `1350cdf71752decaf28ffc0a204ee891354f209c` / `20261126.10` 和 APP `137e81398655726fdd24a2d1485a5e09eac046fe` / `0.1.53+66` 为基线；当前实际候选及验证以本节为准。已核对 `fls_manager/routes/backup/api.py`、`actions.py`、`_common.py`、`restore.py` 及 APP 的上传/下载和 Android 文档选择边界。
