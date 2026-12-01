@@ -64,6 +64,55 @@ session，也不把例外传播给嵌套业务读取。
 请求和产生效果前重新验证授权、安装、事务和确认版本，覆盖等待期间的身份变化。
 原 owner 仍持有恢复租约时保留忙碌，不让授权访问正在移动的认证数据。
 
+### 实码对照后的端点与页面依赖
+
+2026-12-01 对照 FLS `17311bb` 与 APP `1abae2d`，受限请求候选仅有下列 endpoint；
+实现时仍须逐项验证视图函数及内部读取，不因为列在表内就跳过目标校验。
+
+| Flask endpoint | 方法 | 额外限制 |
+| --- | --- | --- |
+| `about.native_installation_info` | GET | 绑定的当前安装文件；不创建或修复安装标识 |
+| `backup.api_backup_native_capabilities` | GET | 静态备份能力；不能间接读取普通配置 |
+| `backup.api_backup_native_restore_action_capabilities` | GET | 仅恢复动作能力 |
+| `backup.api_backup_native_maintenance_action_capabilities` | GET | 返回协议不代表授权全部维护动作 |
+| `backup.api_backup_native_restore` | GET | URL 中的 `request_id` 等于绑定恢复 ID |
+| `backup.api_backup_native_restore_history` | GET | 只读绑定恢复的回执，不能先扫描全部历史再过滤 |
+| `backup.api_backup_native_directory_maintenance` | GET | 只构造绑定现场；从过滤后的集合计算分页与总数 |
+| `backup.api_backup_native_directory_maintenance_item` | GET | URL 目标严格相同 |
+| `backup.api_backup_native_restore_original_result` | GET | 签名回执版本 3，`restore_id` 匹配；只允许提交或目录恢复的原结果 |
+| `backup.api_backup_native_maintenance_original_result` | GET | 签名回执版本 5，目标匹配且动作仅目录恢复/结束 |
+| `backup.api_backup_native_recover_directories` | POST | 可读原回执；仍要求原协议的确认与目标绑定 |
+| `backup.api_backup_native_recover_orphan_directory` | POST | 原回执缺失/损坏；确认、现场版本和独立请求绑定 |
+| `backup.api_backup_native_finalize_orphan_directory` | POST | 已核对终态且确有结束条件；不能凭授权直接删副本 |
+
+只支持 GET/POST 表中的精确组合；HEAD、OPTIONS、其他方法和其他 endpoint 不自动
+继承例外。安装身份、query/body 的原严格校验仍执行。独立原结果的 URL 是本次动作
+ID，不能拿它直接比较恢复 ID；必须先验证回执协议、签名、动作和 `restore_id`。
+首次提交的原结果允许读取，是为了让 APP 从五字段索引确定原恢复 ID；不授予再次
+提交恢复或人工声明结果的权限。
+
+APP 的 `PanelBackupView._load` 会并发读取能力、普通备份文件和作业，再读取归档
+维护与恢复历史。不能通过开放 `/files`、`/jobs` 或归档维护来迁就这个页面。统一
+原操作记录页、独立目录现场页应共用已有模型，提供直接进入受限恢复的路径；普通
+列表不可用时仍能查询绑定的原结果、当前现场并显式确认恢复。原恢复的“打开”
+目前会回到上述备份首页，这条转场也须调整并通过真实 HTTP 点击验证。不能仅证明
+manager 能调用 POST，便算 APP 重开后的完整恢复可用。
+
+### 租约、登记与首次移动
+
+`_recorded_restore_action` 和 `_recorded_maintenance_action` 目前先登记独立请求，
+再由执行器取得恢复进程租约。加入受限授权时须调整这一顺序：先取得该恢复租约与
+独占 data 租约，再重新验证授权、事务和确认版本，最后登记和执行。现有执行器
+也会取同一进程租约，实施时复用同一已持有租约，禁止外层持锁后让内层重复取锁。
+普通请求的既有锁序与兼容协议另做回归；授权失败、owner 活跃或身份变化均不得
+新增独立请求、移动目录或执行结束操作。
+
+提交前签发的具体挂接点是 `backup_commit._commit`：完整 prepared journal 发布
+之后、第一条 `_rename` 之前。身份快照在已验证 HTTP 请求结束前捕获，worker 不
+持有 Cookie 原文；在这个挂接点重新读取仍处于原位的会话/配置校验其有效性，并
+原子发布绑定完整事务身份的授权。授权校验或发布失败应走原有事务失败/恢复路径，
+证明原目录未移动。不能在 worker 只持 app context 时重新从 `request` 读取身份。
+
 回滚后先恢复普通认证。journal 结束或普通认证已可用时，不借旧授权延长已撤销
 会话；若恢复后的凭据不同，APP 要重新登录，手机原请求索引保留。授权过期、缺失、
 损坏或旧事务没有授权时保持拒绝，不能从现场补签。既有服务启动回滚仍可用，但
