@@ -258,10 +258,11 @@ void main() {
               if (const {'import_tasks', 'task_link'}.contains(action)) {
                 await pumpUntilFound(tester, find.text('Private demo'));
                 await tapScriptControl(tester, find.text('Private demo'));
-                await tapScriptControl(
-                  tester,
-                  find.text(action == 'import_tasks' ? '单独导入' : '同步外部任务源'),
+                final command = find.text(
+                  action == 'import_tasks' ? '单独导入' : '同步外部任务源',
                 );
+                await pumpUntilFound(tester, command);
+                await tapScriptControl(tester, command);
                 if (action == 'import_tasks') {
                   await pumpUntilFound(tester, find.text('Daily'));
                   await tapScriptControl(tester, find.text('Daily'));
@@ -278,6 +279,7 @@ void main() {
                   }
                 }
               } else if (action == 'refresh_task_link') {
+                await pumpUntilFound(tester, find.byTooltip('重试此任务源'));
                 await tapScriptControl(tester, find.byTooltip('重试此任务源'));
               } else {
                 final label = action.endsWith('archive')
@@ -285,6 +287,7 @@ void main() {
                     : action == 'import_reload'
                     ? '重新加载调度器'
                     : '核对原请求';
+                await pumpUntilFound(tester, find.text(label));
                 await tapScriptControl(tester, find.text(label));
                 if (action.endsWith('archive')) {
                   await pumpUntilFound(tester, find.text('归档此请求？'));
