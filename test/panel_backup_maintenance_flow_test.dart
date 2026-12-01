@@ -353,6 +353,9 @@ void main() {
               await tester.pump();
               release.complete();
               if (boundary == 'store') store.release.complete();
+              if (change == 'replacement' && action == 'acknowledge_archive') {
+                await pumpUntilFound(tester, find.text('暂无备份文件'));
+              }
               await waitForBackupQuery(tester);
               if (change == 'background') {
                 await resumeBackupView(tester);
