@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:fls_for_android/features/panel_online_script_admin_view.dart';
 import 'package:fls_for_android/features/panel_online_source_operation_view.dart';
+import 'package:fls_for_android/features/panel_online_task_operation_view.dart';
 import 'package:fls_for_android/services/panel_api_client.dart';
 import 'package:fls_for_android/services/panel_online_scripts_manager.dart';
 import 'package:fls_for_android/services/panel_action_store.dart';
@@ -14,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'panel_test_http.dart';
 import 'panel_online_source_test_support.dart';
+import 'panel_online_task_test_support.dart';
 
 const requestId = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const taskId = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
@@ -46,6 +48,8 @@ PanelApiClient client(Future<http.Response?> Function(http.Request) handler) =>
       client: MockClient((request) async {
         final protocol = sourceProtocolRead(request);
         if (protocol != null) return protocol;
+        final taskProtocol = taskProtocolRead(request);
+        if (taskProtocol != null) return taskProtocol;
         final custom = await handler(request);
         if (custom != null) return custom;
         switch (request.url.path) {
@@ -357,55 +361,91 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('lost task-link response queries the original failure ID', (
-    tester,
-  ) async {
-    var writes = 0, taskReads = 0;
-    final api = client((request) async {
-      if (request.url.path == '/api/online-scripts/refresh-status/$requestId') {
-        return response(
-          record(
-            total: 1,
-            failures: [
-              {
-                'script_id': 'demo',
-                'name': 'Demo',
-                'task_link_request_id': taskId,
-              },
-            ],
-          ),
-        );
-      }
-      if (request.method == 'POST') {
-        writes++;
-        expect(
-          request.url.path,
-          '/api/online-scripts/refresh-task-link/$requestId/task-link/demo',
-        );
-        expect(jsonDecode(request.body)['request_id'], taskId);
-        return response({'ok': false, 'msg': 'response lost'}, 503);
-      }
-      if (request.url.path == '/api/online-scripts/task-link-status/$taskId') {
-        taskReads++;
-        return response({
-          'ok': true,
-          'request_id': taskId,
-          'state': 'completed',
-          'active': false,
-          'script_id': 'demo',
-          'retry_allowed': false,
-        });
-      }
-      return null;
-    });
-    addTearDown(api.close);
-    await openRefresh(tester, api);
-    await tester.tap(find.byTooltip('重试此任务源'));
-    await pumpUntilFound(tester, find.text('已完成'));
-    expect(writes, 1);
-    expect(taskReads, 1);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+  testWidgets(
+    'lost task-link response queries the action before explicit current failure state',
+    (tester) async {
+      var writes = 0, originals = 0, taskReads = 0;
+      String? actionId;
+      final api = client((request) async {
+        if (request.url.path ==
+            '/api/online-scripts/refresh-status/$requestId') {
+          return response(
+            record(
+              total: 1,
+              failures: [
+                {
+                  'script_id': 'demo',
+                  'name': 'Demo',
+                  'task_link_request_id': taskId,
+                },
+              ],
+            ),
+          );
+        }
+        if (request.method == 'POST') {
+          writes++;
+          expect(
+            request.url.path,
+            '/api/online-scripts/refresh-task-link/$requestId/task-link/demo',
+          );
+          final body = jsonDecode(request.body) as Map;
+          actionId = body['request_id'] as String;
+          expect(actionId, isNot(taskId));
+          expect(actionId, isNot(requestId));
+          expect(body['task_link_request_id'], taskId);
+          expect(body['record_result'], true);
+          return response({'ok': false, 'msg': 'response lost'}, 503);
+        }
+        if (request.url.path ==
+            '/api/online-scripts/task-action-requests/$actionId') {
+          originals++;
+          return response({
+            'ok': true,
+            'receipt': taskResult(
+              'refresh_task_link',
+              actionId!,
+              parent: taskId,
+              refresh: requestId,
+            ),
+          });
+        }
+        if (request.url.path ==
+            '/api/online-scripts/task-link-status/$taskId') {
+          taskReads++;
+          return response({
+            'ok': true,
+            'request_id': taskId,
+            'state': 'completed',
+            'active': false,
+            'script_id': 'demo',
+            'retry_allowed': false,
+          });
+        }
+        return null;
+      });
+      addTearDown(api.close);
+      await openRefresh(tester, api);
+      await tester.tap(find.byTooltip('重试此任务源'));
+      await pumpUntilFound(tester, find.text('原在线任务操作结果仍未知'));
+      expect(writes, 1);
+      expect(originals, 0);
+      expect(taskReads, 0);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(PanelOnlineTaskOperationView),
+          matching: find.text('查询原操作结果'),
+        ),
+      );
+      await pumpUntilFound(tester, find.text('原任务源缓存合并已完成'));
+      expect(originals, 1);
+      expect(taskReads, 0);
+      await tester.tap(find.text('打开当前任务记录'));
+      await pumpUntilFound(tester, find.text('已完成'));
+      expect(writes, 1);
+      expect(taskReads, 1);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets('a late unauthorized log cannot affect a disposed refresh page', (
     tester,
