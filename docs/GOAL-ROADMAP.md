@@ -1,5 +1,13 @@
 # FLS APP 全量原生前端路线
 
+2026-12-01 接续：APP `c47dd78` / `.157+171` 的 Android `46581629539` 已终态
+成功：全部 2663 项、data 完整入口点击专项、21 份实际 HTTP 和 arm64 APK 通过。
+准确产物及有限画面边界见[data 方案](PANEL-DATA-RECOVERY-AUTH-PLAN.md)。当前
+源码恢复子批 `.158+172` 与 FLS `0fb046f` / `.13` 按
+[维护恢复规格](PANEL-MAINTENANCE-RECOVERY-PLAN.md)实施，Flutter CI 尚待验证。
+其余 M5、全量 M6/M7、固定签名/覆盖升级和用户手测仍开放，两个 develop 不合并
+main、不正式发布；以下为各历史批次当时的状态。
+
 2026-12-01 最新 APP `1abae2d` / `.153+167` 已由 Android `46557844160` 完整
 验证：2574 项测试、R3 180 项、20 份实际 HTTP/APK 成功；32 帧及 8 张联系图
 有限实际审阅完成。HTTP 固定 FLS `17311bb` / `.10`；`db8500c` 仅拆分回归工作流，

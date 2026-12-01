@@ -72,6 +72,8 @@ class PanelSourceJob {
     required this.ownerActive,
     required this.resourcesActive,
     required this.events,
+    this.checkpointStatus,
+    this.checkpointErrorCode,
   });
 
   final String requestId,
@@ -85,6 +87,7 @@ class PanelSourceJob {
   final int createdAt, updatedAt;
   final bool ownerActive, resourcesActive;
   final List<PanelSourceEvent> events;
+  final String? checkpointStatus, checkpointErrorCode;
 
   bool get active =>
       ownerActive ||
@@ -179,6 +182,34 @@ class PanelSourceJob {
         (status == 'rejected' && !terminal)) {
       throw const FormatException('源码作业结果与阶段不一致');
     }
+    String? checkpointStatus, checkpointErrorCode;
+    if (value.containsKey('checkpoint')) {
+      final checkpoint = value['checkpoint'];
+      if (checkpoint is! Map<String, dynamic> ||
+          checkpoint.length != 3 ||
+          checkpoint['version'] is! int ||
+          checkpoint['version'] != 1) {
+        throw const FormatException('源码作业持久阶段无效');
+      }
+      final recordedStatus = terminal
+          ? stages.last
+          : stages.length == 1
+          ? 'accepted'
+          : 'running';
+      if (checkpoint['status'] != recordedStatus ||
+          checkpoint['error_code'] != (terminal ? error : '')) {
+        throw const FormatException('源码作业持久阶段与记录不一致');
+      }
+      checkpointStatus = recordedStatus;
+      checkpointErrorCode = checkpoint['error_code'] as String;
+      final interrupted =
+          const {'accepted', 'running'}.contains(recordedStatus) &&
+          value['owner_active'] == false;
+      if (status != (interrupted ? 'unknown' : recordedStatus) ||
+          error != (interrupted ? 'source_interrupted' : checkpointErrorCode)) {
+        throw const FormatException('源码作业持久阶段与当前观察不一致');
+      }
+    }
     return PanelSourceJob(
       requestId: value['request_id'] as String,
       action: value['action'] as String,
@@ -193,6 +224,8 @@ class PanelSourceJob {
       ownerActive: value['owner_active'] as bool,
       resourcesActive: value['resources_active'] as bool,
       events: List.unmodifiable(events),
+      checkpointStatus: checkpointStatus,
+      checkpointErrorCode: checkpointErrorCode,
     );
   }
 }

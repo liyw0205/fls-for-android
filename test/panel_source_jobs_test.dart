@@ -5,13 +5,16 @@ import 'package:fls_for_android/features/panel_maintenance_view.dart';
 import 'package:fls_for_android/models/panel_source_job.dart';
 import 'package:fls_for_android/services/panel_api_client.dart';
 import 'package:fls_for_android/services/panel_credential_store.dart';
+import 'package:fls_for_android/services/panel_action_store.dart';
 import 'package:fls_for_android/services/panel_maintenance_manager.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'panel_maintenance_test.dart' show maintenanceInfo;
 import 'panel_test_http.dart';
+import 'panel_action_recovery_test.dart' show installationResponse;
 
 Map<String, dynamic> sourceInfo() {
   final data = maintenanceInfo();
@@ -84,6 +87,7 @@ Map<String, dynamic> sourceHistory([
 };
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   const session = PanelSessionCredentials(
     cookie: 'fls_native_session=source',
     csrfToken: 'source-csrf',
@@ -92,7 +96,13 @@ void main() {
       PanelApiClient(
         baseUrl: 'https://panel.example/prefix',
         credentials: session,
-        client: panelMockClient(handler),
+        actionStore: const SharedPanelActionStore(),
+        client: panelMockClient((request) async {
+          if (request.url.path.endsWith('/installation')) {
+            return installationResponse();
+          }
+          return handler(request);
+        }),
       );
 
   Future<void> scrollTo(

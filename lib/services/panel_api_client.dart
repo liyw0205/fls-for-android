@@ -315,6 +315,7 @@ class PanelApiClient {
       return 'task_save';
     }
     if (method != 'POST') return null;
+    if (route == '/api/about/native/source-jobs') return 'source_job';
     if (body is Map &&
         body['record_result'] == true &&
         RegExp(
@@ -454,6 +455,7 @@ class PanelApiClient {
         'backup_restore',
         'backup_followup',
         'backup_maintenance',
+        'source_job',
       }.contains(kind)) {
         throw const PanelApiException('无法记录操作的面板身份，未提交操作');
       }
@@ -849,6 +851,9 @@ class PanelApiClient {
     final guardedResponse =
         recoveryRestoreId != null ||
         RegExp(
+          r'^/api/about/native/source-jobs(?:/|$)',
+        ).hasMatch(Uri.parse(path).path) ||
+        RegExp(
           r'^/api/scripts/(?:pull(?:/|$)|repo-pull(?:/|$)|import(?:/|$)|transfer-action-)',
         ).hasMatch(Uri.parse(path).path) ||
         RegExp(
@@ -879,6 +884,7 @@ class PanelApiClient {
           'backup_restore',
           'backup_followup',
           'backup_maintenance',
+          'source_job',
         }.contains(requestedKind) &&
         actionStore == null) {
       throw const PanelApiException('无法保存操作记录，未提交操作');
@@ -903,6 +909,7 @@ class PanelApiClient {
               'backup_restore',
               'backup_followup',
               'backup_maintenance',
+              'source_job',
             }.contains(kind)
             ? () {
                 _checkSessionResponse(sessionGeneration);

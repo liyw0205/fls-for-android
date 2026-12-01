@@ -1,5 +1,13 @@
 # 全量 APP 原生前端后续开发计划
 
+最新接续（2026-12-01）：APP `c47dd78` / `.157+171` 的 Android `46581629539`
+已终态成功：2663 项、data 七种完整管理导航、21 份实际 HTTP/APK 通过。
+产物、失败修正及有限画面边界见[data 方案](PANEL-DATA-RECOVERY-AUTH-PLAN.md)。
+维护恢复按[新规格](PANEL-MAINTENANCE-RECOVERY-PLAN.md)推进：源码 `.158+172`
+已接索引/只读原结果页，FLS `0fb046f` / `.13` 单项 GET 增加持久阶段；Flutter
+与配对 CI 尚待验证，控制/时间尚未接入。继续剩余 M5、全量 M6/M7、固定签名/
+覆盖升级和用户手测，不合并或正式发布。以下保留历史批次当时的状态。
+
 2026-12-01 最新 APP `1abae2d` / `0.1.153+167` 的 Android
 [46557844160](https://github.com/liyw0205/fls-for-android/actions/runs/46557844160)
 已终态成功：全部 2574 项、R3 180 项专项、R1/R2 各 108 项、20 份实际 HTTP

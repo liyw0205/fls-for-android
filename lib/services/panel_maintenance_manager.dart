@@ -15,6 +15,7 @@ class PanelSourceOperation {
   );
   final String requestId, action, expectedHead, target;
   bool _submitted = false;
+  bool _attempted = false;
   int _generation = 0;
   PanelSourceJob? _result;
   PanelSourceJob? get result => _result;
@@ -93,25 +94,41 @@ class PanelMaintenanceManager {
     return operation;
   }
 
-  Future<PanelSourceJob> submit(PanelSourceOperation operation) async {
+  Future<PanelSourceJob> submit(
+    PanelSourceOperation operation, {
+    void Function()? beforeDispatch,
+  }) async {
     if (!identical(recovery._operations[operation.requestId], operation) ||
-        operation._submitted) {
+        operation._attempted) {
       throw StateError('请查询原源码请求，不能重复提交');
     }
-    operation._submitted = true;
+    final guard = _api.captureMutationDispatch();
+    void check() {
+      guard();
+      beforeDispatch?.call();
+    }
+
+    check();
+    operation._attempted = true;
     _infoGeneration++;
     _info = null;
     final generation = ++operation._generation;
     try {
-      final payload = await _api.postJson(_jobs, {
-        'request_id': operation.requestId,
-        'action': operation.action,
-        'expected_head': operation.expectedHead,
-        if (operation.action == 'update') ...{
-          'target': operation.target,
-          'confirm': true,
+      final payload = await _api.postJson(
+        _jobs,
+        {
+          'request_id': operation.requestId,
+          'action': operation.action,
+          'expected_head': operation.expectedHead,
+          if (operation.action == 'update') ...{
+            'target': operation.target,
+            'confirm': true,
+          },
         },
-      });
+        beforeSend: check,
+        beforeAcceptResponse: check,
+        onDispatch: () => operation._submitted = true,
+      );
       return _accept(payload, operation.requestId, generation: generation);
     } on FormatException catch (error) {
       throw PanelApiException(error.message, path: _jobs);

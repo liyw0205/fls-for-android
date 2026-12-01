@@ -211,6 +211,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
     'backup_restore' => '恢复提交与目录处理',
     'backup_followup' => '恢复后续处理',
     'backup_maintenance' => '独立现场维护',
+    'source_job' => '源码刷新与切换',
     'global_env' => '全局变量操作',
     'config_save' => '保存应用配置',
     'config_apply' => '应用已保存配置',
@@ -369,6 +370,8 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                         Text(
                           receipt == null
                               ? '待核对'
+                              : receipt.sourceJob != null
+                              ? '已读取原作业记录'
                               : receipt.state == 'unknown'
                               ? '结果仍未知'
                               : '已读取最终回执',
@@ -381,6 +384,30 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                             ),
                           ),
                         if (receipt != null) ...[
+                          if (receipt.sourceJob case final job?) ...[
+                            Text(job.action == 'refresh' ? '刷新远程源码' : '切换源码'),
+                            Text(switch (job.checkpointStatus) {
+                              'accepted' => '已保存阶段：请求已受理',
+                              'running' => '已保存阶段：执行中',
+                              'succeeded' => '已保存阶段：操作已完成',
+                              'rejected' => '已保存阶段：操作已拒绝',
+                              'unknown' => '已保存阶段：结果未知',
+                              _ => '旧版面板未提供独立持久阶段',
+                            }),
+                            Text('最后记录阶段：${job.events.last.label}'),
+                            Text('当前观察：${job.label}'),
+                            if (job.message.isNotEmpty) Text(job.message),
+                            Text(
+                              job.ownerActive ? '执行进程仍持有作业' : '当前未观察到作业执行进程',
+                            ),
+                            if (job.resourcesActive) const Text('维护资源仍被占用'),
+                            SelectableText('原源码：${job.expectedHead}'),
+                            if (job.target.isNotEmpty)
+                              SelectableText('目标源码：${job.target}'),
+                            if (job.after.isNotEmpty)
+                              SelectableText('完成时源码：${job.after}'),
+                            const Text('运行版本尚未由此记录确认'),
+                          ],
                           if (receipt.backupMaintenance case final maintenance?)
                             PanelBackupMaintenanceOriginalView(
                               key: ValueKey(key),

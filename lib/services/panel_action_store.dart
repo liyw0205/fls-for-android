@@ -33,6 +33,7 @@ class PanelActionRecord {
     'backup_restore',
     'backup_followup',
     'backup_maintenance',
+    'source_job',
     'global_env',
     'config_save',
     'config_apply',

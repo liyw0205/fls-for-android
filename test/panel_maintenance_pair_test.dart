@@ -4,12 +4,15 @@ import 'dart:io';
 
 import 'package:fls_for_android/services/panel_api_client.dart';
 import 'package:fls_for_android/services/panel_maintenance_manager.dart';
+import 'package:fls_for_android/services/panel_action_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _revision = '17311bb4e70aa79345ae3aa209fe9b457c57396a';
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   final backend = Platform.environment['FLS_PAIR_ROOT'];
   test(
     'exact FLS native maintenance reads cached source without network or mutations',
@@ -55,6 +58,7 @@ void main() {
         api = PanelApiClient(
           baseUrl: fixture['base_url'] as String,
           allowInsecureHttp: true,
+          actionStore: const SharedPanelActionStore(),
         );
         final manager = PanelMaintenanceManager(api);
         await expectLater(
@@ -184,6 +188,7 @@ void main() {
         api = PanelApiClient(
           baseUrl: fixture['base_url'] as String,
           allowInsecureHttp: true,
+          actionStore: const SharedPanelActionStore(),
         );
         await api.authenticate('maintenance-fixture-token');
         final manager = PanelMaintenanceManager(api);

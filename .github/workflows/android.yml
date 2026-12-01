@@ -47,6 +47,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Check out exact FLS for source checkpoint recovery
+        uses: actions/checkout@v4
+        with:
+          repository: liyw0205/fls
+          ref: 0fb046fadffa7974871d7438fb224980df20c490
+          path: .fls-pair-source
+          persist-credentials: false
       - name: Check out FLS with original restore protocol for compatibility
         uses: actions/checkout@v4
         with:
@@ -74,6 +81,11 @@ jobs:
           FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
       - name: Verify replaced restore managers query only original results
         run: flutter test test/panel_backup_restore_flow_test.dart --name 'response late (200|401) after replacement'
+      - name: Verify source requests survive app restart without replay
+        run: flutter test test/panel_source_recovery_test.dart test/panel_source_recovery_view_test.dart test/panel_source_recovery_pair_test.dart test/panel_source_jobs_test.dart
+        env:
+          FLS_PAIR_SOURCE_ROOT: ${{ github.workspace }}/.fls-pair-source
+          FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
       - name: Verify malformed followup capability and manager replacement
         run: flutter test test/panel_backup_followup_recovery_test.dart test/panel_backup_followup_flow_test.dart --name 'malformed followup capability|after replacement'
       - name: Verify maintenance guard, covered queries and archive confirmation
@@ -145,6 +157,7 @@ jobs:
           FLS_PAIR_FOLLOWUP_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-followup-legacy
       - run: flutter test
         env:
+          FLS_PAIR_SOURCE_ROOT: ${{ github.workspace }}/.fls-pair-source
           FLS_PAIR_DATA_ROOT: ${{ github.workspace }}/.fls-pair-data
           FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
           FLS_PAIR_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-legacy

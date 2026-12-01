@@ -1,4 +1,5 @@
 import '../models/panel_proxy_check.dart';
+import '../models/panel_source_job.dart';
 import '../models/panel_notify_delivery.dart';
 import '../models/panel_task_save.dart';
 import '../models/panel_script_file_receipt.dart';
@@ -42,6 +43,7 @@ class PanelActionReceipt {
     this.backupRestore,
     this.backupFollowup,
     this.backupMaintenance,
+    this.sourceJob,
   });
 
   final PanelActionRecord record;
@@ -68,6 +70,7 @@ class PanelActionReceipt {
   final PanelBackupRestoreReceipt? backupRestore;
   final PanelBackupFollowupReceipt? backupFollowup;
   final PanelBackupMaintenanceReceipt? backupMaintenance;
+  final PanelSourceJob? sourceJob;
   final List<({String targetId, String status})> results;
 
   factory PanelActionReceipt.fromJson(Object? value, PanelActionRecord record) {
@@ -75,6 +78,20 @@ class PanelActionReceipt {
       throw const FormatException('原操作查询响应无效');
     }
     final row = value['receipt'];
+    if (record.kind == 'source_job') {
+      final job = PanelSourceJob.fromJson(value['job']);
+      if (job.requestId != record.requestId) {
+        throw const FormatException('源码作业请求标识不匹配');
+      }
+      return PanelActionReceipt(
+        record: record,
+        state: job.checkpointStatus ?? 'unknown',
+        saved: null,
+        results: const [],
+        action: job.action,
+        sourceJob: job,
+      );
+    }
     if (record.kind == 'backup_maintenance') {
       final maintenance = PanelBackupMaintenanceReceipt.fromJson(
         row,
@@ -437,7 +454,11 @@ class PanelActionRecoveryManager {
     void Function()? beforeAcceptResponse,
   }) async {
     final guard =
-        const {'backup_restore', 'backup_maintenance'}.contains(record.kind)
+        const {
+          'backup_restore',
+          'backup_maintenance',
+          'source_job',
+        }.contains(record.kind)
         ? api.captureMutationDispatch()
         : null;
     void check() {
@@ -451,6 +472,7 @@ class PanelActionRecoveryManager {
     }
     final path = switch (record.kind) {
       'task' => '/api/task/requests/${record.requestId}',
+      'source_job' => '/api/about/native/source-jobs/${record.requestId}',
       'task_config' => '/api/task/config-requests/${record.requestId}',
       'task_save' => '/api/task/save-requests/${record.requestId}',
       'script_file' => '/api/script-file-actions/requests/${record.requestId}',
