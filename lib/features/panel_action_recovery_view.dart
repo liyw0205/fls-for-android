@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../models/panel_time.dart';
 import '../models/panel_proxy_check.dart';
 import '../models/panel_notify_delivery.dart';
 import '../services/panel_action_recovery.dart';
@@ -213,6 +214,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
     'backup_maintenance' => '独立现场维护',
     'source_job' => '源码刷新与切换',
     'panel_control' => '面板重启与停止',
+    'panel_time' => '面板时间与调度',
     'global_env' => '全局变量操作',
     'config_save' => '保存应用配置',
     'config_apply' => '应用已保存配置',
@@ -371,6 +373,8 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                         Text(
                           receipt == null
                               ? '待核对'
+                              : receipt.time != null
+                              ? '已读取原时间记录'
                               : receipt.control != null
                               ? '已读取原控制记录'
                               : receipt.sourceJob != null
@@ -387,6 +391,43 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                             ),
                           ),
                         if (receipt != null) ...[
+                          if (receipt.time case final time?) ...[
+                            Text(timeModeLabel(time.mode)),
+                            Text(switch (time.phase) {
+                              'accepted' => '已保存阶段：请求已受理',
+                              'sampling' => '已保存阶段：获取网络时间',
+                              'saving' => '已保存阶段：保存时间配置中',
+                              'saved' => '已保存阶段：时间配置已保存',
+                              'applying' => '已保存阶段：应用调度中',
+                              'completed' => '已保存阶段：操作已结束',
+                              'rejected' => '已保存阶段：请求已拒绝',
+                              _ => '已保存阶段：结果未知',
+                            }),
+                            Text(switch (time.saved) {
+                              true =>
+                                time.mode == 'apply'
+                                    ? '原请求使用已保存配置'
+                                    : '原请求时间配置已保存',
+                              false => '原请求未保存时间配置',
+                              null => '原请求时间配置保存结果未知',
+                            }),
+                            Text(switch (time.applyStatus) {
+                              'succeeded' => '原请求调度已应用',
+                              'failed' => '原请求调度应用失败',
+                              'not_started' => '原请求未开始应用调度',
+                              _ => '原请求调度应用结果未知',
+                            }),
+                            Text('当前观察：${time.label}'),
+                            Text(
+                              time.ownerActive
+                                  ? '时间作业执行进程仍在运行'
+                                  : '当前未观察到时间作业执行进程',
+                            ),
+                            if (time.message.isNotEmpty) Text(time.message),
+                            if (time.savedRevision.isNotEmpty)
+                              SelectableText('原请求配置版本：${time.savedRevision}'),
+                            const Text('此记录不代表当前面板时间或当前调度状态'),
+                          ],
                           if (receipt.control case final control?) ...[
                             Text(control.action == 'restart' ? '重启面板' : '停止面板'),
                             Text(switch (control.phase) {

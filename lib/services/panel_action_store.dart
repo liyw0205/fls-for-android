@@ -35,6 +35,7 @@ class PanelActionRecord {
     'backup_maintenance',
     'source_job',
     'panel_control',
+    'panel_time',
     'global_env',
     'config_save',
     'config_apply',

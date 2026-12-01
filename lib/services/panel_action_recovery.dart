@@ -1,6 +1,7 @@
 import '../models/panel_proxy_check.dart';
 import '../models/panel_source_job.dart';
 import '../models/panel_control.dart';
+import '../models/panel_time.dart';
 import '../models/panel_notify_delivery.dart';
 import '../models/panel_task_save.dart';
 import '../models/panel_script_file_receipt.dart';
@@ -46,6 +47,7 @@ class PanelActionReceipt {
     this.backupMaintenance,
     this.sourceJob,
     this.control,
+    this.time,
   });
 
   final PanelActionRecord record;
@@ -74,6 +76,7 @@ class PanelActionReceipt {
   final PanelBackupMaintenanceReceipt? backupMaintenance;
   final PanelSourceJob? sourceJob;
   final PanelControlResult? control;
+  final PanelTimeJob? time;
   final List<({String targetId, String status})> results;
 
   factory PanelActionReceipt.fromJson(Object? value, PanelActionRecord record) {
@@ -81,6 +84,21 @@ class PanelActionReceipt {
       throw const FormatException('原操作查询响应无效');
     }
     final row = value['receipt'];
+    if (record.kind == 'panel_time') {
+      final job = PanelTimeJob.fromJson(value['job']);
+      if (job.requestId != record.requestId) {
+        throw const FormatException('时间回执请求标识不匹配');
+      }
+      return PanelActionReceipt(
+        record: record,
+        state: job.phase,
+        saved: job.saved,
+        results: const [],
+        action: job.mode,
+        applyStatus: job.applyStatus,
+        time: job,
+      );
+    }
     if (record.kind == 'panel_control') {
       final control = PanelControlResult.fromJson(value['operation']);
       if (control.requestId != record.requestId) {
@@ -476,6 +494,7 @@ class PanelActionRecoveryManager {
           'backup_maintenance',
           'source_job',
           'panel_control',
+          'panel_time',
         }.contains(record.kind)
         ? api.captureMutationDispatch()
         : null;
@@ -493,6 +512,7 @@ class PanelActionRecoveryManager {
       'source_job' => '/api/about/native/source-jobs/${record.requestId}',
       'panel_control' =>
         '/api/about/native/control-requests/${record.requestId}',
+      'panel_time' => '/api/about/native/time-requests/${record.requestId}',
       'task_config' => '/api/task/config-requests/${record.requestId}',
       'task_save' => '/api/task/save-requests/${record.requestId}',
       'script_file' => '/api/script-file-actions/requests/${record.requestId}',

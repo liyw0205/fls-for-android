@@ -3,9 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:fls_for_android/services/panel_api_client.dart';
+import 'package:fls_for_android/services/panel_action_store.dart';
 import 'package:fls_for_android/services/panel_time_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _revision = '17311bb4e70aa79345ae3aa209fe9b457c57396a';
 
@@ -14,6 +16,7 @@ void main() {
   test(
     'exact time HTTP pair preserves lost submission and applies saved time only once',
     () async {
+      SharedPreferences.setMockInitialValues({});
       final process = await Process.start('python3', [
         'tool/panel_time_fixture.py',
         '--backend',
@@ -57,6 +60,7 @@ void main() {
         api = PanelApiClient(
           baseUrl: fixture['base_url'] as String,
           allowInsecureHttp: true,
+          actionStore: const SharedPanelActionStore(),
         );
         expect(
           (await api.authenticate('time-fixture-token')).authenticated,

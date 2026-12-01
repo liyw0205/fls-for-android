@@ -10,6 +10,7 @@ import 'package:fls_for_android/services/panel_time_manager.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'panel_control_test.dart' show controlApi;
 import 'panel_maintenance_test.dart' show maintenanceInfo;
@@ -104,6 +105,7 @@ Future<void> pumpTimeLoaded(WidgetTester tester) async {
 }
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   test(
     'time DTO rejects normalized dates, invalid states and fabricated save results',
     () {

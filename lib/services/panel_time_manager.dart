@@ -14,6 +14,7 @@ class PanelTimeOperation {
   );
   final String requestId, mode, revision, customTime;
   final int offset;
+  bool _attempted = false;
   bool _submitted = false;
   int _generation = 0;
   PanelTimeJob? _result;
@@ -133,26 +134,47 @@ class PanelTimeManager {
     return operation;
   }
 
-  Future<PanelTimeJob> submit(PanelTimeOperation operation) async {
+  Future<PanelTimeJob> submit(
+    PanelTimeOperation operation, {
+    void Function()? beforeDispatch,
+  }) async {
     if (!identical(recovery._operations[operation.requestId], operation) ||
-        operation.submitted) {
+        operation._attempted) {
       throw StateError('请查询原时间请求，不能重复提交');
     }
+    final guard = _api.captureMutationDispatch();
+    var epoch = _epoch;
+    void check() {
+      guard();
+      if (epoch != _epoch) {
+        throw const PanelApiException('时间操作状态已变化，请查询原时间记录');
+      }
+      beforeDispatch?.call();
+    }
+
+    check();
     if (!_supported || _snapshot?.revision != operation.revision) {
       throw StateError('时间配置已失效，请重新读取并确认');
     }
-    operation._submitted = true;
+    operation._attempted = true;
     invalidate();
-    final generation = ++operation._generation, epoch = _epoch;
-    final payload = await _api.postJson('$_base/time-requests', {
-      'request_id': operation.requestId,
-      'mode': operation.mode,
-      'expected_revision': operation.revision,
-      'confirm': true,
-      if (const {'utc_offset', 'custom'}.contains(operation.mode))
-        'timezone_offset_hours': operation.offset,
-      if (operation.mode == 'custom') 'custom_time': operation.customTime,
-    });
+    final generation = ++operation._generation;
+    epoch = _epoch;
+    final payload = await _api.postJson(
+      '$_base/time-requests',
+      {
+        'request_id': operation.requestId,
+        'mode': operation.mode,
+        'expected_revision': operation.revision,
+        'confirm': true,
+        if (const {'utc_offset', 'custom'}.contains(operation.mode))
+          'timezone_offset_hours': operation.offset,
+        if (operation.mode == 'custom') 'custom_time': operation.customTime,
+      },
+      beforeSend: check,
+      beforeAcceptResponse: check,
+      onDispatch: () => operation._submitted = true,
+    );
     return _accept(payload, operation.requestId, generation, epoch);
   }
 
@@ -199,6 +221,7 @@ class PanelTimeManager {
                 job.timezoneOffsetHours,
                 job.customTime,
               )
+              .._attempted = true
               .._submitted = true
               .._result = job;
       }
