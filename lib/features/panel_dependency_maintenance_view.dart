@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../models/panel_dependency_maintenance.dart';
+import '../models/panel_backup_maintenance_receipt.dart';
 import '../services/panel_api_client.dart';
 import '../services/panel_backup_manager.dart';
+import 'panel_backup_maintenance_original_view.dart';
 
 class PanelDependencyMaintenanceView extends StatefulWidget {
   const PanelDependencyMaintenanceView({
@@ -33,6 +35,8 @@ class _PanelDependencyMaintenanceViewState
   String? _error;
   int _generation = 0;
   Route<bool>? _confirmation;
+  final _recorded = <String, String>{};
+  final _originals = <String, PanelBackupMaintenanceReceipt>{};
 
   bool get _canInteract => mounted && !_background && !_expired;
   bool _current(int generation) => _canInteract && generation == _generation;
@@ -54,6 +58,8 @@ class _PanelDependencyMaintenanceViewState
       _closeConfirmation();
       _page = null;
       _pending = null;
+      _recorded.clear();
+      _originals.clear();
       _supported = null;
       _busy = false;
       _expired = false;
@@ -245,12 +251,48 @@ class _PanelDependencyMaintenanceViewState
       _pending = original;
       _error = null;
     });
+    var recorded = true;
+    void check() {
+      if (!_current(generation) ||
+          !identical(manager, widget.manager) ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        throw const PanelApiException('依赖维护页面状态已改变，未提交操作');
+      }
+    }
+
     try {
+      if (await manager.maintenanceActions.prepare(beforeDispatch: check)) {
+        final id = PanelBackupManager.newRequestId();
+        final receipt = await manager.maintenanceActions.submit(
+          requestId: id,
+          action: 'cleanup_dependencies',
+          restoreId: original.requestId,
+          operationId: original.operationId,
+          version: original.version,
+          beforeDispatch: check,
+          onDispatch: () => setState(() => _recorded[original.identity] = id),
+        );
+        if (!_current(generation)) return;
+        setState(() => _originals[id] = receipt);
+        return;
+      }
+      check();
+      recorded = false;
       final row = await manager.cleanupOrphanDependency(original);
       if (!_current(generation)) return;
       await _observe(manager, row, generation);
     } catch (error) {
       if (await _unauthorized(error, generation)) return;
+      if (recorded) {
+        if (_current(generation)) {
+          setState(
+            () => _error = error is PanelApiException
+                ? error.message
+                : '原维护结果尚未确认',
+          );
+        }
+        return;
+      }
       try {
         final row = await manager.fetchDependencyEvidence(
           original.requestId,
@@ -319,6 +361,25 @@ class _PanelDependencyMaintenanceViewState
               _ => '原恢复记录无法读取',
             }),
             const Text('原安装与恢复结果未知'),
+            if (_recorded[row.identity] case final id?)
+              PanelBackupMaintenanceOriginalView(
+                key: ValueKey(id),
+                manager: widget.manager,
+                requestId: id,
+                initialReceipt: _originals[id],
+                isCurrent: () => _canInteract,
+                onUnauthorized: widget.onUnauthorized,
+                onCurrent: (current) {
+                  if (current is! PanelDependencyMaintenance || !_canInteract) {
+                    return;
+                  }
+                  _replace(current);
+                  if (current.state != 'unavailable' &&
+                      !current.awaitingOwner) {
+                    setState(() => _pending = null);
+                  }
+                },
+              ),
             Wrap(
               spacing: 8,
               children: [

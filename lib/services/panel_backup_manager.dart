@@ -14,6 +14,7 @@ import 'panel_backup_actions.dart';
 import 'panel_backup_preflight_actions.dart';
 import 'panel_backup_restore_actions.dart';
 import 'panel_backup_followup_actions.dart';
+import 'panel_backup_maintenance_actions.dart';
 
 class PanelBackupManager {
   PanelBackupManager(this._api, {PanelBackupRecovery? recovery})
@@ -29,6 +30,10 @@ class PanelBackupManager {
   late final preflightActions = PanelBackupPreflightActions(_api);
   late final restoreActions = PanelBackupRestoreActions(_api);
   late final followupActions = PanelBackupFollowupActions(_api);
+  late final maintenanceActions = PanelBackupMaintenanceActions(
+    _api,
+    generation: () => recovery.generation,
+  );
 
   Future<bool> prepareFollowupAction({void Function()? beforeDispatch}) {
     final generation = recovery.generation;

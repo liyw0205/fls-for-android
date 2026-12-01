@@ -19,6 +19,7 @@ import '../services/panel_log_cleanup_actions.dart';
 import 'panel_log_cleanup_recovery.dart';
 import '../services/panel_backup_manager.dart';
 import 'panel_backup_original_view.dart';
+import 'panel_backup_maintenance_original_view.dart';
 import 'panel_backup_view.dart';
 
 class PanelActionRecoveryView extends StatefulWidget {
@@ -187,6 +188,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
     'backup_preflight' => '备份预检查上传与取消',
     'backup_restore' => '恢复提交与目录处理',
     'backup_followup' => '恢复后续处理',
+    'backup_maintenance' => '独立现场维护',
     'global_env' => '全局变量操作',
     'config_save' => '保存应用配置',
     'config_apply' => '应用已保存配置',
@@ -357,6 +359,22 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                             ),
                           ),
                         if (receipt != null) ...[
+                          if (receipt.backupMaintenance case final maintenance?)
+                            PanelBackupMaintenanceOriginalView(
+                              key: ValueKey(key),
+                              manager: _backupManagers.putIfAbsent(
+                                key,
+                                () => PanelBackupManager(widget.manager.api),
+                              ),
+                              requestId: record.requestId,
+                              expectedInstallation: record.installationId,
+                              initialReceipt: maintenance,
+                              isCurrent: () =>
+                                  mounted &&
+                                  _active &&
+                                  _records?.contains(record) == true,
+                              onUnauthorized: widget.onUnauthorized,
+                            ),
                           if (receipt.backupFollowup case final followup?)
                             PanelBackupOriginalView.followup(
                               key: ValueKey(key),

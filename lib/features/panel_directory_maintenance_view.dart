@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../models/panel_directory_maintenance.dart';
+import '../models/panel_backup_maintenance_receipt.dart';
 import '../services/panel_api_client.dart';
 import '../services/panel_backup_manager.dart';
+import 'panel_backup_maintenance_original_view.dart';
 
 class PanelDirectoryMaintenanceView extends StatefulWidget {
   const PanelDirectoryMaintenanceView({
@@ -35,6 +37,8 @@ class _PanelDirectoryMaintenanceViewState
   PanelDirectoryMaintenance? _pendingFinalization;
   int _generation = 0;
   Route<bool>? _confirmation;
+  final _recorded = <String, String>{};
+  final _originals = <String, PanelBackupMaintenanceReceipt>{};
 
   bool get _canInteract => mounted && !_background && !_expired;
   bool _isCurrent(int generation) => _canInteract && generation == _generation;
@@ -59,6 +63,8 @@ class _PanelDirectoryMaintenanceViewState
       _supported = null;
       _finalizationSupported = false;
       _pendingFinalization = null;
+      _recorded.clear();
+      _originals.clear();
       _error = null;
       _expired = false;
       _busy = false;
@@ -246,7 +252,36 @@ class _PanelDirectoryMaintenanceViewState
       _pendingFinalization = finalize ? row : null;
       _error = null;
     });
+    var recorded = true;
+    void check() {
+      if (!_isCurrent(generation) ||
+          !identical(manager, widget.manager) ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        throw const PanelApiException('目录维护页面状态已改变，未提交操作');
+      }
+    }
+
     try {
+      if (await manager.maintenanceActions.prepare(beforeDispatch: check)) {
+        final id = PanelBackupManager.newRequestId();
+        final action = finalize
+            ? 'finalize_directories'
+            : 'recover_directories';
+        final receipt = await manager.maintenanceActions.submit(
+          requestId: id,
+          action: action,
+          restoreId: row.requestId,
+          version: row.version,
+          beforeDispatch: check,
+          onDispatch: () =>
+              setState(() => _recorded['${row.requestId}:$action'] = id),
+        );
+        if (!_isCurrent(generation)) return;
+        setState(() => _originals[id] = receipt);
+        return;
+      }
+      check();
+      recorded = false;
       final result = finalize
           ? await manager.finalizeOrphanDirectory(row)
           : await manager.recoverOrphanDirectory(row);
@@ -258,6 +293,10 @@ class _PanelDirectoryMaintenanceViewState
       });
     } catch (error) {
       if (await _unauthorized(error, generation)) return;
+      if (recorded) {
+        if (_isCurrent(generation)) setState(() => _error = _message(error));
+        return;
+      }
       try {
         final result = await manager.fetchDirectoryEvidence(row.requestId);
         if (!_isCurrent(generation)) return;
@@ -335,6 +374,27 @@ class _PanelDirectoryMaintenanceViewState
               const Text('此次维护未执行依赖安装或调度器重载。'),
             if (row.state == 'finalizing') const Text('证据归档尚未结束，请查询后确认继续。'),
             if (row.active) const Text('恢复或后续处理仍在执行'),
+            for (final entry in _recorded.entries.where(
+              (entry) => entry.key.startsWith('${row.requestId}:'),
+            ))
+              PanelBackupMaintenanceOriginalView(
+                key: ValueKey(entry.value),
+                manager: widget.manager,
+                requestId: entry.value,
+                initialReceipt: _originals[entry.value],
+                isCurrent: () => _canInteract,
+                onUnauthorized: widget.onUnauthorized,
+                onCurrent: (current) {
+                  if (current is! PanelDirectoryMaintenance || !_canInteract) {
+                    return;
+                  }
+                  _replace(current);
+                  setState(() {
+                    _pendingId = null;
+                    _pendingFinalization = null;
+                  });
+                },
+              ),
             Wrap(
               spacing: 8,
               children: [

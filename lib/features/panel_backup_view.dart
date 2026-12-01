@@ -6,12 +6,14 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../models/panel_backup.dart';
+import '../models/panel_backup_maintenance_receipt.dart';
 import '../services/local_file_bridge.dart';
 import '../services/panel_api_client.dart';
 import '../services/panel_backup_manager.dart';
 import 'panel_directory_maintenance_view.dart';
 import 'panel_dependency_maintenance_view.dart';
 import 'panel_backup_original_view.dart';
+import 'panel_backup_maintenance_original_view.dart';
 
 class PanelBackupView extends StatelessWidget {
   const PanelBackupView({
@@ -65,6 +67,9 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
   PanelBackupRestore? _restore;
   PanelBackupRestoresPage? _restoreHistory;
   PanelBackupMaintenance? _restoreMaintenance;
+  String? _recordedArchiveId;
+  PanelBackupMaintenanceReceipt? _archiveOriginal;
+  bool _archiveObserved = false;
   String? _restoreHistoryError;
   bool _restoreHistoryLoading = false;
   int _restoreHistoryRequest = 0;
@@ -2708,18 +2713,44 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
 
   Widget _restoreMaintenanceWidget() {
     final maintenance = _restoreMaintenance;
-    if (maintenance == null || maintenance.eventId.isEmpty) {
+    if ((maintenance == null || maintenance.eventId.isEmpty) &&
+        _recordedArchiveId == null) {
       return const SizedBox.shrink();
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(maintenance.notice),
-        if (maintenance.required)
+        if (maintenance != null && maintenance.eventId.isNotEmpty)
+          Text(maintenance.notice),
+        if (_recordedArchiveId case final id?)
+          PanelBackupMaintenanceOriginalView(
+            key: ValueKey(id),
+            manager: widget.manager,
+            requestId: id,
+            initialReceipt: _archiveOriginal,
+            isCurrent: () => _canInteract && _busy == null,
+            onUnauthorized: widget.onUnauthorized,
+            onCurrent: (current) {
+              if (current is! PanelBackupMaintenance ||
+                  !_canInteract ||
+                  _busy != null) {
+                return;
+              }
+              setState(() {
+                _restoreMaintenance = current;
+                _archiveObserved = true;
+              });
+            },
+          ),
+        if (maintenance?.required == true)
           const Text('维护未完成；恢复记录与目录均保留，请先修复并重新核对。')
-        else if (!maintenance.acknowledged)
+        else if (maintenance != null &&
+            maintenance.eventId.isNotEmpty &&
+            !maintenance.acknowledged)
           TextButton.icon(
-            onPressed: _busy == null
+            onPressed:
+                _busy == null &&
+                    (_recordedArchiveId == null || _archiveObserved)
                 ? () => _acknowledgeRestoreMaintenance(maintenance)
                 : null,
             icon: const Icon(Icons.check),
@@ -2732,6 +2763,13 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
   Future<void> _acknowledgeRestoreMaintenance(
     PanelBackupMaintenance maintenance,
   ) async {
+    if (!_canInteract ||
+        _busy != null ||
+        _recordedArchiveId != null && !_archiveObserved) {
+      return;
+    }
+    final generation = _foregroundGeneration;
+    final manager = widget.manager;
     final confirmed = await _confirm<bool>(
       builder: (context) => AlertDialog(
         title: const Text('确认维护记录'),
@@ -2748,18 +2786,47 @@ class _PanelBackupViewState extends State<_PanelBackupSession>
         ],
       ),
     );
-    if (!mounted || confirmed != true || _busy != null) return;
+    if (!_canObserve(generation) ||
+        confirmed != true ||
+        _busy != null ||
+        !identical(manager, widget.manager)) {
+      return;
+    }
     setState(() => _busy = 'maintenance-ack');
+    var recorded = true;
     try {
+      if (await manager.maintenanceActions.prepare(
+        beforeDispatch: () => _checkDispatch(generation),
+      )) {
+        final id = PanelBackupManager.newRequestId();
+        final receipt = await manager.maintenanceActions.submit(
+          requestId: id,
+          action: 'acknowledge_archive',
+          eventId: maintenance.eventId,
+          beforeDispatch: () => _checkDispatch(generation),
+          onDispatch: () => setState(() {
+            _recordedArchiveId = id;
+            _archiveOriginal = null;
+            _archiveObserved = false;
+          }),
+        );
+        if (_canObserve(generation)) setState(() => _archiveOriginal = receipt);
+        return;
+      }
+      _checkDispatch(generation);
+      recorded = false;
       final result = await widget.manager.acknowledgeRestoreMaintenance(
         maintenance.eventId,
       );
-      if (mounted) setState(() => _restoreMaintenance = result);
+      if (_canObserve(generation)) setState(() => _restoreMaintenance = result);
     } catch (error) {
+      if (!_canObserve(generation)) return;
       if (await _handleUnauthorized(error)) return;
-      if (mounted) _notice('维护确认未能保存；请刷新状态后重试');
+      if (_canObserve(generation)) {
+        _notice(recorded ? '原维护结果尚未确认，请查询原结果后单独核对当前现场' : '维护确认未能保存；请刷新状态后重试');
+      }
     } finally {
-      if (mounted) setState(() => _busy = null);
+      if (_canObserve(generation)) setState(() => _busy = null);
     }
   }
 
