@@ -47,7 +47,10 @@ class FollowupFlowFixture extends RestoreFlowFixture {
     if (path.endsWith('/followup-action-capabilities')) {
       calls.add(request);
       if (boundary == 'capability') await gate?.future;
-      return backupJson(followupCapabilities());
+      return backupJson(
+        followupCapabilities(),
+        boundary == 'capability' ? status : 200,
+      );
     }
     if (request.method == 'POST') {
       calls.add(request);
@@ -233,6 +236,12 @@ void main() {
               }
               await tester.pump();
               release.complete();
+              if (change == 'replacement') {
+                await pumpUntilFound(
+                  tester,
+                  find.text(followupControl(action)),
+                );
+              }
               await tester.pumpAndSettle();
               if (change == 'background') {
                 await resumeBackupView(tester);
@@ -242,6 +251,9 @@ void main() {
               }
               await tester.pumpAndSettle();
               expect(unauthorized, 0);
+              if (change == 'replacement') {
+                expect(find.byTooltip('查询原后续处理结果'), findsNothing);
+              }
               final posts = fixture.calls
                   .where((r) => r.method == 'POST')
                   .length;

@@ -36,7 +36,10 @@ class RestoreFlowFixture {
     final path = request.url.path;
     if (path.endsWith('/restore-action-capabilities')) {
       await beforeCapability?.future;
-      return backupJson(restoreCapabilities());
+      return backupJson(
+        restoreCapabilities(),
+        beforeCapability == null ? 200 : responseStatus,
+      );
     }
     if (request.method == 'POST') {
       actionId = (jsonDecode(request.body) as Map)['request_id'] as String;

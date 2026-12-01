@@ -23,7 +23,7 @@ const dependencyTarget = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 
 Map<String, Object?> followupCapabilities() => {
   'ok': true,
-  'capabilities': {
+  'capabilities': <String, Object?>{
     'version': 1,
     'original_results': true,
     'actions': followupActions,
