@@ -101,8 +101,8 @@ void main() {
         ).originalSource(requestId);
         expect(original.action, action);
         expect(calls, [
-          'GET /api/about/native/installation',
-          'GET /api/online-scripts/source-action-requests/$requestId',
+          'GET /prefix/api/about/native/installation',
+          'GET /prefix/api/online-scripts/source-action-requests/$requestId',
         ]);
       },
     );

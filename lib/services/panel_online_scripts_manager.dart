@@ -113,6 +113,7 @@ class PanelOnlineScriptsManager {
     final caps = payload is Map<String, dynamic>
         ? payload['capabilities']
         : null;
+    final supportedActions = PanelOnlineSourceReceipt.actions;
     if (payload is! Map<String, dynamic> ||
         payload['ok'] != true ||
         caps is! Map<String, dynamic> ||
@@ -131,9 +132,7 @@ class PanelOnlineScriptsManager {
         caps['actions'] is! List ||
         (caps['actions'] as List).length != 5 ||
         (caps['actions'] as List).toSet().length != 5 ||
-        !PanelOnlineSourceReceipt.actions.containsAll(
-          caps['actions'] as List,
-        ) ||
+        !supportedActions.containsAll(caps['actions'] as List) ||
         caps['max_records'] is! int ||
         caps['max_records'] != 4096 ||
         caps['max_record_bytes'] is! int ||

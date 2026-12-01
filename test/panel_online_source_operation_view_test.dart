@@ -30,7 +30,7 @@ void main() {
           }
           expect(
             request.url.path,
-            '/api/online-scripts/source-action-requests/$requestId',
+            '/prefix/api/online-scripts/source-action-requests/$requestId',
           );
           originalReads++;
           return controlJson({
