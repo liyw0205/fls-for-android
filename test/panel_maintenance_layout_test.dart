@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'panel_control_test.dart' show controlApi, controlInfo, controlReceipt;
 import 'panel_source_jobs_test.dart' show sourceJob;
@@ -31,6 +32,7 @@ final _timePageId = _id(126);
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadScriptLayoutFonts);
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   for (final brightness in Brightness.values) {
     for (final size in [
       const Size(320, 640),

@@ -3,13 +3,16 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:fls_for_android/services/panel_api_client.dart';
+import 'package:fls_for_android/services/panel_action_store.dart';
 import 'package:fls_for_android/services/panel_control_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _revision = '17311bb4e70aa79345ae3aa209fe9b457c57396a';
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   final backend = Platform.environment['FLS_PAIR_ROOT'];
   for (final action in ['restart', 'stop']) {
     test(
@@ -61,6 +64,7 @@ void main() {
             baseUrl: fixture['base_url'] as String,
             allowInsecureHttp: true,
             requestTimeout: const Duration(seconds: 3),
+            actionStore: const SharedPanelActionStore(),
           );
           expect(
             (await api.authenticate('control-fixture-token')).authenticated,
@@ -73,6 +77,11 @@ void main() {
           final operation = manager.prepare(action);
           await manager.submit(operation);
           expect(operation.submitted, isTrue);
+          final saved = (await const SharedPanelActionStore().load(
+            api.panelId,
+          )).single;
+          expect(saved.kind, 'panel_control');
+          expect(saved.requestId, operation.requestId);
           await expectLater(manager.submit(operation), throwsStateError);
           final deadline = DateTime.now().add(const Duration(seconds: 25));
           Map<String, dynamic>? finalEvidence;

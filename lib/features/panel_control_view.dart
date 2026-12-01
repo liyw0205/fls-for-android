@@ -225,7 +225,17 @@ class _PanelControlViewState extends State<PanelControlView>
       if (operation != null) _info = null;
     });
     try {
-      await (operation == null ? manager.query(id) : manager.submit(operation));
+      await (operation == null
+          ? manager.query(id)
+          : manager.submit(
+              operation,
+              beforeDispatch: () {
+                if (!_current(request, manager) ||
+                    ModalRoute.of(context)?.isCurrent != true) {
+                  throw const PanelApiException('页面状态已变化，请查询原控制记录');
+                }
+              },
+            ));
       if (!_current(request, manager)) return;
       setState(() {});
     } catch (error) {

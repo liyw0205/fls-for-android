@@ -212,6 +212,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
     'backup_followup' => '恢复后续处理',
     'backup_maintenance' => '独立现场维护',
     'source_job' => '源码刷新与切换',
+    'panel_control' => '面板重启与停止',
     'global_env' => '全局变量操作',
     'config_save' => '保存应用配置',
     'config_apply' => '应用已保存配置',
@@ -370,6 +371,8 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                         Text(
                           receipt == null
                               ? '待核对'
+                              : receipt.control != null
+                              ? '已读取原控制记录'
                               : receipt.sourceJob != null
                               ? '已读取原作业记录'
                               : receipt.state == 'unknown'
@@ -384,6 +387,37 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                             ),
                           ),
                         if (receipt != null) ...[
+                          if (receipt.control case final control?) ...[
+                            Text(control.action == 'restart' ? '重启面板' : '停止面板'),
+                            Text(switch (control.phase) {
+                              'accepted' => '已保存阶段：请求已受理',
+                              'ready' => '已保存阶段：等待派发',
+                              'dispatched' => '已保存阶段：请求已派发',
+                              'armed' => '已保存阶段：控制已授权',
+                              'start_requested' => '已保存阶段：已请求启动',
+                              'start_returned' => '已保存阶段：启动命令已返回',
+                              'owner_released' => '已保存阶段：原进程已释放',
+                              'rejected' => '已保存阶段：未获执行授权',
+                              _ => '已保存阶段：结果未知',
+                            }),
+                            Text('当前观察：${control.label}'),
+                            Text(
+                              control.dispatcherActive
+                                  ? '控制调度进程仍在运行'
+                                  : '当前未观察到控制调度进程',
+                            ),
+                            if (control.message.isNotEmpty)
+                              Text(control.message),
+                            SelectableText('原实例：${control.instanceId}'),
+                            SelectableText('原启动：${control.bootId}'),
+                            if (control.observedBootId case final boot?)
+                              SelectableText('新启动：$boot'),
+                            Text(
+                              control.action == 'stop'
+                                  ? '连接中断或原进程释放不能确认面板已停止'
+                                  : '启动命令返回不能单独确认面板重启完成',
+                            ),
+                          ],
                           if (receipt.sourceJob case final job?) ...[
                             Text(job.action == 'refresh' ? '刷新远程源码' : '切换源码'),
                             Text(switch (job.checkpointStatus) {

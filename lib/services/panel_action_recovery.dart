@@ -1,5 +1,6 @@
 import '../models/panel_proxy_check.dart';
 import '../models/panel_source_job.dart';
+import '../models/panel_control.dart';
 import '../models/panel_notify_delivery.dart';
 import '../models/panel_task_save.dart';
 import '../models/panel_script_file_receipt.dart';
@@ -44,6 +45,7 @@ class PanelActionReceipt {
     this.backupFollowup,
     this.backupMaintenance,
     this.sourceJob,
+    this.control,
   });
 
   final PanelActionRecord record;
@@ -71,6 +73,7 @@ class PanelActionReceipt {
   final PanelBackupFollowupReceipt? backupFollowup;
   final PanelBackupMaintenanceReceipt? backupMaintenance;
   final PanelSourceJob? sourceJob;
+  final PanelControlResult? control;
   final List<({String targetId, String status})> results;
 
   factory PanelActionReceipt.fromJson(Object? value, PanelActionRecord record) {
@@ -78,6 +81,20 @@ class PanelActionReceipt {
       throw const FormatException('原操作查询响应无效');
     }
     final row = value['receipt'];
+    if (record.kind == 'panel_control') {
+      final control = PanelControlResult.fromJson(value['operation']);
+      if (control.requestId != record.requestId) {
+        throw const FormatException('控制回执请求标识不匹配');
+      }
+      return PanelActionReceipt(
+        record: record,
+        state: control.phase,
+        saved: null,
+        results: const [],
+        action: control.action,
+        control: control,
+      );
+    }
     if (record.kind == 'source_job') {
       final job = PanelSourceJob.fromJson(value['job']);
       if (job.requestId != record.requestId) {
@@ -458,6 +475,7 @@ class PanelActionRecoveryManager {
           'backup_restore',
           'backup_maintenance',
           'source_job',
+          'panel_control',
         }.contains(record.kind)
         ? api.captureMutationDispatch()
         : null;
@@ -473,6 +491,8 @@ class PanelActionRecoveryManager {
     final path = switch (record.kind) {
       'task' => '/api/task/requests/${record.requestId}',
       'source_job' => '/api/about/native/source-jobs/${record.requestId}',
+      'panel_control' =>
+        '/api/about/native/control-requests/${record.requestId}',
       'task_config' => '/api/task/config-requests/${record.requestId}',
       'task_save' => '/api/task/save-requests/${record.requestId}',
       'script_file' => '/api/script-file-actions/requests/${record.requestId}',

@@ -12,6 +12,7 @@ class PanelControlOperation {
     this.bootId,
   );
   final String requestId, action, instanceId, bootId;
+  bool _attempted = false;
   bool _submitted = false;
   int _generation = 0;
   PanelControlResult? _result;
@@ -100,11 +101,25 @@ class PanelControlManager {
     return operation;
   }
 
-  Future<PanelControlResult> submit(PanelControlOperation operation) async {
+  Future<PanelControlResult> submit(
+    PanelControlOperation operation, {
+    void Function()? beforeDispatch,
+  }) async {
     if (!identical(recovery._operations[operation.requestId], operation) ||
-        operation.submitted) {
+        operation._attempted) {
       throw StateError('请查询原控制请求，不能重复提交');
     }
+    final guard = _api.captureMutationDispatch();
+    var epoch = _generation;
+    void check() {
+      guard();
+      if (epoch != _generation) {
+        throw const PanelApiException('面板控制状态已变化，请查询原控制记录');
+      }
+      beforeDispatch?.call();
+    }
+
+    check();
     final info = _info;
     if (info == null ||
         !info.canControlPanel ||
@@ -112,18 +127,24 @@ class PanelControlManager {
         info.instance.bootId != operation.bootId) {
       throw StateError('面板启动身份已失效，请重新读取并确认');
     }
-    operation._submitted = true;
+    operation._attempted = true;
     invalidate();
     final generation = ++operation._generation;
-    final epoch = _generation;
+    epoch = _generation;
     return _accept(
-      await _api.postJson(_path, {
-        'request_id': operation.requestId,
-        'action': operation.action,
-        'expected_instance_id': operation.instanceId,
-        'expected_boot_id': operation.bootId,
-        'confirm': true,
-      }),
+      await _api.postJson(
+        _path,
+        {
+          'request_id': operation.requestId,
+          'action': operation.action,
+          'expected_instance_id': operation.instanceId,
+          'expected_boot_id': operation.bootId,
+          'confirm': true,
+        },
+        beforeSend: check,
+        beforeAcceptResponse: check,
+        onDispatch: () => operation._submitted = true,
+      ),
       operation.requestId,
       generation,
       epoch,
@@ -178,6 +199,7 @@ class PanelControlManager {
                 result.instanceId,
                 result.bootId,
               )
+              .._attempted = true
               .._submitted = true
               .._result = result;
       }

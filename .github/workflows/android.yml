@@ -86,6 +86,11 @@ jobs:
         env:
           FLS_PAIR_SOURCE_ROOT: ${{ github.workspace }}/.fls-pair-source
           FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
+      - name: Verify control requests survive app restart without replay
+        run: flutter test test/panel_control_recovery_test.dart test/panel_control_recovery_view_test.dart test/panel_control_recovery_pair_test.dart test/panel_control_test.dart test/panel_control_pair_test.dart
+        env:
+          FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
+          FLS_PAIR_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-legacy
       - name: Verify malformed followup capability and manager replacement
         run: flutter test test/panel_backup_followup_recovery_test.dart test/panel_backup_followup_flow_test.dart --name 'malformed followup capability|after replacement'
       - name: Verify maintenance guard, covered queries and archive confirmation

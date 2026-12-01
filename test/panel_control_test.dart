@@ -4,12 +4,15 @@ import 'dart:convert';
 import 'package:fls_for_android/features/panel_control_view.dart';
 import 'package:fls_for_android/models/panel_control.dart';
 import 'package:fls_for_android/services/panel_api_client.dart';
+import 'package:fls_for_android/services/panel_action_store.dart';
 import 'package:fls_for_android/services/panel_control_manager.dart';
 import 'package:fls_for_android/services/panel_credential_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'panel_action_recovery_test.dart' show installationResponse;
 import 'panel_maintenance_test.dart' show maintenanceInfo;
 import 'panel_test_http.dart';
 
@@ -59,10 +62,17 @@ PanelApiClient controlApi(
     cookie: 'fls_native_session=control',
     csrfToken: 'control-csrf',
   ),
-  client: panelMockClient(handler),
+  actionStore: const SharedPanelActionStore(),
+  client: panelMockClient((request) async {
+    if (request.url.path.endsWith('/installation')) {
+      return installationResponse();
+    }
+    return handler(request);
+  }),
 );
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   test(
     'control DTO rejects fabricated restart and incompatible action evidence',
     () {
