@@ -1,13 +1,18 @@
 import 'dart:convert';
 
 import 'package:fls_for_android/services/panel_api_client.dart';
+import 'package:fls_for_android/services/panel_action_store.dart';
 import 'package:fls_for_android/services/panel_credential_store.dart';
 import 'package:fls_for_android/services/panel_script_debug_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'panel_test_http.dart';
+import 'panel_script_debug_recovery_test.dart'
+    show debugProtocolRead, debugReceipt;
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   const session = PanelSessionCredentials(
     cookie: 'fls_native_session=debug-session',
     csrfToken: 'debug-csrf',
@@ -20,7 +25,10 @@ void main() {
       final api = PanelApiClient(
         baseUrl: 'https://panel.example/root',
         credentials: session,
+        actionStore: const SharedPanelActionStore(),
         client: panelMockClient((request) async {
+          final read = debugProtocolRead(request);
+          if (read != null) return read;
           requests.add('${request.method} ${request.url}');
           expect(request.headers['cookie'], session.cookie);
           if (request.method == 'POST' &&
@@ -28,12 +36,14 @@ void main() {
             expect(request.headers['x-csrf-token'], session.csrfToken);
             expect(jsonDecode(request.body), {
               'path': 'jobs/demo.py',
-              'request_id': 'a' * 32,
+              'request_id': 'b' * 32,
+              'record_result': true,
             });
             return utf8Response(
               jsonEncode({
                 'ok': true,
                 'replayed': true,
+                'receipt': debugReceipt('start', id: 'b' * 32),
                 'run': _run(status: 'running'),
               }),
               200,
@@ -69,9 +79,19 @@ void main() {
                 '/api/scripts/debug-runs/${'b' * 32}/stop',
               )) {
             expect(request.headers['x-csrf-token'], session.csrfToken);
-            expect(jsonDecode(request.body), isEmpty);
+            final body = jsonDecode(request.body) as Map;
+            expect(body['record_result'], isTrue);
+            expect(body['request_id'], isNot('b' * 32));
             return utf8Response(
-              jsonEncode({'ok': true, 'run': _run(status: 'stopped')}),
+              jsonEncode({
+                'ok': true,
+                'run': _run(status: 'stopped'),
+                'receipt': debugReceipt(
+                  'stop',
+                  id: body['request_id'] as String,
+                  target: 'b' * 32,
+                ),
+              }),
               200,
             );
           }
@@ -83,7 +103,7 @@ void main() {
       final manager = PanelScriptDebugManager(api);
       final started = await manager.start(
         path: 'jobs/demo.py',
-        requestId: 'a' * 32,
+        requestId: 'b' * 32,
       );
       expect(started.id, 'b' * 32);
       expect(started.replayed, isTrue);
@@ -169,12 +189,25 @@ void main() {
     final api = PanelApiClient(
       baseUrl: 'https://panel.example',
       credentials: session,
-      client: panelMockClient(
-        (request) async => utf8Response(
-          jsonEncode({'ok': true, 'run': value, 'log': ''}),
+      actionStore: const SharedPanelActionStore(),
+      client: panelMockClient((request) async {
+        final read = debugProtocolRead(request);
+        if (read != null) return read;
+        return utf8Response(
+          jsonEncode({
+            'ok': true,
+            'run': value,
+            'log': '',
+            if (request.method == 'POST')
+              'receipt': debugReceipt(
+                'stop',
+                id: jsonDecode(request.body)['request_id'] as String,
+                target: 'a' * 32,
+              ),
+          }),
           200,
-        ),
-      ),
+        );
+      }),
     );
     addTearDown(api.close);
     final manager = PanelScriptDebugManager(api);
@@ -205,10 +238,17 @@ void main() {
     final api = PanelApiClient(
       baseUrl: 'https://panel.example',
       credentials: session,
-      client: panelMockClient(
-        (request) async => utf8Response(
+      actionStore: const SharedPanelActionStore(),
+      client: panelMockClient((request) async {
+        final read = debugProtocolRead(request);
+        if (read != null) return read;
+        return utf8Response(
           jsonEncode({
             'ok': true,
+            'receipt': debugReceipt(
+              'start',
+              id: jsonDecode(request.body)['request_id'] as String,
+            ),
             'run': {
               ..._run(status: 'running'),
               'path': wrongPath ? 'other.py' : 'jobs/demo.py',
@@ -216,8 +256,8 @@ void main() {
             },
           }),
           202,
-        ),
-      ),
+        );
+      }),
     );
     addTearDown(api.close);
     final manager = PanelScriptDebugManager(api);
@@ -227,7 +267,7 @@ void main() {
     );
     wrongPath = false;
     await expectLater(
-      manager.start(path: 'jobs/demo.py', requestId: 'a' * 32),
+      manager.start(path: 'jobs/demo.py', requestId: 'c' * 32),
       throwsA(isA<PanelApiException>()),
     );
   });
@@ -235,6 +275,7 @@ void main() {
 
 Map<String, dynamic> _run({required String status}) => {
   'id': 'b' * 32,
+  'request_id': 'b' * 32,
   'path': 'jobs/demo.py',
   'status': status,
   'running': const {'starting', 'running'}.contains(status),

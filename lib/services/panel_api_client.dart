@@ -315,6 +315,14 @@ class PanelApiClient {
       return 'task_save';
     }
     if (method != 'POST') return null;
+    if (body is Map &&
+        body['record_result'] == true &&
+        (route == '/api/scripts/debug-runs' ||
+            RegExp(
+              r'^/api/scripts/debug-runs/[a-f0-9]{32}/stop$',
+            ).hasMatch(route))) {
+      return 'script_debug';
+    }
     if (route == '/api/about/native/source-jobs') return 'source_job';
     if (route == '/api/about/native/control-requests') return 'panel_control';
     if (route == '/api/about/native/time-requests') return 'panel_time';
@@ -460,6 +468,7 @@ class PanelApiClient {
         'source_job',
         'panel_control',
         'panel_time',
+        'script_debug',
       }.contains(kind)) {
         throw const PanelApiException('无法记录操作的面板身份，未提交操作');
       }
@@ -858,7 +867,7 @@ class PanelApiClient {
           r'^/api/about/native/(?:source-jobs|control-requests|time-requests)(?:/|$)',
         ).hasMatch(Uri.parse(path).path) ||
         RegExp(
-          r'^/api/scripts/(?:pull(?:/|$)|repo-pull(?:/|$)|import(?:/|$)|transfer-action-)',
+          r'^/api/scripts/(?:pull(?:/|$)|repo-pull(?:/|$)|import(?:/|$)|transfer-action-|debug-runs(?:/|$)|debug-requests/|debug-action-)',
         ).hasMatch(Uri.parse(path).path) ||
         RegExp(
           r'^/api/(?:deps/|runtime/status$|install/runtime/)',
@@ -891,6 +900,7 @@ class PanelApiClient {
           'source_job',
           'panel_control',
           'panel_time',
+          'script_debug',
         }.contains(requestedKind) &&
         actionStore == null) {
       throw const PanelApiException('无法保存操作记录，未提交操作');
@@ -918,6 +928,7 @@ class PanelApiClient {
               'source_job',
               'panel_control',
               'panel_time',
+              'script_debug',
             }.contains(kind)
             ? () {
                 _checkSessionResponse(sessionGeneration);

@@ -54,6 +54,13 @@ jobs:
           ref: 0fb046fadffa7974871d7438fb224980df20c490
           path: .fls-pair-source
           persist-credentials: false
+      - name: Check out exact FLS for original debug recovery
+        uses: actions/checkout@v4
+        with:
+          repository: liyw0205/fls
+          ref: 6d8a6bcec60bf349bf7185ef352f4b45374e5118
+          path: .fls-pair-debug
+          persist-credentials: false
       - name: Check out FLS with original restore protocol for compatibility
         uses: actions/checkout@v4
         with:
@@ -96,6 +103,11 @@ jobs:
         env:
           FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
           FLS_PAIR_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-legacy
+      - name: Verify debug requests survive app restart without replay
+        run: flutter test test/panel_script_debug_recovery_test.dart test/panel_script_debug_recovery_view_test.dart test/panel_script_debug_recovery_pair_test.dart test/panel_script_debug_manager_test.dart test/panel_script_debug_view_test.dart test/panel_script_pages_layout_test.dart test/panel_script_files_view_test.dart test/panel_online_script_layout_test.dart
+        env:
+          FLS_PAIR_DEBUG_ROOT: ${{ github.workspace }}/.fls-pair-debug
+          FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
       - name: Verify malformed followup capability and manager replacement
         run: flutter test test/panel_backup_followup_recovery_test.dart test/panel_backup_followup_flow_test.dart --name 'malformed followup capability|after replacement'
       - name: Verify maintenance guard, covered queries and archive confirmation
@@ -167,6 +179,7 @@ jobs:
           FLS_PAIR_FOLLOWUP_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-followup-legacy
       - run: flutter test
         env:
+          FLS_PAIR_DEBUG_ROOT: ${{ github.workspace }}/.fls-pair-debug
           FLS_PAIR_SOURCE_ROOT: ${{ github.workspace }}/.fls-pair-source
           FLS_PAIR_DATA_ROOT: ${{ github.workspace }}/.fls-pair-data
           FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair

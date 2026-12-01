@@ -4,6 +4,7 @@ import 'package:fls_for_android/features/panel_script_debug_view.dart';
 import 'package:fls_for_android/features/panel_script_files_view.dart';
 import 'package:fls_for_android/features/panel_script_pull_view.dart';
 import 'package:fls_for_android/services/panel_api_client.dart';
+import 'package:fls_for_android/services/panel_action_store.dart';
 import 'package:fls_for_android/services/panel_credential_store.dart';
 import 'package:fls_for_android/services/panel_script_debug_manager.dart';
 import 'package:fls_for_android/services/panel_script_files_manager.dart';
@@ -11,9 +12,12 @@ import 'package:fls_for_android/services/panel_script_pull_manager.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'panel_test_http.dart';
 import 'script_layout_support.dart';
+import 'panel_script_debug_recovery_test.dart'
+    show debugProtocolRead, debugReceipt;
 
 const _name = 'daily-regional-archive-verification.py';
 const _task = '每日跨区域同步与归档结果核对任务';
@@ -24,6 +28,7 @@ const _server = 'print("server revision")\n';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadScriptLayoutFonts);
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   for (final brightness in Brightness.values) {
     for (final size in [
       const Size(320, 640),
@@ -457,6 +462,12 @@ void main() {
           }
           return _json({
             'ok': true,
+            if (request.method == 'POST')
+              'receipt': debugReceipt(
+                'stop',
+                id: jsonDecode(request.body)['request_id'] as String,
+                target: 'a' * 32,
+              ),
             'run': {
               'id': 'a' * 32,
               'path': 'regional/archive/$_name',
@@ -470,7 +481,7 @@ void main() {
             'log':
                 'INFO regional archive started\nWARNING upstream retry\nINFO checkpoint retained',
           });
-        });
+        }, debug: true);
         addTearDown(api.close);
         final key = await mountScriptLayout(
           tester,
@@ -518,18 +529,25 @@ void main() {
   }
 }
 
-PanelApiClient _api(Future<http.Response> Function(http.Request) handler) =>
-    PanelApiClient(
-      baseUrl: 'https://panel.example',
-      credentials: const PanelSessionCredentials(
-        cookie: 'fls_native_session=script-layout',
-        csrfToken: 'script-layout-csrf',
-      ),
-      client: panelMockClient((request) async {
-        expect(request.headers['cookie'], 'fls_native_session=script-layout');
-        return handler(request);
-      }),
-    );
+PanelApiClient _api(
+  Future<http.Response> Function(http.Request) handler, {
+  bool debug = false,
+}) => PanelApiClient(
+  baseUrl: 'https://panel.example',
+  credentials: const PanelSessionCredentials(
+    cookie: 'fls_native_session=script-layout',
+    csrfToken: 'script-layout-csrf',
+  ),
+  actionStore: debug ? const SharedPanelActionStore() : null,
+  client: panelMockClient((request) async {
+    expect(request.headers['cookie'], 'fls_native_session=script-layout');
+    if (debug) {
+      final read = debugProtocolRead(request);
+      if (read != null) return read;
+    }
+    return handler(request);
+  }),
+);
 
 Widget _files(PanelApiClient api) => Scaffold(
   appBar: AppBar(title: const Text('脚本')),

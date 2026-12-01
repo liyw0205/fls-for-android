@@ -2,16 +2,21 @@ import 'dart:convert';
 
 import 'package:fls_for_android/features/panel_script_files_view.dart';
 import 'package:fls_for_android/services/panel_api_client.dart';
+import 'package:fls_for_android/services/panel_action_store.dart';
 import 'package:fls_for_android/services/panel_credential_store.dart';
 import 'package:fls_for_android/services/panel_script_files_manager.dart';
 import 'package:fls_for_android/services/panel_script_debug_manager.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'panel_test_http.dart';
+import 'panel_script_debug_recovery_test.dart'
+    show debugProtocolRead, debugReceipt;
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   for (final inEditor in [false, true]) {
     testWidgets(
       'embedded files keep workspace route on ${inEditor ? 'editor' : 'tree'} 401',
@@ -440,13 +445,17 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final requests = <String>[];
+    String? debugId;
     final api = PanelApiClient(
       baseUrl: 'https://panel.example',
       credentials: const PanelSessionCredentials(
         cookie: 'fls_native_session=file-session',
         csrfToken: 'file-csrf',
       ),
+      actionStore: const SharedPanelActionStore(),
       client: panelMockClient((request) async {
+        final read = debugProtocolRead(request);
+        if (read != null) return read;
         requests.add('${request.method} ${request.url.path}');
         if (request.url.path == '/api/scripts/tree') {
           return _jsonResponse(_tree());
@@ -461,11 +470,14 @@ void main() {
             request.url.path == '/api/scripts/debug-runs') {
           expect(request.headers['x-csrf-token'], 'file-csrf');
           expect(jsonDecode(request.body)['path'], 'demo.py');
+          debugId = jsonDecode(request.body)['request_id'] as String;
           return _jsonResponse({
             'ok': true,
             'replayed': false,
+            'receipt': debugReceipt('start', id: debugId!),
             'run': {
-              'id': 'b' * 32,
+              'id': debugId,
+              'request_id': debugId,
               'path': 'demo.py',
               'status': 'succeeded',
               'running': false,
@@ -477,11 +489,12 @@ void main() {
           }, 202);
         }
         if (request.method == 'GET' &&
-            request.url.path == '/api/scripts/debug-runs/${'b' * 32}') {
+            request.url.path == '/api/scripts/debug-runs/$debugId') {
           return _jsonResponse({
             'ok': true,
             'run': {
-              'id': 'b' * 32,
+              'id': debugId,
+              'request_id': debugId,
               'path': 'demo.py',
               'status': 'succeeded',
               'running': false,
@@ -521,7 +534,7 @@ void main() {
 
     expect(find.text('脚本调试'), findsOneWidget);
     expect(requests, contains('POST /api/scripts/debug-runs'));
-    expect(requests, contains('GET /api/scripts/debug-runs/${'b' * 32}'));
+    expect(requests, contains('GET /api/scripts/debug-runs/$debugId'));
     expect(tester.takeException(), isNull);
   });
 }

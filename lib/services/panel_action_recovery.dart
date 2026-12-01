@@ -5,6 +5,7 @@ import '../models/panel_time.dart';
 import '../models/panel_notify_delivery.dart';
 import '../models/panel_task_save.dart';
 import '../models/panel_script_file_receipt.dart';
+import '../models/panel_script_debug_receipt.dart';
 import '../models/panel_script_rename_receipt.dart';
 import '../models/panel_directory_delete.dart';
 import '../models/panel_script_transfer_receipt.dart';
@@ -48,6 +49,7 @@ class PanelActionReceipt {
     this.sourceJob,
     this.control,
     this.time,
+    this.scriptDebug,
   });
 
   final PanelActionRecord record;
@@ -77,6 +79,7 @@ class PanelActionReceipt {
   final PanelSourceJob? sourceJob;
   final PanelControlResult? control;
   final PanelTimeJob? time;
+  final PanelScriptDebugReceipt? scriptDebug;
   final List<({String targetId, String status})> results;
 
   factory PanelActionReceipt.fromJson(Object? value, PanelActionRecord record) {
@@ -84,6 +87,17 @@ class PanelActionReceipt {
       throw const FormatException('原操作查询响应无效');
     }
     final row = value['receipt'];
+    if (record.kind == 'script_debug') {
+      final debug = PanelScriptDebugReceipt.fromJson(row, record.requestId);
+      return PanelActionReceipt(
+        record: record,
+        state: debug.status == 'unknown' ? 'unknown' : debug.state,
+        saved: null,
+        results: const [],
+        action: debug.action,
+        scriptDebug: debug,
+      );
+    }
     if (record.kind == 'panel_time') {
       final job = PanelTimeJob.fromJson(value['job']);
       if (job.requestId != record.requestId) {
@@ -495,6 +509,7 @@ class PanelActionRecoveryManager {
           'source_job',
           'panel_control',
           'panel_time',
+          'script_debug',
         }.contains(record.kind)
         ? api.captureMutationDispatch()
         : null;
@@ -509,6 +524,8 @@ class PanelActionRecoveryManager {
     }
     final path = switch (record.kind) {
       'task' => '/api/task/requests/${record.requestId}',
+      'script_debug' =>
+        '/api/scripts/debug-action-requests/${record.requestId}',
       'source_job' => '/api/about/native/source-jobs/${record.requestId}',
       'panel_control' =>
         '/api/about/native/control-requests/${record.requestId}',

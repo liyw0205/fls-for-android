@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/panel_script_debug.dart';
+import '../models/panel_script_debug_receipt.dart';
 import '../services/panel_api_client.dart';
 import '../services/panel_script_debug_manager.dart';
+import 'panel_script_debug_original.dart';
 
 class PanelScriptDebugView extends StatefulWidget {
   const PanelScriptDebugView({
@@ -33,12 +35,18 @@ class PanelScriptDebugView extends StatefulWidget {
   State<PanelScriptDebugView> createState() => _PanelScriptDebugViewState();
 }
 
-class _PanelScriptDebugViewState extends State<PanelScriptDebugView> {
+class _PanelScriptDebugViewState extends State<PanelScriptDebugView>
+    with WidgetsBindingObserver {
   final _logScroll = ScrollController();
   Timer? _pollTimer;
   PanelScriptDebugDetail? _detail;
   String? _error;
   String? _pendingRequestId;
+  String? _pendingStopId;
+  String? _lastRequestId;
+  String? _runId;
+  PanelScriptDebugReceipt? _original;
+  bool _active = true;
   bool _loading = true;
   bool _starting = false;
   bool _stopping = false;
@@ -52,6 +60,8 @@ class _PanelScriptDebugViewState extends State<PanelScriptDebugView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _runId = widget.initialRunId;
     _pendingRequestId = widget.initialRequestId;
     _logScroll.addListener(_trackLogPosition);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -74,9 +84,14 @@ class _PanelScriptDebugViewState extends State<PanelScriptDebugView> {
       return;
     }
     _generation++;
+    oldWidget.manager.invalidate();
     _stopPolling();
     _detail = null;
     _pendingRequestId = widget.initialRequestId;
+    _pendingStopId = null;
+    _lastRequestId = null;
+    _runId = widget.initialRunId;
+    _original = null;
     _error = null;
     _trusted = false;
     _starting = false;
@@ -96,11 +111,115 @@ class _PanelScriptDebugViewState extends State<PanelScriptDebugView> {
   @override
   void dispose() {
     _generation++;
+    widget.manager.invalidate();
+    WidgetsBinding.instance.removeObserver(this);
     _pollTimer?.cancel();
     _logScroll
       ..removeListener(_trackLogPosition)
       ..dispose();
     super.dispose();
+  }
+
+  bool _current(PanelScriptDebugManager manager, int generation) =>
+      mounted &&
+      _active &&
+      identical(manager, widget.manager) &&
+      generation == _generation &&
+      ModalRoute.of(context)?.isCurrent == true;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _generation++;
+    widget.manager.invalidate();
+    _stopPolling();
+    setState(() {
+      _active = state == AppLifecycleState.resumed;
+      _detail = null;
+      _original = null;
+      _error = null;
+      _trusted = false;
+      _loading = false;
+      _starting = false;
+      _stopping = false;
+      _polling = false;
+    });
+    if (_active) {
+      unawaited(_lastRequestId != null ? _queryOriginal() : _refresh());
+    }
+  }
+
+  Future<void> _queryOriginal() async {
+    final id = _pendingStopId ?? _pendingRequestId ?? _lastRequestId;
+    if (id == null || !_active || _busy || _polling) return;
+    _stopPolling();
+    final manager = widget.manager, generation = ++_generation;
+    void check() {
+      if (!_current(manager, generation)) {
+        throw const PanelApiException('调试页面已变化，已忽略迟到响应');
+      }
+    }
+
+    setState(() {
+      _polling = true;
+      _loading = true;
+      _error = null;
+      _trusted = false;
+    });
+    try {
+      final receipt = await manager.original(id, beforeAcceptResponse: check);
+      check();
+      setState(() {
+        _original = receipt;
+        _lastRequestId = id;
+        _detail = null;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!_current(manager, generation)) return;
+      if (error is PanelApiException && error.statusCode == 401) {
+        await _handleUnauthorized(error, generation);
+        return;
+      }
+      setState(() {
+        _error = error.toString();
+        _loading = false;
+      });
+    } finally {
+      if (mounted && generation == _generation) {
+        setState(() {
+          _polling = false;
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _openCurrent() async {
+    final receipt = _original;
+    if (receipt == null || !_active || _busy || _polling) return;
+    final manager = widget.manager, generation = _generation;
+    try {
+      final record = await manager.record(receipt.requestId);
+      if (!mounted || !_current(manager, generation)) return;
+      _stopPolling();
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => PanelScriptDebugView(
+            manager: PanelScriptDebugManager(
+              manager.api,
+              expectedInstallation: record.installationId,
+            ),
+            initialRunId: receipt.debugId,
+            onUnauthorized: widget.onUnauthorized,
+            routesToClose: widget.routesToClose + 1,
+          ),
+        ),
+      );
+    } catch (error) {
+      if (_current(manager, generation)) {
+        setState(() => _error = error.toString());
+      }
+    }
   }
 
   void _trackLogPosition() {
@@ -123,29 +242,46 @@ class _PanelScriptDebugViewState extends State<PanelScriptDebugView> {
 
   Future<void> _start({bool newRun = false}) async {
     final path = widget.initialPath ?? _detail?.run.path;
-    if (path == null || _busy || _polling) return;
-    if (_pendingRequestId != null) {
-      await _refresh();
+    if (path == null || !_active || _busy || _polling) return;
+    if (_pendingRequestId != null || _pendingStopId != null) {
+      await _queryOriginal();
       return;
     }
     if (newRun && (!_trusted || _detail?.run.isActive == true)) return;
     _stopPolling();
     final generation = ++_generation;
+    final manager = widget.manager;
+    void check() {
+      if (!_current(manager, generation)) {
+        throw const PanelApiException('调试页面已变化，未提交操作');
+      }
+    }
+
     final requestId = newRun
         ? PanelScriptDebugManager.newRequestId()
         : (_pendingRequestId ?? PanelScriptDebugManager.newRequestId());
     _pendingRequestId = requestId;
+    _lastRequestId = requestId;
     setState(() {
       _starting = true;
       _loading = true;
       _error = null;
       _trusted = false;
-      if (newRun) _detail = null;
+      if (newRun) {
+        _detail = null;
+        _original = null;
+      }
     });
     try {
-      final run = await widget.manager.start(path: path, requestId: requestId);
-      if (!mounted || generation != _generation) return;
+      final run = await manager.start(
+        path: path,
+        requestId: requestId,
+        beforeDispatch: check,
+      );
+      if (!_current(manager, generation)) return;
       _pendingRequestId = null;
+      _runId = run.id;
+      _original = manager.receiptFor(requestId);
       setState(() {
         _detail = PanelScriptDebugDetail(run: run, log: '');
         _loading = false;
@@ -153,7 +289,7 @@ class _PanelScriptDebugViewState extends State<PanelScriptDebugView> {
       });
       await _refresh();
     } catch (error) {
-      if (!mounted || generation != _generation) return;
+      if (!_current(manager, generation)) return;
       if (error is PanelApiException && error.statusCode == 401) {
         await _handleUnauthorized(error, generation);
         return;
@@ -170,11 +306,22 @@ class _PanelScriptDebugViewState extends State<PanelScriptDebugView> {
   }
 
   Future<void> _refresh({bool quiet = false}) async {
-    final runId = _detail?.run.id ?? widget.initialRunId;
-    final requestId = _pendingRequestId;
-    if ((runId == null && requestId == null) || _polling || _busy) return;
+    if (!_active || _polling || _busy) return;
+    if (_pendingRequestId != null || _pendingStopId != null) {
+      await _queryOriginal();
+      return;
+    }
+    final runId = _runId;
+    if (runId == null) return;
     _stopPolling();
     final generation = ++_generation;
+    final manager = widget.manager;
+    void check() {
+      if (!_current(manager, generation)) {
+        throw const PanelApiException('调试页面已变化，已忽略迟到响应');
+      }
+    }
+
     _polling = true;
     setState(() {
       _trusted = false;
@@ -183,16 +330,10 @@ class _PanelScriptDebugViewState extends State<PanelScriptDebugView> {
     });
     final followLog = _followLog;
     try {
-      final original = requestId == null
-          ? null
-          : await widget.manager.fetchRequest(requestId);
-      if (!mounted || generation != _generation) return;
-      final detail = await widget.manager.fetchRun(original?.id ?? runId!);
-      if (!mounted || generation != _generation) return;
-      final expectedPath =
-          widget.initialPath ?? original?.path ?? _detail?.run.path;
+      final detail = await manager.fetchRun(runId, beforeAcceptResponse: check);
+      if (!_current(manager, generation)) return;
+      final expectedPath = widget.initialPath ?? _detail?.run.path;
       if ((expectedPath != null && detail.run.path != expectedPath) ||
-          (original != null && detail.run.requestId != original.requestId) ||
           (_detail?.run.requestId != null &&
               detail.run.requestId != _detail!.run.requestId)) {
         throw const FormatException('调试状态与原作业不一致，请重新查询');
@@ -217,7 +358,7 @@ class _PanelScriptDebugViewState extends State<PanelScriptDebugView> {
         });
       }
     } catch (error) {
-      if (!mounted || generation != _generation) return;
+      if (!_current(manager, generation)) return;
       if (error is PanelApiException && error.statusCode == 401) {
         await _handleUnauthorized(error, generation);
         return;
@@ -237,6 +378,9 @@ class _PanelScriptDebugViewState extends State<PanelScriptDebugView> {
   Future<void> _stop() async {
     final run = _detail?.run;
     if (run == null ||
+        !_active ||
+        _pendingStopId != null ||
+        _pendingRequestId != null ||
         !run.running ||
         run.status == 'stopping' ||
         !_trusted ||
@@ -246,6 +390,7 @@ class _PanelScriptDebugViewState extends State<PanelScriptDebugView> {
     }
     _stopPolling();
     final generation = ++_generation;
+    final manager = widget.manager;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -263,7 +408,7 @@ class _PanelScriptDebugViewState extends State<PanelScriptDebugView> {
         ],
       ),
     );
-    if (!mounted || generation != _generation) return;
+    if (!_current(manager, generation)) return;
     if (confirmed != true) {
       unawaited(_refresh());
       return;
@@ -273,21 +418,36 @@ class _PanelScriptDebugViewState extends State<PanelScriptDebugView> {
       _error = null;
       _trusted = false;
     });
+    final requestId = PanelScriptDebugManager.newRequestId();
+    _pendingStopId = requestId;
+    _lastRequestId = requestId;
+    void check() {
+      if (!_current(manager, generation)) {
+        throw const PanelApiException('调试页面已变化，未提交停止操作');
+      }
+    }
+
     try {
-      final stopped = await widget.manager.stop(run.id);
-      if (!mounted || generation != _generation) return;
+      final stopped = await manager.stop(
+        run.id,
+        requestId: requestId,
+        beforeDispatch: check,
+      );
+      if (!_current(manager, generation)) return;
       if (stopped.path != run.path ||
           (run.requestId != null && stopped.requestId != run.requestId)) {
         throw const FormatException('停止响应与原调试作业不一致');
       }
       setState(() {
+        _pendingStopId = null;
+        _original = manager.receiptFor(requestId);
         _detail = PanelScriptDebugDetail(run: stopped, log: _detail?.log ?? '');
         _stopping = false;
       });
       if (!stopped.isActive) _stopPolling();
       await _refresh();
     } catch (error) {
-      if (!mounted || generation != _generation) return;
+      if (!_current(manager, generation)) return;
       if (error is PanelApiException && error.statusCode == 401) {
         await _handleUnauthorized(error, generation);
         return;
@@ -296,7 +456,6 @@ class _PanelScriptDebugViewState extends State<PanelScriptDebugView> {
         _error = error.toString();
         _stopping = false;
       });
-      await _refresh(quiet: true);
     } finally {
       if (mounted && generation == _generation) {
         setState(() => _stopping = false);
@@ -305,6 +464,7 @@ class _PanelScriptDebugViewState extends State<PanelScriptDebugView> {
   }
 
   Future<void> _openHistory() async {
+    if (!_active) return;
     _generation++;
     _stopPolling();
     setState(() {
@@ -337,7 +497,7 @@ class _PanelScriptDebugViewState extends State<PanelScriptDebugView> {
   }
 
   Future<void> _handleUnauthorized(Object error, int generation) async {
-    if (!mounted || generation != _generation) return;
+    if (!_current(widget.manager, generation)) return;
     final invalidated = ++_generation;
     _stopPolling();
     setState(() {
@@ -417,155 +577,187 @@ class _PanelScriptDebugViewState extends State<PanelScriptDebugView> {
             ),
         ],
       ),
-      body: CustomScrollView(
-        controller: _logScroll,
-        slivers: [
-          SliverToBoxAdapter(
-            child: Column(
-              children: [
-                if (_loading || _starting)
-                  const LinearProgressIndicator(minHeight: 2),
-                if (_error != null)
-                  MaterialBanner(
-                    content: Text(_error!),
-                    actions: [
-                      TextButton(
-                        onPressed: _busy || _polling ? null : _refresh,
-                        child: const Text('查询原记录'),
-                      ),
+      body: !_active
+          ? const SizedBox.shrink()
+          : CustomScrollView(
+              controller: _logScroll,
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Column(
+                    children: [
+                      if (_loading || _starting)
+                        const LinearProgressIndicator(minHeight: 2),
+                      if (_error != null)
+                        MaterialBanner(
+                          content: Text(_error!),
+                          actions: [
+                            TextButton(
+                              onPressed: _busy || _polling
+                                  ? null
+                                  : (_pendingStopId ??
+                                            _pendingRequestId ??
+                                            _lastRequestId) !=
+                                        null
+                                  ? _queryOriginal
+                                  : _refresh,
+                              child: const Text('查询原记录'),
+                            ),
+                          ],
+                        ),
+                      if (_pendingRequestId != null)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                          child: SelectableText('原提交：$_pendingRequestId'),
+                        ),
+                      if (_pendingStopId != null)
+                        Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: SelectableText('原停止请求：$_pendingStopId'),
+                        ),
+                      if (_original case final original?)
+                        Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: PanelScriptDebugOriginal(
+                            receipt: original,
+                            onOpenCurrent: _busy || _polling
+                                ? null
+                                : _openCurrent,
+                          ),
+                        ),
                     ],
                   ),
-                if (_pendingRequestId != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                    child: SelectableText('原提交：$_pendingRequestId'),
+                ),
+                if (detail == null && _original == null)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(
+                      child: _loading || _starting
+                          ? const Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                CircularProgressIndicator(),
+                                SizedBox(height: 12),
+                                Text('正在启动调试运行'),
+                              ],
+                            )
+                          : FilledButton.icon(
+                              onPressed: _busy || _polling ? null : _refresh,
+                              icon: const Icon(Icons.refresh),
+                              label: const Text('查询原记录'),
+                            ),
+                    ),
                   ),
+                if (detail != null) ...[
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                _statusIcon(run!.status),
+                                color: run.status == 'failed'
+                                    ? Theme.of(context).colorScheme.error
+                                    : Theme.of(context).colorScheme.primary,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _statusLabel(run.status),
+                                  style: Theme.of(
+                                    context,
+                                  ).textTheme.titleMedium,
+                                ),
+                              ),
+                              if (!run.isActive && run.status != 'unknown')
+                                TextButton.icon(
+                                  onPressed: !_trusted || _busy || _polling
+                                      ? null
+                                      : () => _start(newRun: true),
+                                  icon: const Icon(Icons.replay),
+                                  label: const Text('重新运行'),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          SelectableText(run.path),
+                          if (run.returnCode != null)
+                            Text('退出码：${run.returnCode}'),
+                          if (run.status == 'unknown')
+                            const Padding(
+                              padding: EdgeInsets.only(top: 6),
+                              child: Text('面板无法确认进程结果。请检查日志和系统进程后再决定是否重新运行。'),
+                            ),
+                          if (run.error.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: SelectableText(
+                                run.error,
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SliverToBoxAdapter(child: Divider(height: 1)),
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+                      child: Row(
+                        children: [
+                          const Expanded(child: Text('运行日志')),
+                          IconButton(
+                            tooltip: _followLog ? '暂停自动滚动' : '恢复自动滚动',
+                            onPressed: () =>
+                                setState(() => _followLog = !_followLog),
+                            icon: Icon(
+                              _followLog
+                                  ? Icons.vertical_align_bottom
+                                  : Icons.pause,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: '复制日志',
+                            onPressed: detail.log.isEmpty ? null : _copyLog,
+                            icon: const Icon(Icons.copy),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: detail.log.isEmpty
+                          ? const Center(child: Text('暂无日志'))
+                          : SelectionArea(
+                              child: Text(
+                                detail.log,
+                                style: const TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                    ),
+                  ),
+                ],
               ],
             ),
-          ),
-          if (detail == null)
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: Center(
-                child: _loading || _starting
-                    ? const Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          CircularProgressIndicator(),
-                          SizedBox(height: 12),
-                          Text('正在启动调试运行'),
-                        ],
-                      )
-                    : FilledButton.icon(
-                        onPressed: _busy || _polling ? null : _refresh,
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('查询原记录'),
-                      ),
-              ),
-            )
-          else ...[
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          _statusIcon(run!.status),
-                          color: run.status == 'failed'
-                              ? Theme.of(context).colorScheme.error
-                              : Theme.of(context).colorScheme.primary,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            _statusLabel(run.status),
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                        ),
-                        if (!run.isActive && run.status != 'unknown')
-                          TextButton.icon(
-                            onPressed: !_trusted || _busy || _polling
-                                ? null
-                                : () => _start(newRun: true),
-                            icon: const Icon(Icons.replay),
-                            label: const Text('重新运行'),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    SelectableText(run.path),
-                    if (run.returnCode != null) Text('退出码：${run.returnCode}'),
-                    if (run.status == 'unknown')
-                      const Padding(
-                        padding: EdgeInsets.only(top: 6),
-                        child: Text('面板无法确认进程结果。请检查日志和系统进程后再决定是否重新运行。'),
-                      ),
-                    if (run.error.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: SelectableText(
-                          run.error,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            const SliverToBoxAdapter(child: Divider(height: 1)),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
-                child: Row(
-                  children: [
-                    const Expanded(child: Text('运行日志')),
-                    IconButton(
-                      tooltip: _followLog ? '暂停自动滚动' : '恢复自动滚动',
-                      onPressed: () => setState(() => _followLog = !_followLog),
-                      icon: Icon(
-                        _followLog ? Icons.vertical_align_bottom : Icons.pause,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: '复制日志',
-                      onPressed: detail.log.isEmpty ? null : _copyLog,
-                      icon: const Icon(Icons.copy),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: Container(
-                width: double.infinity,
-                margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: detail.log.isEmpty
-                    ? const Center(child: Text('暂无日志'))
-                    : SelectionArea(
-                        child: Text(
-                          detail.log,
-                          style: const TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
-              ),
-            ),
-          ],
-        ],
-      ),
     );
   }
 }
@@ -588,15 +780,18 @@ class PanelScriptDebugHistoryView extends StatefulWidget {
 }
 
 class _PanelScriptDebugHistoryViewState
-    extends State<PanelScriptDebugHistoryView> {
+    extends State<PanelScriptDebugHistoryView>
+    with WidgetsBindingObserver {
   List<PanelScriptDebugRun> _runs = const [];
   String? _error;
   bool _loading = true;
+  bool _active = true;
   int _generation = 0;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_load());
   }
 
@@ -612,24 +807,52 @@ class _PanelScriptDebugHistoryViewState
   @override
   void dispose() {
     _generation++;
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
+  bool _current(PanelScriptDebugManager manager, int generation) =>
+      mounted &&
+      _active &&
+      identical(manager, widget.manager) &&
+      generation == _generation &&
+      ModalRoute.of(context)?.isCurrent == true;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _generation++;
+    setState(() {
+      _active = state == AppLifecycleState.resumed;
+      _runs = const [];
+      _error = null;
+      _loading = false;
+    });
+    if (_active) unawaited(_load());
+  }
+
   Future<void> _load() async {
+    if (!_active) return;
     final generation = ++_generation;
+    final manager = widget.manager;
+    void check() {
+      if (!_current(manager, generation)) {
+        throw const PanelApiException('调试历史页面已变化，已忽略迟到响应');
+      }
+    }
+
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final history = await widget.manager.fetchHistory();
-      if (!mounted || generation != _generation) return;
+      final history = await manager.fetchHistory(beforeAcceptResponse: check);
+      if (!_current(manager, generation)) return;
       setState(() {
         _runs = history.runs;
         _loading = false;
       });
     } catch (error) {
-      if (!mounted || generation != _generation) return;
+      if (!_current(manager, generation)) return;
       if (error is PanelApiException && error.statusCode == 401) {
         await _handleUnauthorized(error, generation);
         return;
@@ -642,6 +865,7 @@ class _PanelScriptDebugHistoryViewState
   }
 
   Future<void> _openRun(PanelScriptDebugRun run) async {
+    if (!_active || ModalRoute.of(context)?.isCurrent != true) return;
     _generation++;
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
@@ -657,6 +881,7 @@ class _PanelScriptDebugHistoryViewState
   }
 
   Future<void> _queryRequest() async {
+    if (!_active) return;
     final generation = ++_generation;
     final manager = widget.manager;
     setState(() => _loading = false);
@@ -688,27 +913,40 @@ class _PanelScriptDebugHistoryViewState
         ),
       ),
     );
-    if (!mounted || generation != _generation) return;
+    if (!_current(manager, generation)) return;
     if (requestId == null) {
       await _load();
       return;
     }
-    _generation++;
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => PanelScriptDebugView(
-          manager: manager,
-          initialRequestId: requestId,
-          onUnauthorized: widget.onUnauthorized,
-          routesToClose: widget.routesToClose + 1,
-        ),
-      ),
-    );
-    if (mounted) await _load();
+    void check() {
+      if (!_current(manager, generation)) {
+        throw const PanelApiException('调试历史页面已变化，已忽略迟到响应');
+      }
+    }
+
+    setState(() => _loading = true);
+    try {
+      final run = await manager.fetchRequest(
+        requestId,
+        beforeAcceptResponse: check,
+      );
+      if (!_current(manager, generation)) return;
+      await _openRun(run);
+    } catch (error) {
+      if (!_current(manager, generation)) return;
+      if (error is PanelApiException && error.statusCode == 401) {
+        await _handleUnauthorized(error, generation);
+        return;
+      }
+      setState(() {
+        _error = error.toString();
+        _loading = false;
+      });
+    }
   }
 
   Future<void> _handleUnauthorized(Object error, int generation) async {
-    if (!mounted || generation != _generation) return;
+    if (!_current(widget.manager, generation)) return;
     final invalidated = ++_generation;
     final navigator = Navigator.of(context);
     await widget.onUnauthorized(error);
@@ -750,63 +988,67 @@ class _PanelScriptDebugHistoryViewState
         ),
       ],
     ),
-    body: Column(
-      children: [
-        if (_loading) const LinearProgressIndicator(minHeight: 2),
-        if (_error != null)
-          MaterialBanner(
-            content: Text(_error!),
-            actions: [TextButton(onPressed: _load, child: const Text('重试'))],
-          ),
-        Expanded(
-          child: _runs.isEmpty
-              ? Center(
-                  child: _loading
-                      ? const CircularProgressIndicator()
-                      : const Text('暂无调试记录'),
-                )
-              : RefreshIndicator(
-                  onRefresh: _load,
-                  child: ListView.separated(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    itemCount: _runs.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (context, index) {
-                      final run = _runs[index];
-                      return ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(
-                          run.isActive
-                              ? Icons.sync
-                              : run.status == 'failed'
-                              ? Icons.error_outline
-                              : run.status == 'unknown'
-                              ? Icons.help_outline
-                              : Icons.terminal,
-                          color: run.status == 'failed'
-                              ? Theme.of(context).colorScheme.error
-                              : null,
-                        ),
-                        title: Text(
-                          run.path,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          '${_statusLabel(run.status)} · ${run.createdAt}'
-                          '${run.returnCode == null ? '' : ' · 退出码 ${run.returnCode}'}',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => _openRun(run),
-                      );
-                    },
-                  ),
+    body: !_active
+        ? const SizedBox.shrink()
+        : Column(
+            children: [
+              if (_loading) const LinearProgressIndicator(minHeight: 2),
+              if (_error != null)
+                MaterialBanner(
+                  content: Text(_error!),
+                  actions: [
+                    TextButton(onPressed: _load, child: const Text('重试')),
+                  ],
                 ),
-        ),
-      ],
-    ),
+              Expanded(
+                child: _runs.isEmpty
+                    ? Center(
+                        child: _loading
+                            ? const CircularProgressIndicator()
+                            : const Text('暂无调试记录'),
+                      )
+                    : RefreshIndicator(
+                        onRefresh: _load,
+                        child: ListView.separated(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          itemCount: _runs.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          itemBuilder: (context, index) {
+                            final run = _runs[index];
+                            return ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: Icon(
+                                run.isActive
+                                    ? Icons.sync
+                                    : run.status == 'failed'
+                                    ? Icons.error_outline
+                                    : run.status == 'unknown'
+                                    ? Icons.help_outline
+                                    : Icons.terminal,
+                                color: run.status == 'failed'
+                                    ? Theme.of(context).colorScheme.error
+                                    : null,
+                              ),
+                              title: Text(
+                                run.path,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              subtitle: Text(
+                                '${_statusLabel(run.status)} · ${run.createdAt}'
+                                '${run.returnCode == null ? '' : ' · 退出码 ${run.returnCode}'}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              trailing: const Icon(Icons.chevron_right),
+                              onTap: () => _openRun(run),
+                            );
+                          },
+                        ),
+                      ),
+              ),
+            ],
+          ),
   );
 }

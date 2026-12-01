@@ -23,6 +23,9 @@ import 'panel_backup_original_view.dart';
 import 'panel_backup_maintenance_original_view.dart';
 import 'panel_backup_view.dart';
 import 'panel_restore_recovery_view.dart';
+import '../services/panel_script_debug_manager.dart';
+import 'panel_script_debug_view.dart';
+import 'panel_script_debug_original.dart';
 
 class PanelActionRecoveryView extends StatefulWidget {
   const PanelActionRecoveryView({
@@ -205,6 +208,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
     'script_rename' => '改名与恢复操作',
     'script_directory_delete' => '目录删除',
     'script_transfer' => '脚本拉取、导入与取消',
+    'script_debug' => '脚本调试启动与停止',
     'environment' => '运行环境操作',
     'log_cleanup' => '日志清理与现场核对',
     'backup' => '备份创建、删除与取消',
@@ -373,6 +377,8 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                         Text(
                           receipt == null
                               ? '待核对'
+                              : receipt.scriptDebug != null
+                              ? '已读取原调试回执'
                               : receipt.time != null
                               ? '已读取原时间记录'
                               : receipt.control != null
@@ -391,6 +397,34 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                             ),
                           ),
                         if (receipt != null) ...[
+                          if (receipt.scriptDebug case final debug?)
+                            PanelScriptDebugOriginal(
+                              receipt: debug,
+                              onOpenCurrent: _busy != null
+                                  ? null
+                                  : () {
+                                      if (!mounted ||
+                                          !_active ||
+                                          ModalRoute.of(context)?.isCurrent !=
+                                              true) {
+                                        return;
+                                      }
+                                      Navigator.of(context).push<void>(
+                                        MaterialPageRoute(
+                                          builder: (_) => PanelScriptDebugView(
+                                            manager: PanelScriptDebugManager(
+                                              widget.manager.api,
+                                              expectedInstallation:
+                                                  record.installationId,
+                                            ),
+                                            initialRunId: debug.debugId,
+                                            onUnauthorized:
+                                                widget.onUnauthorized,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                            ),
                           if (receipt.time case final time?) ...[
                             Text(timeModeLabel(time.mode)),
                             Text(switch (time.phase) {

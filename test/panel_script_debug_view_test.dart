@@ -3,15 +3,20 @@ import 'dart:convert';
 
 import 'package:fls_for_android/features/panel_script_debug_view.dart';
 import 'package:fls_for_android/services/panel_api_client.dart';
+import 'package:fls_for_android/services/panel_action_store.dart';
 import 'package:fls_for_android/services/panel_credential_store.dart';
 import 'package:fls_for_android/services/panel_script_debug_manager.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'panel_test_http.dart';
+import 'panel_script_debug_recovery_test.dart'
+    show debugProtocolRead, debugReceipt;
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   const session = PanelSessionCredentials(
     cookie: 'fls_native_session=debug-view-session',
     csrfToken: 'debug-view-csrf',
@@ -28,10 +33,14 @@ void main() {
     final requests = <String>[];
     var stopCalls = 0;
     var stopped = false;
+    String? debugId;
     final api = PanelApiClient(
       baseUrl: 'https://panel.example',
       credentials: session,
+      actionStore: const SharedPanelActionStore(),
       client: panelMockClient((request) async {
+        final read = debugProtocolRead(request);
+        if (read != null) return read;
         requests.add('${request.method} ${request.url.path}');
         if (request.method == 'POST' &&
             request.url.path == '/api/scripts/debug-runs') {
@@ -39,10 +48,12 @@ void main() {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           expect(body['path'], 'jobs/demo.py');
           expect(body['request_id'], matches(RegExp(r'^[0-9a-f]{32}$')));
+          debugId = body['request_id'] as String;
           return _jsonResponse({
             'ok': true,
             'replayed': false,
-            'run': _run(status: 'running'),
+            'receipt': debugReceipt('start', id: debugId!),
+            'run': _run(status: 'running', id: debugId),
           }, 202);
         }
         if (request.method == 'GET' &&
@@ -53,19 +64,27 @@ void main() {
           });
         }
         if (request.method == 'GET' &&
-            request.url.path == '/api/scripts/debug-runs/${'a' * 32}') {
+            request.url.path == '/api/scripts/debug-runs/$debugId') {
           return _jsonResponse({
             'ok': true,
-            'run': _run(status: stopped ? 'stopped' : 'running'),
+            'run': _run(status: stopped ? 'stopped' : 'running', id: debugId),
             'log': 'line one\nline two',
           });
         }
         if (request.method == 'POST' &&
-            request.url.path == '/api/scripts/debug-runs/${'a' * 32}/stop') {
+            request.url.path == '/api/scripts/debug-runs/$debugId/stop') {
           expect(request.headers['x-csrf-token'], session.csrfToken);
           stopCalls++;
           stopped = true;
-          return _jsonResponse({'ok': true, 'run': _run(status: 'stopped')});
+          return _jsonResponse({
+            'ok': true,
+            'run': _run(status: 'stopped', id: debugId),
+            'receipt': debugReceipt(
+              'stop',
+              id: jsonDecode(request.body)['request_id'] as String,
+              target: debugId,
+            ),
+          });
         }
         fail('unexpected request: ${request.method} ${request.url}');
       }),
@@ -106,7 +125,7 @@ void main() {
     await tester.tap(find.text('停止运行'));
     await pumpUntilFound(tester, find.text('已停止'));
     expect(stopCalls, 1);
-    expect(requests, contains('POST /api/scripts/debug-runs/${'a' * 32}/stop'));
+    expect(requests, contains('POST /api/scripts/debug-runs/$debugId/stop'));
     expect(tester.takeException(), isNull);
   });
 
@@ -171,28 +190,30 @@ void main() {
     final api = PanelApiClient(
       baseUrl: 'https://panel.example',
       credentials: session,
+      actionStore: const SharedPanelActionStore(),
       client: panelMockClient((request) async {
+        final read = debugProtocolRead(request);
+        if (read != null) return read;
         if (request.method == 'POST') {
           starts++;
           requestId = (jsonDecode(request.body) as Map)['request_id'] as String;
           throw http.ClientException('start response lost');
         }
-        if (request.url.path.contains('/debug-requests/')) {
+        if (request.url.path.contains('/debug-action-requests/')) {
           lookups++;
-          expect(request.url.path, '/api/scripts/debug-requests/$requestId');
+          expect(
+            request.url.path,
+            '/api/scripts/debug-action-requests/$requestId',
+          );
           return _jsonResponse({
             'ok': true,
-            'run': {
-              ..._run(status: 'succeeded'),
-              'request_id': requestId,
-              'active': false,
-            },
+            'receipt': debugReceipt('start', id: requestId!),
           });
         }
         return _jsonResponse({
           'ok': true,
           'run': {
-            ..._run(status: 'succeeded'),
+            ..._run(status: 'succeeded', id: requestId),
             'request_id': requestId,
             'active': false,
           },
@@ -213,8 +234,11 @@ void main() {
     await pumpUntilFound(tester, find.textContaining('面板连接失败'));
     expect(starts, 1);
     await tester.tap(find.byTooltip('刷新状态与日志'));
-    await pumpUntilFound(tester, find.text('recovered output'));
+    await pumpUntilFound(tester, find.text('原启动请求已受理'));
+    expect(find.text('recovered output'), findsNothing);
     expect(lookups, 1);
+    await tester.tap(find.text('打开当前调试作业'));
+    await pumpUntilFound(tester, find.text('recovered output'));
     expect(starts, 1);
     expect(tester.takeException(), isNull);
   });
@@ -281,20 +305,32 @@ void main() {
   );
 
   testWidgets(
-    'stop response loss queries the same run without repeating stop',
+    'stop response loss queries original intent before explicitly opening current run',
     (tester) async {
       var stops = 0;
+      String? stopId;
       final api = PanelApiClient(
         baseUrl: 'https://panel.example',
         credentials: session,
+        actionStore: const SharedPanelActionStore(),
         client: panelMockClient((request) async {
+          final read = debugProtocolRead(request);
+          if (read != null) return read;
           if (request.method == 'POST') {
             stops++;
+            stopId = jsonDecode(request.body)['request_id'] as String;
             expect(
               request.url.path,
               '/api/scripts/debug-runs/${'a' * 32}/stop',
             );
             throw http.ClientException('stop response lost');
+          }
+          if (request.url.path.contains('/debug-action-requests/')) {
+            expect(request.url.path.endsWith('/$stopId'), isTrue);
+            return _jsonResponse({
+              'ok': true,
+              'receipt': debugReceipt('stop', id: stopId!, target: 'a' * 32),
+            });
           }
           expect(request.url.path, '/api/scripts/debug-runs/${'a' * 32}');
           return _jsonResponse({
@@ -318,6 +354,11 @@ void main() {
       await tester.tap(find.byTooltip('停止调试运行'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('停止运行'));
+      await pumpUntilFound(tester, find.textContaining('面板连接失败'));
+      expect(find.text('已停止'), findsNothing);
+      await tester.tap(find.text('查询原记录').first);
+      await pumpUntilFound(tester, find.text('原停止意图已保存'));
+      await tester.tap(find.text('打开当前调试作业'));
       await pumpUntilFound(tester, find.text('已停止'));
       expect(stops, 1);
       expect(tester.takeException(), isNull);
@@ -485,8 +526,9 @@ void main() {
   });
 }
 
-Map<String, dynamic> _run({required String status}) => {
-  'id': 'a' * 32,
+Map<String, dynamic> _run({required String status, String? id}) => {
+  'id': id ?? 'a' * 32,
+  'request_id': id ?? 'a' * 32,
   'path': 'jobs/demo.py',
   'status': status,
   'running': const {'starting', 'running'}.contains(status),
