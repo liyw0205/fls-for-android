@@ -11,6 +11,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'panel_action_recovery_test.dart'
     show installationId, installationResponse, requestId;
 import 'panel_source_recovery_test.dart';
+import 'panel_backup_original_view_test.dart'
+    show backgroundBackupView, resumeBackupView;
 import 'panel_test_http.dart';
 import 'script_layout_support.dart';
 
@@ -78,12 +80,14 @@ void main() {
               ? '旧版面板未提供独立持久阶段'
               : '已保存阶段：请求已受理';
           await revealScriptControl(tester, find.text(label));
+          expectScriptTextUnclipped(tester, find.text(label));
           await captureScriptLayout(
             tester,
             key,
             'source-original-$status-${brightness.name}-${size.width.toInt()}-stage',
           );
           await revealScriptControl(tester, find.text('运行版本尚未由此记录确认'));
+          expectScriptTextUnclipped(tester, find.text('运行版本尚未由此记录确认'));
           await captureScriptLayout(
             tester,
             key,
@@ -148,9 +152,7 @@ void main() {
                 ),
               );
             case 'background':
-              tester.binding.handleAppLifecycleStateChanged(
-                AppLifecycleState.paused,
-              );
+              backgroundBackupView(tester);
               await tester.pump();
             case 'cover':
               unawaited(
@@ -181,9 +183,7 @@ void main() {
           );
           expect(tester.takeException(), isNull);
           if (boundary == 'background') {
-            tester.binding.handleAppLifecycleStateChanged(
-              AppLifecycleState.resumed,
-            );
+            await resumeBackupView(tester);
           }
         },
       );
