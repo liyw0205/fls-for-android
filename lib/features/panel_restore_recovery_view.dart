@@ -40,6 +40,7 @@ class _PanelRestoreRecoveryViewState extends State<PanelRestoreRecoveryView>
   bool _busy = false;
   bool _active = true;
   bool _authorized = true;
+  bool _routeCurrent = true;
   int _generation = 0;
   Route<bool>? _confirmation;
   final _restoreActions = <String, PanelBackupRestoreReceipt?>{};
@@ -63,6 +64,18 @@ class _PanelRestoreRecoveryViewState extends State<PanelRestoreRecoveryView>
     final state = WidgetsBinding.instance.lifecycleState;
     _active = state == null || state == AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final current = ModalRoute.of(context)?.isCurrent == true;
+    if (_routeCurrent && !current && _confirmation == null) {
+      _generation++;
+      _queried = false;
+      _busy = false;
+    }
+    _routeCurrent = current;
   }
 
   @override

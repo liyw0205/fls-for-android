@@ -399,10 +399,11 @@ void main() {
               ),
             );
             await tapScriptControl(tester, find.text('查询当前恢复与目录现场'));
-            await pumpUntilFound(tester, find.text('恢复目录现场'));
+            await pumpUntil(tester, () => fixture.currentReads == 2);
             await waitForBackupQuery(tester);
             final prefix =
                 'data-recovery-${brightness.name}-${size.width.toInt()}-${orphan ? 'orphan' : 'readable'}';
+            await revealScriptControl(tester, find.text('恢复目录现场'));
             await captureScriptLayout(tester, key, '$prefix-current');
             await tapScriptControl(tester, find.text('恢复目录现场'));
             await pumpUntilFound(tester, find.text('确认恢复现场'));

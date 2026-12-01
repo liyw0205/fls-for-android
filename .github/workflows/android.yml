@@ -37,6 +37,13 @@ jobs:
           ref: ec318d8659fad6c9fd75b97e18fe6978c735e8a1
           path: .fls-pair-legacy
           persist-credentials: false
+      - name: Check out exact FLS for interrupted data recovery
+        uses: actions/checkout@v4
+        with:
+          repository: liyw0205/fls
+          ref: 6987647f07f02d6894399d9ef29e19294d7f2e38
+          path: .fls-pair-data
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -61,7 +68,10 @@ jobs:
       - name: Install CJK font for native UI review
         run: sudo apt-get install -y fonts-noto-cjk fonts-dejavu-core
       - name: Verify transaction-bound data recovery client authorization
-        run: flutter test test/panel_data_recovery_auth_test.dart test/panel_restore_recovery_view_test.dart
+        run: flutter test test/panel_data_recovery_auth_test.dart test/panel_restore_recovery_view_test.dart test/panel_data_recovery_pair_test.dart
+        env:
+          FLS_PAIR_DATA_ROOT: ${{ github.workspace }}/.fls-pair-data
+          FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
       - name: Verify replaced restore managers query only original results
         run: flutter test test/panel_backup_restore_flow_test.dart --name 'response late (200|401) after replacement'
       - name: Verify malformed followup capability and manager replacement
@@ -135,6 +145,7 @@ jobs:
           FLS_PAIR_FOLLOWUP_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-followup-legacy
       - run: flutter test
         env:
+          FLS_PAIR_DATA_ROOT: ${{ github.workspace }}/.fls-pair-data
           FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
           FLS_PAIR_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-legacy
           FLS_PAIR_RESTORE_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-restore-legacy
