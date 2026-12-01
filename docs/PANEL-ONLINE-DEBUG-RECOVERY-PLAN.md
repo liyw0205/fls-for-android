@@ -1,5 +1,22 @@
 # 在线脚本与调试的跨 APP 重启恢复
 
+2026-12-01 后端接续：FLS `6d8a6bc` / `20261201.14`（245）已推送 `develop`，
+实现本组调试启动/停止两条的独立结果，APP 尚未接入，不计配对完成。新增能力为
+`GET /api/scripts/debug-action-capabilities`，原结果为
+`GET /api/scripts/debug-action-requests/<id>`；POST 使用 `record_result: true`。
+七字段 DTO、冻结结果、容量及错误边界见后端
+[固定契约](https://github.com/liyw0205/fls/blob/6d8a6bcec60bf349bf7185ef352f4b45374e5118/docs/SCRIPT_DEBUG_ACTION_RESULTS.md)。
+停止期间当前记录消失已补未知结果/禁止重放回归。修正后本机调试五文件 44 项及
+27 个子用例通过，1 项因 Termux 缺少硬链接能力跳过；修正前扩展七文件 137 项及
+83 个子用例通过，两者不能相加。Native
+[46618633530](https://github.com/liyw0205/fls/actions/runs/46618633530) 最新核验为
+18/22 jobs 成功，其余仍运行、尚无失败，不计全量通过。原结果任务 Linux 为
+270 项/512 子用例通过、3 跳过，Windows 为 261 项/505 子用例通过、12 跳过，
+其中本批两文件用例均执行，Windows 仅跳过 POSIX 权限/链接专用用例。
+Module `46618633452`、Desktop `46618633280`、EXE `46618633366` 均实际打包
+成功，正式发布全部 skipped。本轮 APP 版本和 HTTP pin 不变；其他 20 条尚未
+实施，不计本批全部完成。下一轮先核对完整 Native 终态，再接下文两条 APP。
+
 2026-12-01 按 APP `438bbb3`、FLS `ce80e4a` 实码盘点。本文是后续 M5 实施规格，
 不是已实现声明。现有原生目录、详情、Markdown、安装进度、源管理和调试页面继续
 复用；本批补跨进程原请求恢复，不重建脚本市场或执行器。时间候选 Android
@@ -56,7 +73,8 @@ APP `PanelOnlineScriptsManager` 有 20 个写路由，`PanelScriptDebugManager` 
 2. 独立 `online-script-action-requests/<id>`、`debug-action-requests/<id>` 只读接口
    仅读该域原结果，不先读当前缓存、脚本路径、历史列表或日志。GET 不取文档、不
    访问下载源、不扫描输出、不发命令、不修复记录、不取当前缓存推断成功。
-   开始实现前固定最终路由和 DTO，文中名称是拟定接口，现有后端尚不存在。
+   调试两条已按文首提交固定，在线脚本接口仍为拟定；各组开始实现前分别固定
+   最终路由和 DTO，不把调试后端完成计作 APP 或其他 20 条完成。
 3. 原结果包括白名单 action、原 ID、父 ID/作业 ID（适用时）、持久阶段、受理/
    保存/发布/调度/停止受理等有限结果及稳定错误代码。执行器可推进未终结记录；
    已终结的原结果不随后续确认、归档、重载或重试改变。当前活动、输出一致性和
@@ -73,6 +91,25 @@ APP `PanelOnlineScriptsManager` 有 20 个写路由，`PanelScriptDebugManager` 
    返回“未执行”并开放自动重试。
 
 ## 分批交付
+
+调试第一组 APP 的实码接入点：
+
+- `panel_script_debug_manager.dart` 先校验能力，再复用安装身份和 session 派发守卫。
+  新启动/停止都传 `record_result: true`；停止单独生成动作 ID。已尝试的 ID 只查询
+  原结果，不能因网络异常或重建 manager 再 POST。区分 ID 已登记与请求已派发。
+- `panel_action_store.dart` 增加 `script_debug`，手机仍只持久化五字段；
+  `panel_api_client.dart` 同步两 POST 识别、所有严格 kind 集合、派发前持久化和
+  调试 GET/POST 的旧会话回包守卫。身份/存储/可见页门禁失败须保持零派发。
+- `panel_action_recovery.dart` 新增严格七字段解析及合法状态组合校验，确认启动
+  ID 等于调试 ID、停止 ID 不同；统一恢复页只查 installation 和原结果 GET。
+  当前作业/日志另设明确入口，受理和退出结果分别展示，不从当前历史推断原结果。
+- `panel_script_debug_view.dart` 加入后台、遮盖、替换/销毁和 manager/session
+  变化的派发前守卫。保留独立 pending start/stop ID；停止未知不能被自动刷新得到
+  的当前状态改成成功。普通当前作业轮询与原结果查询分开处理。
+- 保留旧 Web/API 兼容回归，APP 确认缺能力时限制新写，不回退成无记录派发。更新
+  manager/store/widget/文件入口夹具，补零/唯一派发、生命周期及新旧端真实 HTTP
+  重建点击测试；HTTP 仅为新调试组固定该后端 SHA，不批量改其他域 pin。随后 APP
+  递增版本、完整 CI/APK、浅深色窄屏/横屏大字画面实际审阅，才能计两条配对完成。
 
 先做调试启动/停止两条，固定后端原结果契约并配对 APP。再按源保存/刷新五条、
 任务导入/任务源同步八条、安装七条推进，四组共 22 条。
