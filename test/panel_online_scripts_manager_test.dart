@@ -374,9 +374,9 @@ void main() {
         client: MockClient((request) async {
           final protocol = sourceProtocolRead(request);
           if (protocol != null) return protocol;
-          expect(request.headers['x-csrf-token'], 'script-csrf');
           final taskProtocol = taskProtocolRead(request);
           if (taskProtocol != null) return taskProtocol;
+          expect(request.headers['x-csrf-token'], 'script-csrf');
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           if (request.url.path == '/api/online-scripts/refresh') {
             expect(body, {
