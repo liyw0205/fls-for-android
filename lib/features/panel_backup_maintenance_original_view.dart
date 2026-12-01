@@ -152,7 +152,9 @@ class _PanelBackupMaintenanceOriginalViewState
         }
       });
     } finally {
-      if (_valid(generation)) setState(() => _busy = false);
+      if (mounted && generation == _generation) {
+        setState(() => _busy = false);
+      }
     }
   }
 

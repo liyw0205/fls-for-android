@@ -222,6 +222,24 @@ void main() {
             expect(find.text('当前清单：原目录已回滚'), findsNothing);
             if (!current) expect(find.text(receipt.resultLabel), findsNothing);
             expect(tester.takeException(), isNull);
+            if (boundary == 'covered' && status == 200) {
+              visible = true;
+              await tester.pump();
+              final query = current
+                  ? find.text('查询当前现场')
+                  : find.byTooltip('查询原维护结果');
+              await tester.tap(query);
+              await pumpUntil(tester, () => queries == 2);
+              await waitForBackupQuery(tester);
+              expect(unauthorized, 0);
+              if (current) {
+                expect(accepted, 1);
+                expect(find.text('当前清单：原目录已回滚'), findsOneWidget);
+              } else {
+                expect(find.text(receipt.resultLabel), findsOneWidget);
+              }
+              expect(tester.takeException(), isNull);
+            }
           },
         );
       }

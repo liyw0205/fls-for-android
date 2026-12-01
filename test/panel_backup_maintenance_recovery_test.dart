@@ -269,10 +269,15 @@ void main() {
             manager,
             action,
             beforeDispatch: () {
-              if (boundary == 'guard' && changed) throw StateError('covered');
+              if (boundary == 'guard' && changed) {
+                throw const PanelApiException('covered');
+              }
             },
           );
-          final assertion = expectLater(operation, throwsA(isA<Exception>()));
+          final assertion = expectLater(
+            operation,
+            throwsA(isA<PanelApiException>()),
+          );
           await Future<void>.delayed(Duration.zero);
           changed = true;
           if (boundary == 'background') api.setMutationDispatchEnabled(false);

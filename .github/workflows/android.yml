@@ -64,6 +64,8 @@ jobs:
         run: flutter test test/panel_backup_restore_flow_test.dart --name 'response late (200|401) after replacement'
       - name: Verify malformed followup capability and manager replacement
         run: flutter test test/panel_backup_followup_recovery_test.dart test/panel_backup_followup_flow_test.dart --name 'malformed followup capability|after replacement'
+      - name: Verify maintenance guard, covered queries and archive confirmation
+        run: flutter test test/panel_backup_maintenance_recovery_test.dart test/panel_backup_maintenance_view_test.dart test/panel_backup_maintenance_flow_test.dart --name 'guard during capability|maintenance covered|acknowledge_archive'
       - name: Verify app update, first setup and local environment layouts
         run: flutter test test/app_update_layout_test.dart test/panel_setup_layout_test.dart test/local_environment_layout_test.dart
       - name: Verify control recovery clicks and local script cancellation

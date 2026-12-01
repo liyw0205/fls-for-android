@@ -111,6 +111,9 @@ class MaintenanceFlowFixture extends RestoreFlowFixture {
         'upload_limit_bytes': 1000,
         'extracted_limit_bytes': 2000,
         'entry_limit': 30,
+        'preflight_enabled': true,
+        'preflight_limit': 2,
+        'preflight_ttl_seconds': 1800,
         'restore_enabled': true,
         'directory_maintenance_enabled': true,
         'directory_finalization_enabled': true,
@@ -142,6 +145,17 @@ class MaintenanceFlowFixture extends RestoreFlowFixture {
                 'kind': 'repair',
                 'notice': '归档维护记录待核对',
               },
+      });
+    }
+    if (path.endsWith('/restores')) {
+      calls.add(request);
+      return backupJson({
+        'ok': true,
+        'items': [],
+        'total': 0,
+        'limit': 25,
+        'offset': 0,
+        'has_more': false,
       });
     }
     if (path.contains('/directory-maintenance/') ||
