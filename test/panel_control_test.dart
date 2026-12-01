@@ -349,6 +349,10 @@ void main() {
       await pumpUntilFound(tester, find.text('重启 · 结果未确认'));
       expect(find.text(id), findsOneWidget);
       expect(posts, 1);
+      await pumpUntil(
+        tester,
+        () => find.byType(LinearProgressIndicator).evaluate().isEmpty,
+      );
       await tester.tap(find.text('重启 · 结果未确认'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byTooltip('核对此控制请求'));

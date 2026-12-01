@@ -77,7 +77,15 @@ void main() {
           await tester.pumpWidget(const SizedBox.shrink());
       }
       store.release.complete();
-      await tester.pumpAndSettle();
+      if (boundary == 'replace') {
+        await pumpUntilFound(tester, find.text('重启面板'));
+        await pumpUntil(
+          tester,
+          () => find.byType(LinearProgressIndicator).evaluate().isEmpty,
+        );
+      }
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
       expect(posts, 0);
       expect(operation.submitted, isFalse);
       expect(
