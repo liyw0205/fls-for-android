@@ -224,7 +224,7 @@ void main() {
           });
           writes.add(body);
           return _json({'ok': false, 'msg': '缓存已变更，未保存'}, 409);
-        });
+        }, actionStore: const SharedPanelActionStore());
         addTearDown(api.close);
         final key = await mountScriptLayout(
           tester,
@@ -259,6 +259,8 @@ void main() {
           ),
         );
         await pumpUntilFound(tester, find.text('原源管理请求已拒绝'));
+        _hideKeyboard(tester);
+        await tester.pumpAndSettle();
         await tester.pageBack();
         await tester.pumpAndSettle();
         await tapScriptControl(tester, find.text('读取当前缓存'));
@@ -690,21 +692,23 @@ Widget _catalog(PanelApiClient api) => Scaffold(
   ),
 );
 
-PanelApiClient _api(Future<http.Response> Function(http.Request) handler) =>
-    PanelApiClient(
-      baseUrl: 'https://panel.example',
-      actionStore: const SharedPanelActionStore(),
-      credentials: const PanelSessionCredentials(
-        cookie: 'fls_native_session=online-layout',
-        csrfToken: 'online-layout-csrf',
-      ),
-      client: panelMockClient((request) async {
-        expect(request.headers['cookie'], 'fls_native_session=online-layout');
-        final protocol = sourceProtocolRead(request);
-        if (protocol != null) return protocol;
-        return handler(request);
-      }),
-    );
+PanelApiClient _api(
+  Future<http.Response> Function(http.Request) handler, {
+  PanelActionStore? actionStore,
+}) => PanelApiClient(
+  baseUrl: 'https://panel.example',
+  actionStore: actionStore,
+  credentials: const PanelSessionCredentials(
+    cookie: 'fls_native_session=online-layout',
+    csrfToken: 'online-layout-csrf',
+  ),
+  client: panelMockClient((request) async {
+    expect(request.headers['cookie'], 'fls_native_session=online-layout');
+    final protocol = sourceProtocolRead(request);
+    if (protocol != null) return protocol;
+    return handler(request);
+  }),
+);
 
 Future<void> _loaded(WidgetTester tester) async {
   await pumpUntil(
