@@ -55,6 +55,9 @@ def main():
                     and 200 <= response.status_code < 300):
                 response = jsonify(ok=False, msg='fixture response lost after effect')
                 response.status_code = 503
+            call = request.environ.get('data_pair_call')
+            if call is not None:
+                call['status'] = response.status_code
             return response
 
         save_config({'admin_token': TOKEN})
@@ -154,10 +157,12 @@ def main():
         def observed(environ, start_response):
             path = environ.get('PATH_INFO', '')
             if path.startswith('/data-pair/'):
-                calls.append(dict(method=environ['REQUEST_METHOD'], path=path[len('/data-pair'):],
+                call = dict(method=environ['REQUEST_METHOD'], path=path[len('/data-pair'):],
                     cookie=bool(environ.get('HTTP_COOKIE')), csrf=bool(environ.get('HTTP_X_CSRF_TOKEN')),
                     installation=environ.get('HTTP_X_FLS_INSTALLATION'),
-                    scope=environ.get('HTTP_X_FLS_RECOVERY_RESTORE'), token=bool(environ.get('HTTP_X_TOKEN'))))
+                    scope=environ.get('HTTP_X_FLS_RECOVERY_RESTORE'), token=bool(environ.get('HTTP_X_TOKEN')))
+                calls.append(call)
+                environ['data_pair_call'] = call
             return application(environ, start_response)
 
         server = make_server('127.0.0.1', 0, observed, request_handler=QuietHandler)

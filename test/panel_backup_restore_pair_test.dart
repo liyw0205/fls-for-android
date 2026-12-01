@@ -273,6 +273,10 @@ void main() {
             true,
           );
           expect(proof['originals'], legacy ? 0 : 8);
+          expect(
+            proof['original_before_commit'],
+            legacy ? isEmpty : ['0' * 31 + '1', '0' * 31 + '6'],
+          );
           expect((proof['preserved'] as Map).length, blocked);
           expect(
             (proof['preserved'] as Map).values.every((v) => v == true),

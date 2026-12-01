@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:fls_for_android/features/panel_action_recovery_view.dart';
+import 'package:fls_for_android/features/panel_tasks_view.dart';
+import 'package:fls_for_android/models/panel_server.dart';
 import 'package:fls_for_android/services/panel_action_recovery.dart';
 import 'package:fls_for_android/services/panel_action_store.dart';
 import 'package:fls_for_android/services/panel_api_client.dart';
@@ -20,6 +21,28 @@ const _revision = '6987647f07f02d6894399d9ef29e19294d7f2e38';
 const _previous = '17311bb4e70aa79345ae3aa209fe9b457c57396a';
 
 class _RealHttp extends HttpOverrides {}
+
+class _SavedSession implements PanelCredentialStore {
+  _SavedSession(this.panelId, this.credentials);
+  final String panelId;
+  final PanelSessionCredentials credentials;
+
+  @override
+  Future<PanelSessionCredentials?> read(String panelUrl) async {
+    expect(panelUrl, panelId);
+    return credentials;
+  }
+
+  @override
+  Future<void> write(String panelUrl, PanelSessionCredentials value) async {
+    fail('Recovery must keep the original saved session');
+  }
+
+  @override
+  Future<void> delete(String panelUrl) async {
+    fail('Storage busy must not discard the original saved session');
+  }
+}
 
 class _DataPair {
   _DataPair(this.process);
@@ -88,18 +111,24 @@ class _DataPair {
     }
   }
 
-  PanelApiClient api() {
+  IOClient newTransport() {
     final transport = IOClient(_RealHttp().createHttpClient(null));
     transports.add(transport);
+    return transport;
+  }
+
+  PanelSessionCredentials get credentials => PanelSessionCredentials(
+    cookie: fixture['cookie'] as String,
+    csrfToken: fixture['csrf'] as String,
+  );
+
+  PanelApiClient api() {
     final api = PanelApiClient(
       baseUrl: fixture['base_url'] as String,
       allowInsecureHttp: true,
       actionStore: const SharedPanelActionStore(),
-      credentials: PanelSessionCredentials(
-        cookie: fixture['cookie'] as String,
-        csrfToken: fixture['csrf'] as String,
-      ),
-      client: transport,
+      credentials: credentials,
+      client: newTransport(),
     );
     clients.add(api);
     return api;
@@ -169,15 +198,29 @@ void main() {
           var api = pair.api();
           Future<void> mount() => tester.pumpWidget(
             MaterialApp(
-              home: PanelActionRecoveryView(
-                manager: PanelActionRecoveryManager(api, store),
-                onUnauthorized: (_) async {
-                  fail('Unexpected authentication loss');
-                },
+              home: PanelTasksView(
+                server: PanelServer(name: 'Interrupted FLS', url: api.panelId),
+                credentialStore: _SavedSession(api.panelId, pair.credentials),
+                allowInsecureHttp: true,
+                client: pair.newTransport(),
+                actionStore: store,
               ),
             ),
           );
           await mount();
+          await pumpUntilFound(tester, find.textContaining('面板正在恢复目录或仍有待处理现场'));
+          await tapScriptControl(tester, find.text('任务'));
+          await waitForBackupQuery(tester);
+          final entryProof = (await tester.runAsync(pair.proof))!;
+          final entryCalls = entryProof['calls'] as List;
+          expect(entryCalls.map((call) => call['path']), [
+            '/api/status',
+            '/api/tasks',
+          ]);
+          expect(entryCalls.every((call) => call['status'] == 503), true);
+          expect(entryCalls.every((call) => call['method'] == 'GET'), true);
+          await tapScriptControl(tester, find.text('管理'));
+          await tapScriptControl(tester, find.text('原操作记录'));
           await pumpUntilFound(tester, find.byTooltip('查询原请求'));
           await tapScriptControl(tester, find.byTooltip('查询原请求'));
           if (mode == 'expired' || mode == 'legacy') {
@@ -243,13 +286,15 @@ void main() {
             true,
           );
           expect(
-            calls.any(
-              (call) => const [
-                '/api/backup/native/files',
-                '/api/backup/native/jobs',
-                '/api/tasks',
-              ].contains(call['path']),
-            ),
+            calls
+                .skip(entryCalls.length)
+                .any(
+                  (call) => const [
+                    '/api/backup/native/files',
+                    '/api/backup/native/jobs',
+                    '/api/tasks',
+                  ].contains(call['path']),
+                ),
             false,
           );
           // Only action capability and installation were read before the POST.

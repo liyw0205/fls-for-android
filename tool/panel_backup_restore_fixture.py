@@ -1,7 +1,7 @@
 """Isolated real restore transactions and immutable originals over native HTTP."""
 
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import json
 from pathlib import Path
 import subprocess
@@ -45,6 +45,8 @@ def main():
         pending_snapshots, preserved = {}, {}
         failed_ids = set()
         fixture = NativeBackupApiTests()
+        release_commit = threading.Event()
+        original_before_commit = set()
 
         def unexpected(*values, **kwargs):
             raise AssertionError('Restore fixture touched commands, network or hardened current state')
@@ -54,6 +56,7 @@ def main():
             overrides.enter_context(patch(target, side_effect=unexpected))
 
         def workers():
+            release_commit.set()
             for worker in threading.enumerate():
                 if worker.name.startswith(('backup-preflight-', 'backup-native-restore-')):
                     worker.join(10)
@@ -63,6 +66,18 @@ def main():
         if not args.legacy:
             from fls_manager import backup_actions
             write = backup_actions._write
+            commit_access = native._native_restore_commit_access
+
+            @contextmanager
+            def await_original_query(**options):
+                # Query the original before the worker can take an exclusive lease.
+                if threading.current_thread().name.startswith('backup-native-restore-'):
+                    if not release_commit.wait(30):
+                        raise AssertionError('Restore fixture commit was never released')
+                with commit_access(**options):
+                    yield
+
+            overrides.enter_context(patch.object(native, '_native_restore_commit_access', await_original_query))
 
             def write_result(row, key):
                 if row['request_id'] in failed_ids and row['state'] == 'finished':
@@ -77,6 +92,8 @@ def main():
                 row = response.get_json()['receipt']
                 path = base / '.backup_action_requests' / (row['request_id'] + '.json')
                 originals.setdefault(path, path.read_bytes())
+                if row['action'] == 'submit' and not release_commit.is_set():
+                    original_before_commit.add(row['request_id'])
             if (not args.legacy and request.method == 'POST' and '/restores' in request.path
                     and 200 <= response.status_code < 300):
                 response = jsonify(ok=False, msg='fixture restore response lost')
@@ -116,6 +133,8 @@ def main():
                 response = fixture.submit_preflight(app.test_client(), identifier)
                 workers()
                 assert response.status_code == 200, response.get_json()
+                if not args.legacy:
+                    release_commit.clear()
                 return jsonify(response.get_json())
             seed(identifier, state='committing' if mode != 'resolve' else 'unknown')
             if mode == 'resolve':
@@ -200,6 +219,7 @@ def main():
         @control.get('/evidence')
         def evidence():
             return jsonify(calls=calls, effects=effects, preserved=preserved, originals=len(originals),
+                           original_before_commit=sorted(original_before_commit),
                            unchanged=all(path.read_bytes() == raw for path, raw in originals.items()))
 
         application = DispatcherMiddleware(control, {'/restore-pair': app})
@@ -276,7 +296,6 @@ def main():
                     assert status == (503 if not args.legacy or blocked else 202 if mode == 'submit' else 200), result
                     if blocked:
                         assert result['code'] == 'panel_storage_busy', result
-                    assert send('/capture', setup)[0] == 200
                     if not args.legacy:
                         identifiers.append(identifier)
                         row = send(root + '/restore-action-requests/' + identifier)[1]['receipt']
@@ -284,6 +303,7 @@ def main():
                             'submit': 'restore_submitted', 'resolve': 'operator_confirmed_not_applied',
                             'prepared': 'directories_rolled_back', 'committed': 'directory_cleanup_restored',
                             'rolled_back': 'directory_cleanup_not_applied'}[mode]), row
+                    assert send('/capture', setup)[0] == 200
                 if not args.legacy:
                     assert send('/harden', {})[0] == 200
                     for identifier in identifiers:
@@ -296,6 +316,7 @@ def main():
                 assert len(proof['preserved']) == (1 if args.legacy and not args.unsupported else 0), proof
                 assert all(proof['preserved'].values()), proof
                 assert proof['originals'] == (0 if args.legacy else len(cases)), proof
+                assert proof['original_before_commit'] == ([] if args.legacy else [format(1, '032x'), format(6, '032x')]), proof
                 assert sum(call['method'] == 'POST' and '/restores' in call['path'] for call in proof['calls']) == len(cases), proof
                 assert not any(call['method'] == 'GET' and '/restores/' in call['path'] for call in proof['calls']), proof
                 print(json.dumps(dict(restore_self_test=True, legacy=args.legacy, cases=len(cases))), flush=True)
