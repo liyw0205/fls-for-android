@@ -372,7 +372,7 @@ void main() {
         final pending = Completer<http.Response>();
         var requests = 0, unauthorized = 0;
         final api = recoveryControlApi((request) async {
-          expect(request.method, 'GET');
+          expectSync(request.method, 'GET');
           requests++;
           return requests == 2
               ? pending.future
@@ -445,7 +445,11 @@ void main() {
     await tester.tap(find.byTooltip('停止调试运行'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('继续运行'));
-    await tester.pumpAndSettle();
+    await pumpUntil(
+      tester,
+      () =>
+          tester.widget<IconButton>(find.byTooltip('停止调试运行')).onPressed != null,
+    );
     expect(posts, 0);
     expect(await const SharedPanelActionStore().load(controlPanel), isEmpty);
     await tester.pumpWidget(const SizedBox.shrink());

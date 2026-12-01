@@ -108,6 +108,8 @@ jobs:
         env:
           FLS_PAIR_DEBUG_ROOT: ${{ github.workspace }}/.fls-pair-debug
           FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
+          FLS_UI_FONT: /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
+          FLS_UI_MONO_FONT: /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf
       - name: Verify malformed followup capability and manager replacement
         run: flutter test test/panel_backup_followup_recovery_test.dart test/panel_backup_followup_flow_test.dart --name 'malformed followup capability|after replacement'
       - name: Verify maintenance guard, covered queries and archive confirmation
