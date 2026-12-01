@@ -4,12 +4,15 @@ import 'dart:convert';
 import 'package:fls_for_android/features/panel_online_script_admin_view.dart';
 import 'package:fls_for_android/services/panel_api_client.dart';
 import 'package:fls_for_android/services/panel_online_scripts_manager.dart';
+import 'package:fls_for_android/services/panel_action_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'panel_test_http.dart';
+import 'panel_online_source_test_support.dart';
 
 const requestId = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const taskId = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
@@ -38,7 +41,10 @@ http.Response response(Object data, [int status = 200]) =>
 PanelApiClient client(Future<http.Response?> Function(http.Request) handler) =>
     PanelApiClient(
       baseUrl: 'https://fls.example',
+      actionStore: const SharedPanelActionStore(),
       client: MockClient((request) async {
+        final protocol = sourceProtocolRead(request);
+        if (protocol != null) return protocol;
         final custom = await handler(request);
         if (custom != null) return custom;
         switch (request.url.path) {
@@ -98,6 +104,7 @@ Finder button(String text) => find.ancestor(
 );
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   testWidgets('partial refresh allows an explicit full retry', (tester) async {
     final api = client(
       (request) async =>
@@ -205,13 +212,26 @@ void main() {
           'msg': 'another worker is confirming',
         }, 409);
       }
+      if (request.url.path.contains('/source-action-requests/')) {
+        return response({
+          'ok': true,
+          'receipt': sourceResult(
+            'refresh_confirm',
+            request.url.path.split('/').last,
+            parent: requestId,
+            rejected: true,
+          ),
+        });
+      }
       return null;
     });
     addTearDown(api.close);
     await openRefresh(tester, api);
     await tester.tap(find.text('核对结果'));
-    await pumpUntilFound(tester, find.text('已确认发布'));
-    expect(reads, 2);
+    await pumpUntilFound(tester, find.text('原源管理操作结果仍未知'));
+    await tester.tap(find.text('查询原操作结果'));
+    await pumpUntilFound(tester, find.text('原源管理请求已拒绝'));
+    expect(reads, 1);
     expect(writes, 1);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -233,6 +253,17 @@ void main() {
           if (id == childId) childReads++;
           return response({...record(), 'request_id': id});
         }
+        if (request.url.path.contains('/source-action-requests/')) {
+          childReads++;
+          return response({
+            'ok': true,
+            'receipt': sourceResult(
+              'refresh_retry',
+              childId!,
+              parent: requestId,
+            ),
+          });
+        }
         return null;
       });
       addTearDown(api.close);
@@ -240,8 +271,11 @@ void main() {
       await tester.tap(find.text('重试同步'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('明确重试'));
+      await pumpUntilFound(tester, find.text('原源管理操作结果仍未知'));
+      expect(childReads, 0);
+      await tester.tap(find.text('查询原操作结果'));
       await pumpUntil(tester, () => childReads == 1);
-      await pumpUntilFound(tester, find.text('请求：$childId'));
+      await pumpUntilFound(tester, find.text('操作：$childId'));
       expect(writes, 1);
       expect(childId, isNot(requestId));
       await tester.pumpWidget(const SizedBox.shrink());

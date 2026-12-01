@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 import '../models/panel_online_script.dart';
 import '../services/panel_api_client.dart';
 import '../services/panel_online_scripts_manager.dart';
+import '../services/panel_action_recovery.dart';
+import 'panel_action_recovery_view.dart';
+import 'panel_online_source_operation_view.dart';
 
 class PanelOnlineScriptAdminView extends StatelessWidget {
   const PanelOnlineScriptAdminView({
@@ -22,6 +25,24 @@ class PanelOnlineScriptAdminView extends StatelessWidget {
     child: Scaffold(
       appBar: AppBar(
         title: const Text('脚本源管理'),
+        actions: [
+          if (manager.api.actionStore != null)
+            IconButton(
+              tooltip: '操作记录',
+              icon: const Icon(Icons.history),
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => PanelActionRecoveryView(
+                    manager: PanelActionRecoveryManager(
+                      manager.api,
+                      manager.api.actionStore!,
+                    ),
+                    onUnauthorized: onUnauthorized,
+                  ),
+                ),
+              ),
+            ),
+        ],
         bottom: const TabBar(
           isScrollable: true,
           tabAlignment: TabAlignment.start,
@@ -66,6 +87,18 @@ class _RefreshTabState extends State<_RefreshTab> {
   String? _error;
   bool _loading = true;
   bool _submitting = false;
+  String? _pendingRefreshId;
+
+  @override
+  void didUpdateWidget(covariant _RefreshTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.manager != widget.manager) {
+      oldWidget.manager.invalidateSourceOperations();
+      _pendingRefreshId = null;
+      _submitting = false;
+      unawaited(_load());
+    }
+  }
 
   @override
   void initState() {
@@ -110,55 +143,43 @@ class _RefreshTabState extends State<_RefreshTab> {
   Future<void> _start() async {
     if (_submitting) return;
     setState(() => _submitting = true);
-    final requestId = PanelOnlineScriptsManager.newRequestId();
+    final manager = widget.manager;
+    final previous = _pendingRefreshId;
+    final requestId = previous ?? PanelOnlineScriptsManager.newRequestId();
+    _pendingRefreshId = requestId;
+    final proxyId = _proxyId;
     try {
-      final result = await widget.manager.startRefresh(
-        requestId: requestId,
-        proxyId: _proxyId,
-      );
-      final acceptedId = result['request_id']?.toString() ?? requestId;
-      if (acceptedId != requestId) throw const FormatException('刷新响应身份不一致');
-      if (!mounted) return;
       await Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
-          builder: (_) => _RefreshJobView(
-            manager: widget.manager,
-            requestId: acceptedId,
+          builder: (_) => PanelOnlineSourceOperationView(
+            manager: manager,
+            requestId: requestId,
             onUnauthorized: widget.onUnauthorized,
+            submit: previous != null
+                ? null
+                : (check) => manager.startRefresh(
+                    requestId: requestId,
+                    proxyId: proxyId,
+                    beforeDispatch: check,
+                  ),
+            currentViewBuilder: (_) => PanelOnlineScriptRefreshView(
+              manager: manager,
+              requestId: requestId,
+              onUnauthorized: widget.onUnauthorized,
+            ),
           ),
         ),
       );
-      if (mounted) await _load();
-    } catch (error) {
-      if (!mounted) return;
-      if (error is PanelApiException && error.statusCode == 401) {
-        await _expire(error, routesToClose: 1);
-      } else if (error is PanelApiException &&
-          (error.statusCode == null ||
-              error.statusCode == 409 ||
-              error.statusCode! >= 500 ||
-              error.data?['accepted'] == true ||
-              error.data?['replayed'] == true)) {
-        final existingId = requestId;
-        if (_validRequestId(existingId)) {
-          await Navigator.of(context).push<void>(
-            MaterialPageRoute<void>(
-              builder: (_) => _RefreshJobView(
-                manager: widget.manager,
-                requestId: existingId,
-                onUnauthorized: widget.onUnauthorized,
-              ),
-            ),
-          );
-          if (mounted) await _load();
-        } else {
-          setState(() => _error = error.toString());
-        }
-      } else {
-        setState(() => _error = error.toString());
+      if (!mounted || manager != widget.manager) return;
+      final receipt = manager.sourceReceiptFor(requestId);
+      if (receipt != null && receipt.status != 'unknown' ||
+          previous == null && !manager.sourceDispatchAttempted(requestId)) {
+        _pendingRefreshId = null;
       }
     } finally {
-      if (mounted) setState(() => _submitting = false);
+      if (mounted && manager == widget.manager) {
+        setState(() => _submitting = false);
+      }
     }
   }
 
@@ -167,7 +188,7 @@ class _RefreshTabState extends State<_RefreshTab> {
     if (!_validRequestId(requestId)) return;
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => _RefreshJobView(
+        builder: (_) => PanelOnlineScriptRefreshView(
           manager: widget.manager,
           requestId: requestId,
           onUnauthorized: widget.onUnauthorized,
@@ -243,7 +264,13 @@ class _RefreshTabState extends State<_RefreshTab> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.sync),
-                    label: Text(_submitting ? '正在提交' : '同步脚本源'),
+                    label: Text(
+                      _submitting
+                          ? '正在提交'
+                          : _pendingRefreshId != null
+                          ? '查询原操作结果'
+                          : '同步脚本源',
+                    ),
                   ),
                 ],
               ),
@@ -314,8 +341,9 @@ class _RefreshTabState extends State<_RefreshTab> {
       : const [];
 }
 
-class _RefreshJobView extends StatefulWidget {
-  const _RefreshJobView({
+class PanelOnlineScriptRefreshView extends StatefulWidget {
+  const PanelOnlineScriptRefreshView({
+    super.key,
     required this.manager,
     required this.requestId,
     required this.onUnauthorized,
@@ -326,10 +354,11 @@ class _RefreshJobView extends StatefulWidget {
   final Future<void> Function(Object error) onUnauthorized;
 
   @override
-  State<_RefreshJobView> createState() => _RefreshJobViewState();
+  State<PanelOnlineScriptRefreshView> createState() => _RefreshJobViewState();
 }
 
-class _RefreshJobViewState extends State<_RefreshJobView> {
+class _RefreshJobViewState extends State<PanelOnlineScriptRefreshView>
+    with WidgetsBindingObserver {
   Timer? _timer;
   Map<String, dynamic>? _state;
   String _log = '';
@@ -341,49 +370,139 @@ class _RefreshJobViewState extends State<_RefreshJobView> {
   int _failureOffset = 0;
   List<Map> _failures = const [];
   String? _pendingRetryId;
+  String? _pendingSourceId;
   final Map<String, String> _pendingTasks = {};
+  bool _visible = true;
+  Animation<double>? _coverAnimation;
 
   bool get _active => _state?['active'] == true || _state?['running'] == true;
-  bool get _canAct => !_busy && !_querying && _trusted && !_active;
+  bool get _canAct =>
+      _visible &&
+      !_busy &&
+      !_querying &&
+      _trusted &&
+      !_active &&
+      _pendingSourceId == null &&
+      ModalRoute.of(context)?.isCurrent == true;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_poll());
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_poll());
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final animation = ModalRoute.of(context)?.secondaryAnimation;
+    if (animation != _coverAnimation) {
+      _coverAnimation?.removeStatusListener(_covered);
+      _coverAnimation = animation;
+      animation?.addStatusListener(_covered);
+    }
+  }
+
+  void _covered(AnimationStatus status) {
+    if (status == AnimationStatus.forward) {
+      _generation++;
+      _timer?.cancel();
+      _querying = false;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant PanelOnlineScriptRefreshView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.manager != widget.manager ||
+        oldWidget.requestId != widget.requestId) {
+      oldWidget.manager.invalidateSourceOperations();
+      _generation++;
+      _timer?.cancel();
+      _state = null;
+      _log = '';
+      _trusted = false;
+      _busy = false;
+      _querying = false;
+      _pendingSourceId = null;
+      _pendingRetryId = null;
+      _pendingTasks.clear();
+      unawaited(_poll());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _generation++;
+    _timer?.cancel();
+    setState(() {
+      _visible = state == AppLifecycleState.resumed;
+      _trusted = false;
+      _querying = false;
+      _log = '';
+      _state = null;
+      _failures = const [];
+      _error = null;
+    });
   }
 
   @override
   void dispose() {
     _generation++;
     _timer?.cancel();
+    _coverAnimation?.removeStatusListener(_covered);
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   Future<void> _poll({int? failureOffset}) async {
+    if (!_visible || _busy || ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
     _timer?.cancel();
     final generation = ++_generation;
+    final manager = widget.manager;
+    bool current() =>
+        mounted &&
+        _visible &&
+        generation == _generation &&
+        manager == widget.manager &&
+        ModalRoute.of(context)?.isCurrent != false;
+    void check() {
+      if (!current()) throw const PanelApiException('刷新页面已变化，已忽略迟到响应');
+    }
+
     setState(() {
       _querying = true;
       _trusted = false;
     });
     try {
-      final state = await widget.manager.fetchRefreshState(widget.requestId);
-      if (!mounted || generation != _generation) return;
+      final state = await manager.fetchRefreshState(
+        widget.requestId,
+        beforeAcceptResponse: check,
+      );
+      if (!current()) return;
       String log = _log;
       try {
-        log = await widget.manager.fetchRefreshLog(widget.requestId);
+        log = await manager.fetchRefreshLog(
+          widget.requestId,
+          beforeAcceptResponse: check,
+        );
       } on PanelApiException catch (error) {
         if (error.statusCode == 401) rethrow;
       }
-      if (!mounted || generation != _generation) return;
+      if (!current()) return;
       var offset = failureOffset ?? _failureOffset;
       final total = state['task_link_failure_count'];
       if (total is int && offset >= total) offset = 0;
       var failures = state['task_link_failures'];
       if (offset > 0) {
-        final page = await widget.manager.fetchRefreshTaskLinkFailures(
+        final page = await manager.fetchRefreshTaskLinkFailures(
           widget.requestId,
           offset: offset,
+          beforeAcceptResponse: check,
         );
         if (page['digest'] != state['task_link_failure_digest'] ||
             page['total'] != total) {
@@ -391,7 +510,7 @@ class _RefreshJobViewState extends State<_RefreshJobView> {
         }
         failures = page['items'];
       }
-      if (!mounted || generation != _generation) return;
+      if (!current()) return;
       setState(() {
         _state = state;
         _log = log;
@@ -407,7 +526,7 @@ class _RefreshJobViewState extends State<_RefreshJobView> {
         _timer = Timer(const Duration(seconds: 2), _poll);
       }
     } catch (error) {
-      if (!mounted || generation != _generation) return;
+      if (!current()) return;
       if (error is PanelApiException && error.statusCode == 401) {
         await widget.onUnauthorized(error);
         if (mounted) Navigator.of(context).pop();
@@ -424,31 +543,61 @@ class _RefreshJobViewState extends State<_RefreshJobView> {
 
   Future<void> _action(String action) async {
     if (!_canAct) return;
+    final manager = widget.manager;
+    final id = PanelOnlineScriptsManager.newRequestId();
+    await _sourceOperation(
+      id,
+      submit: (check) => action == 'recover'
+          ? manager.recoverRefresh(
+              widget.requestId,
+              requestId: id,
+              beforeDispatch: check,
+            )
+          : manager.confirmRefresh(
+              widget.requestId,
+              requestId: id,
+              beforeDispatch: check,
+            ),
+    );
+  }
+
+  Future<void> _sourceOperation(
+    String id, {
+    Future<Map<String, dynamic>> Function(void Function())? submit,
+    String? currentId,
+  }) async {
+    final manager = widget.manager;
     _timer?.cancel();
     _generation++;
-    setState(() => _busy = true);
-    try {
-      switch (action) {
-        case 'recover':
-          await widget.manager.recoverRefresh(widget.requestId);
-          break;
-        case 'confirm':
-          await widget.manager.confirmRefresh(widget.requestId);
-          break;
+    setState(() {
+      _busy = true;
+      _trusted = false;
+      _pendingSourceId = id;
+    });
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => PanelOnlineSourceOperationView(
+          manager: manager,
+          requestId: id,
+          onUnauthorized: widget.onUnauthorized,
+          submit: submit,
+          currentViewBuilder: (_) => PanelOnlineScriptRefreshView(
+            manager: manager,
+            requestId: currentId ?? widget.requestId,
+            onUnauthorized: widget.onUnauthorized,
+          ),
+        ),
+      ),
+    );
+    if (!mounted || manager != widget.manager) return;
+    setState(() {
+      _busy = false;
+      final receipt = manager.sourceReceiptFor(id);
+      if (receipt != null && receipt.status != 'unknown' ||
+          submit != null && !manager.sourceDispatchAttempted(id)) {
+        _pendingSourceId = null;
       }
-      await _poll();
-    } catch (error) {
-      if (!mounted) return;
-      if (error is PanelApiException && error.statusCode == 401) {
-        await widget.onUnauthorized(error);
-        if (mounted) Navigator.of(context).pop();
-      } else {
-        setState(() => _error = error.toString());
-        await _poll();
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+    });
   }
 
   Future<void> _retryRefresh() async {
@@ -471,42 +620,20 @@ class _RefreshJobViewState extends State<_RefreshJobView> {
       ),
     );
     if (confirmed != true || !mounted || !_canAct) return;
-    _timer?.cancel();
-    _generation++;
-    setState(() => _busy = true);
+    final manager = widget.manager;
     final retryId = PanelOnlineScriptsManager.newRequestId();
     _pendingRetryId = retryId;
-    try {
-      final result = await widget.manager.retryRefresh(
+    final proxyId = _state?['proxy_id']?.toString() ?? '';
+    await _sourceOperation(
+      retryId,
+      currentId: retryId,
+      submit: (check) => manager.retryRefresh(
         requestId: widget.requestId,
         retryRequestId: retryId,
-        proxyId: _state?['proxy_id']?.toString() ?? '',
-      );
-      final acceptedId = result['request_id']?.toString() ?? retryId;
-      if (acceptedId != retryId) throw const FormatException('重试响应身份不一致');
-      if (!mounted || !_validRequestId(acceptedId)) return;
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(
-          builder: (_) => _RefreshJobView(
-            manager: widget.manager,
-            requestId: acceptedId,
-            onUnauthorized: widget.onUnauthorized,
-          ),
-        ),
-      );
-      if (mounted) await _poll();
-    } catch (error) {
-      if (!mounted) return;
-      if (error is PanelApiException && error.statusCode == 401) {
-        await widget.onUnauthorized(error);
-        if (mounted) Navigator.of(context).pop();
-      } else {
-        setState(() => _error = error.toString());
-        await _openPending(retryId, task: false);
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+        proxyId: proxyId,
+        beforeDispatch: check,
+      ),
+    );
   }
 
   Future<void> _retryTaskFailure(Map failure) async {
@@ -575,7 +702,7 @@ class _RefreshJobViewState extends State<_RefreshJobView> {
                 taskImport: false,
                 onUnauthorized: widget.onUnauthorized,
               )
-            : _RefreshJobView(
+            : PanelOnlineScriptRefreshView(
                 manager: widget.manager,
                 requestId: requestId,
                 onUnauthorized: widget.onUnauthorized,
@@ -680,9 +807,21 @@ class _RefreshJobViewState extends State<_RefreshJobView> {
                 OutlinedButton.icon(
                   onPressed: _busy || _querying
                       ? null
-                      : () => _openPending(_pendingRetryId!, task: false),
+                      : () => _sourceOperation(
+                          _pendingRetryId!,
+                          currentId: _pendingRetryId,
+                        ),
                   icon: const Icon(Icons.search),
                   label: const Text('查询本次重试'),
+                ),
+              if (_pendingSourceId != null &&
+                  _pendingSourceId != _pendingRetryId)
+                OutlinedButton.icon(
+                  onPressed: _busy || _querying
+                      ? null
+                      : () => _sourceOperation(_pendingSourceId!),
+                  icon: const Icon(Icons.search),
+                  label: const Text('查询原操作结果'),
                 ),
               for (final pending in _pendingTasks.entries)
                 OutlinedButton.icon(
@@ -775,7 +914,8 @@ class PanelOnlineScriptSourceEditorView extends StatefulWidget {
 }
 
 class _PanelOnlineScriptSourceEditorViewState
-    extends State<PanelOnlineScriptSourceEditorView> {
+    extends State<PanelOnlineScriptSourceEditorView>
+    with WidgetsBindingObserver {
   final _controller = TextEditingController();
   String _revision = '';
   String? _conflictRevision;
@@ -783,28 +923,112 @@ class _PanelOnlineScriptSourceEditorViewState
   String? _error;
   bool _loading = true;
   bool _saving = false;
+  String? _pendingSaveId;
+  String? _lastSaveId;
+  int _generation = 0;
+  bool _active = true;
+  TabController? _tabs;
+  Animation<double>? _coverAnimation;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_load());
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final tabs = DefaultTabController.maybeOf(context);
+    if (tabs != _tabs) {
+      _tabs?.removeListener(_tabChanged);
+      _tabs = tabs;
+      tabs?.addListener(_tabChanged);
+    }
+    final animation = ModalRoute.of(context)?.secondaryAnimation;
+    if (animation != _coverAnimation) {
+      _coverAnimation?.removeStatusListener(_covered);
+      _coverAnimation = animation;
+      animation?.addStatusListener(_covered);
+    }
+  }
+
+  void _covered(AnimationStatus status) {
+    if (status == AnimationStatus.forward) _generation++;
+  }
+
+  void _tabChanged() {
+    _generation++;
+    if (_tabs?.index == 1 &&
+        !_tabs!.indexIsChanging &&
+        _revision.isEmpty &&
+        _pendingSaveId == null &&
+        !_saving) {
+      unawaited(_load());
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant PanelOnlineScriptSourceEditorView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.manager != widget.manager) {
+      oldWidget.manager.invalidateSourceOperations();
+      _generation++;
+      _controller.clear();
+      _revision = '';
+      _currentText = null;
+      _conflictRevision = null;
+      _pendingSaveId = null;
+      _lastSaveId = null;
+      _saving = false;
+      unawaited(_load());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _generation++;
+    setState(() {
+      _active = state == AppLifecycleState.resumed;
+      _loading = false;
+      _error = null;
+    });
+  }
+
+  @override
   void dispose() {
+    _generation++;
+    WidgetsBinding.instance.removeObserver(this);
+    _tabs?.removeListener(_tabChanged);
+    _coverAnimation?.removeStatusListener(_covered);
     _controller.dispose();
     super.dispose();
   }
 
   Future<void> _load({bool replaceDraft = true}) async {
+    final manager = widget.manager, generation = ++_generation;
+    bool current() =>
+        mounted &&
+        _active &&
+        manager == widget.manager &&
+        generation == _generation &&
+        ModalRoute.of(context)?.isCurrent != false &&
+        (_tabs == null || _tabs!.index == 1);
+    void check() {
+      if (!current()) throw const PanelApiException('源编辑页面已变化，已忽略迟到响应');
+    }
+
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final payload = await widget.manager.fetchSourceCache();
-      if (!mounted) return;
-      final current = payload['json_text']?.toString() ?? '[]';
+      final payload = await manager.fetchSourceCache(
+        beforeAcceptResponse: check,
+      );
+      if (!current()) return;
+      final currentText = payload['json_text']?.toString() ?? '[]';
       setState(() {
         final revision = payload['cache_revision']?.toString() ?? '';
         if (replaceDraft) {
@@ -812,13 +1036,14 @@ class _PanelOnlineScriptSourceEditorViewState
           _conflictRevision = null;
         } else {
           _conflictRevision = revision;
+          _error = '当前缓存已读取，草稿保留；请选择使用服务器版本或保留草稿并继续。';
         }
-        _currentText = current;
-        if (replaceDraft) _controller.text = current;
+        _currentText = currentText;
+        if (replaceDraft) _controller.text = currentText;
         _loading = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!current()) return;
       if (error is PanelApiException && error.statusCode == 401) {
         await widget.onUnauthorized(error);
         if (mounted) Navigator.of(context).pop();
@@ -832,43 +1057,55 @@ class _PanelOnlineScriptSourceEditorViewState
   }
 
   Future<void> _save() async {
-    if (_saving || _revision.isEmpty) return;
+    if (_saving || _revision.isEmpty || _pendingSaveId != null) return;
+    final manager = widget.manager;
+    final id = PanelOnlineScriptsManager.newRequestId();
+    final jsonText = _controller.text, revision = _revision;
+    _pendingSaveId = id;
+    _lastSaveId = id;
+    await _saveOperation(
+      id,
+      submit: (check) => manager.saveSourceCache(
+        requestId: id,
+        jsonText: jsonText,
+        cacheRevision: revision,
+        beforeDispatch: check,
+      ),
+    );
+  }
+
+  Future<void> _saveOperation(
+    String id, {
+    Future<Map<String, dynamic>> Function(void Function())? submit,
+  }) async {
+    if (_saving) return;
+    final manager = widget.manager;
     setState(() {
       _saving = true;
       _error = null;
     });
-    try {
-      final payload = await widget.manager.saveSourceCache(
-        jsonText: _controller.text,
-        cacheRevision: _revision,
-      );
-      if (!mounted) return;
-      setState(() {
-        _revision = payload['cache_revision']?.toString() ?? '';
-        _conflictRevision = null;
-        _controller.text = payload['json_text']?.toString() ?? _controller.text;
-        _currentText = _controller.text;
-        _error = null;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已保存 ${payload['count'] ?? 0} 条脚本源')),
-      );
-    } catch (error) {
-      if (!mounted) return;
-      if (error is PanelApiException && error.statusCode == 401) {
-        await widget.onUnauthorized(error);
-        if (mounted) Navigator.of(context).pop();
-      } else if (error is PanelApiException && error.statusCode == 409) {
-        await _load(replaceDraft: false);
-        if (mounted) {
-          setState(() => _error = '缓存已被其他操作修改。当前草稿保留；可查看新版本后决定是否替换。');
-        }
-      } else {
-        setState(() => _error = error.toString());
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => PanelOnlineSourceOperationView(
+          manager: manager,
+          requestId: id,
+          onUnauthorized: widget.onUnauthorized,
+          submit: submit,
+        ),
+      ),
+    );
+    if (!mounted || manager != widget.manager) return;
+    setState(() {
+      _saving = false;
+      final receipt = manager.sourceReceiptFor(id);
+      if (receipt != null && receipt.status != 'unknown') {
+        _pendingSaveId = null;
+        _revision = '';
+        _error = '${receipt.resultLabel}。草稿已保留，请读取当前缓存后继续。';
+      } else if (submit != null && !manager.sourceDispatchAttempted(id)) {
+        _pendingSaveId = null;
       }
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
+    });
   }
 
   Future<void> _showCurrent() async {
@@ -943,93 +1180,130 @@ class _PanelOnlineScriptSourceEditorViewState
   }
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => ListView(
-      children: [
-        if (_error != null)
-          MaterialBanner(
-            content: Text(_error!),
-            actions: [
-              if (_conflictRevision != null)
-                TextButton(onPressed: _showCurrent, child: const Text('查看当前')),
-              if (_currentText != null && _controller.text != _currentText)
-                TextButton(
-                  onPressed: _adoptCurrent,
-                  child: const Text('使用服务器版本'),
-                ),
-              if (_currentText != null && _controller.text != _currentText)
-                TextButton(
-                  onPressed: _continueWithDraft,
-                  child: const Text('保留草稿并继续'),
-                ),
-              TextButton(
-                onPressed: () => _load(
-                  replaceDraft: _conflictRevision == null ? true : false,
-                ),
-                child: const Text('重新读取'),
-              ),
-            ],
-          ),
-        if (_loading) const LinearProgressIndicator(minHeight: 2),
-        SizedBox(
-          height: (constraints.maxHeight - 100).clamp(
-            MediaQuery.textScalerOf(context).scale(160),
-            double.infinity,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: TextField(
-              controller: _controller,
-              enabled: !_loading && !_saving,
-              expands: true,
-              minLines: null,
-              maxLines: null,
-              textAlignVertical: TextAlignVertical.top,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-              decoration: const InputDecoration(
-                labelText: '在线脚本源 JSON',
-                alignLabelWithHint: true,
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ),
-        ),
-        SafeArea(
-          minimum: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-          child: Row(
+  Widget build(BuildContext context) => !_active
+      ? const SizedBox.shrink()
+      : LayoutBuilder(
+          builder: (context, constraints) => ListView(
             children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _loading || _saving ? null : _reloadSafely,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('重载'),
+              if (_lastSaveId != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: _loading || _saving
+                            ? null
+                            : () => _saveOperation(_lastSaveId!),
+                        icon: const Icon(Icons.search),
+                        label: const Text('查询原操作结果'),
+                      ),
+                      TextButton.icon(
+                        onPressed: _loading || _saving
+                            ? null
+                            : () => _load(replaceDraft: false),
+                        icon: const Icon(Icons.open_in_new),
+                        label: const Text('读取当前缓存'),
+                      ),
+                    ],
+                  ),
+                ),
+              if (_error != null)
+                MaterialBanner(
+                  content: Text(_error!),
+                  actions: [
+                    if (_conflictRevision != null)
+                      TextButton(
+                        onPressed: _showCurrent,
+                        child: const Text('查看当前'),
+                      ),
+                    if (_currentText != null &&
+                        _controller.text != _currentText)
+                      TextButton(
+                        onPressed: _adoptCurrent,
+                        child: const Text('使用服务器版本'),
+                      ),
+                    if (_currentText != null &&
+                        _controller.text != _currentText)
+                      TextButton(
+                        onPressed: _continueWithDraft,
+                        child: const Text('保留草稿并继续'),
+                      ),
+                    TextButton(
+                      onPressed: () => _load(
+                        replaceDraft: _conflictRevision == null ? true : false,
+                      ),
+                      child: const Text('重新读取'),
+                    ),
+                  ],
+                ),
+              if (_loading) const LinearProgressIndicator(minHeight: 2),
+              SizedBox(
+                height: (constraints.maxHeight - 100).clamp(
+                  MediaQuery.textScalerOf(context).scale(160),
+                  double.infinity,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  child: TextField(
+                    controller: _controller,
+                    enabled: !_loading && !_saving,
+                    expands: true,
+                    minLines: null,
+                    maxLines: null,
+                    textAlignVertical: TextAlignVertical.top,
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 13,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: '在线脚本源 JSON',
+                      alignLabelWithHint: true,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed:
-                      _loading ||
-                          _saving ||
-                          _conflictRevision != null ||
-                          _revision.isEmpty
-                      ? null
-                      : _save,
-                  icon: _saving
-                      ? const SizedBox.square(
-                          dimension: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.save),
-                  label: Text(_saving ? '保存中' : '保存'),
+              SafeArea(
+                minimum: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _loading || _saving ? null : _reloadSafely,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('重载'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed:
+                            _loading ||
+                                _saving ||
+                                _pendingSaveId != null ||
+                                _conflictRevision != null ||
+                                _revision.isEmpty
+                            ? null
+                            : _save,
+                        icon: _saving
+                            ? const SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.save),
+                        label: Text(_saving ? '保存中' : '保存'),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
-        ),
-      ],
-    ),
-  );
+        );
 }
 
 bool _validRequestId(String value) => RegExp(r'^[a-f0-9]{32}$').hasMatch(value);

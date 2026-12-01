@@ -5,10 +5,14 @@ import 'panel_test_http.dart';
 import 'package:fls_for_android/services/panel_api_client.dart';
 import 'package:fls_for_android/services/panel_credential_store.dart';
 import 'package:fls_for_android/services/panel_online_scripts_manager.dart';
+import 'package:fls_for_android/services/panel_action_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'panel_online_source_test_support.dart';
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   const requestId = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
   const historyId = 'cccccccccccccccccccccccccccccccc';
   const snapshot =
@@ -300,61 +304,90 @@ void main() {
     expect(page.hasMore, isFalse);
   });
 
-  test('reads and saves source cache with optimistic revision control', () async {
-    final api = PanelApiClient(
-      baseUrl: 'https://fls.example',
-      credentials: const PanelSessionCredentials(
-        cookie: 'fls_native_session=script-session',
-        csrfToken: 'script-csrf',
-      ),
-      client: MockClient((request) async {
-        if (request.method == 'GET') {
+  test(
+    'reads and saves source cache with optimistic revision control',
+    () async {
+      final api = PanelApiClient(
+        baseUrl: 'https://fls.example',
+        actionStore: const SharedPanelActionStore(),
+        credentials: const PanelSessionCredentials(
+          cookie: 'fls_native_session=script-session',
+          csrfToken: 'script-csrf',
+        ),
+        client: MockClient((request) async {
+          final protocol = sourceProtocolRead(request);
+          if (protocol != null) return protocol;
+          if (request.method == 'GET') {
+            expect(request.url.path, '/api/online-scripts/source');
+            return utf8Response(
+              '{"ok":true,"json_text":"[]","cache_revision":"$snapshot"}',
+              200,
+            );
+          }
+          expect(request.method, 'PUT');
+          expect(request.headers['x-csrf-token'], 'script-csrf');
           expect(request.url.path, '/api/online-scripts/source');
+          expect(jsonDecode(request.body), {
+            'request_id': requestId,
+            'record_result': true,
+            'json_text': '[{"id":"demo"}]',
+            'cache_revision': snapshot,
+          });
           return utf8Response(
-            '{"ok":true,"json_text":"[]","cache_revision":"$snapshot"}',
+            jsonEncode({
+              'ok': true,
+              'count': 1,
+              'json_text': '[]',
+              'cache_revision': snapshot,
+              'receipt': sourceResult('source_save', requestId),
+            }),
             200,
           );
-        }
-        expect(request.method, 'PUT');
-        expect(request.headers['x-csrf-token'], 'script-csrf');
-        expect(request.url.path, '/api/online-scripts/source');
-        expect(jsonDecode(request.body), {
-          'json_text': '[{"id":"demo"}]',
-          'cache_revision': snapshot,
-        });
-        return utf8Response(
-          '{"ok":true,"count":1,"json_text":"[]","cache_revision":"$snapshot"}',
-          200,
-        );
-      }),
-    );
-    addTearDown(api.close);
+        }),
+      );
+      addTearDown(api.close);
 
-    final manager = PanelOnlineScriptsManager(api);
-    final source = await manager.fetchSourceCache();
-    final saved = await manager.saveSourceCache(
-      jsonText: '[{"id":"demo"}]',
-      cacheRevision: source['cache_revision'] as String,
-    );
+      final manager = PanelOnlineScriptsManager(api);
+      final source = await manager.fetchSourceCache();
+      final saved = await manager.saveSourceCache(
+        requestId: requestId,
+        jsonText: '[{"id":"demo"}]',
+        cacheRevision: source['cache_revision'] as String,
+      );
 
-    expect(source['json_text'], '[]');
-    expect(saved['count'], 1);
-  });
+      expect(source['json_text'], '[]');
+      expect(saved['count'], 1);
+    },
+  );
 
   test(
     'submits refresh, task import, and task-link with stable request IDs',
     () async {
       final api = PanelApiClient(
         baseUrl: 'https://fls.example',
+        actionStore: const SharedPanelActionStore(),
         credentials: const PanelSessionCredentials(
           cookie: 'fls_native_session=script-session',
           csrfToken: 'script-csrf',
         ),
         client: MockClient((request) async {
+          final protocol = sourceProtocolRead(request);
+          if (protocol != null) return protocol;
           expect(request.headers['x-csrf-token'], 'script-csrf');
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           if (request.url.path == '/api/online-scripts/refresh') {
-            expect(body, {'request_id': requestId, 'proxy_id': 'proxy-1'});
+            expect(body, {
+              'request_id': requestId,
+              'proxy_id': 'proxy-1',
+              'record_result': true,
+            });
+            return utf8Response(
+              jsonEncode({
+                'ok': true,
+                'receipt': sourceResult('refresh', requestId),
+              }),
+              202,
+            );
           } else if (request.url.path ==
               '/api/online-scripts/import-tasks/demo') {
             expect(body, {

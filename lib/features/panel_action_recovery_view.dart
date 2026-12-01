@@ -26,6 +26,8 @@ import 'panel_restore_recovery_view.dart';
 import '../services/panel_script_debug_manager.dart';
 import 'panel_script_debug_view.dart';
 import 'panel_script_debug_original.dart';
+import '../services/panel_online_scripts_manager.dart';
+import 'panel_online_script_admin_view.dart';
 
 class PanelActionRecoveryView extends StatefulWidget {
   const PanelActionRecoveryView({
@@ -408,6 +410,54 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                               SelectableText('刷新请求：$refresh'),
                             if (source.originalRequestId case final original?)
                               SelectableText('关联原刷新：$original'),
+                            TextButton.icon(
+                              icon: const Icon(Icons.open_in_new),
+                              label: Text(
+                                source.action == 'source_save'
+                                    ? '打开当前源 JSON'
+                                    : '打开当前刷新',
+                              ),
+                              onPressed: _busy != null
+                                  ? null
+                                  : () {
+                                      if (!_active ||
+                                          ModalRoute.of(context)?.isCurrent !=
+                                              true) {
+                                        return;
+                                      }
+                                      final manager = PanelOnlineScriptsManager(
+                                        widget.manager.api,
+                                        expectedInstallation:
+                                            record.installationId,
+                                      );
+                                      Navigator.of(context).push<void>(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) =>
+                                              source.action == 'source_save'
+                                              ? Scaffold(
+                                                  appBar: AppBar(
+                                                    title: const Text(
+                                                      '当前源 JSON',
+                                                    ),
+                                                  ),
+                                                  body:
+                                                      PanelOnlineScriptSourceEditorView(
+                                                        manager: manager,
+                                                        onUnauthorized: widget
+                                                            .onUnauthorized,
+                                                      ),
+                                                )
+                                              : PanelOnlineScriptRefreshView(
+                                                  manager: manager,
+                                                  requestId:
+                                                      source.refreshRequestId!,
+                                                  onUnauthorized:
+                                                      widget.onUnauthorized,
+                                                ),
+                                        ),
+                                      );
+                                    },
+                            ),
                           ],
                           if (receipt.scriptDebug case final debug?)
                             PanelScriptDebugOriginal(

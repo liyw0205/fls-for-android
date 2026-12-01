@@ -5,14 +5,18 @@ import 'package:fls_for_android/features/panel_online_script_admin_view.dart';
 import 'package:fls_for_android/services/panel_api_client.dart';
 import 'package:fls_for_android/services/panel_credential_store.dart';
 import 'package:fls_for_android/services/panel_online_scripts_manager.dart';
+import 'package:fls_for_android/services/panel_action_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'panel_test_http.dart';
 import 'script_layout_support.dart';
+import 'panel_online_source_test_support.dart';
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   const oldJson = '[{"id":"old"}]';
   const currentJson = '[{"id":"current"}]';
   const revision =
@@ -27,11 +31,27 @@ void main() {
     final putSent = Completer<void>();
     final api = PanelApiClient(
       baseUrl: 'https://fls.example',
+      actionStore: const SharedPanelActionStore(),
       credentials: const PanelSessionCredentials(
         cookie: 'fls_native_session=script-session',
         csrfToken: 'script-csrf',
       ),
       client: MockClient((request) async {
+        final protocol = sourceProtocolRead(request);
+        if (protocol != null) return protocol;
+        if (request.url.path.contains('/source-action-requests/')) {
+          return utf8Response(
+            jsonEncode({
+              'ok': true,
+              'receipt': sourceResult(
+                'source_save',
+                request.url.path.split('/').last,
+                rejected: true,
+              ),
+            }),
+            200,
+          );
+        }
         if (request.url.path == '/api/online-scripts/refresh-options') {
           return utf8Response('{"ok":true,"proxies":[]}', 200);
         }
@@ -103,12 +123,17 @@ void main() {
     await tester.tap(find.text('保存'));
     await tester.pump();
     await tester.runAsync(() => putSent.future);
-    await tester.pump();
+    await pumpUntilFound(tester, find.text('原源管理操作结果仍未知'));
+    expect(sourceReads, 1);
+    await tapScriptControl(tester, find.text('查询原操作结果'));
+    await pumpUntilFound(tester, find.text('原源管理请求已拒绝'));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tapScriptControl(tester, find.text('读取当前缓存'));
     await tester.runAsync(() => conflictRead.future);
     await tester.pump();
     await tester.pump();
 
-    expect(find.text('缓存已被其他操作修改。当前草稿保留；可查看新版本后决定是否替换。'), findsOneWidget);
     expect(find.text('查看当前'), findsOneWidget);
     expect(editor.controller!.text, '[{"id":"draft"}]');
     await revealScriptControl(tester, find.text('保存'));

@@ -1,12 +1,188 @@
 import 'dart:math';
 
 import '../models/panel_online_script.dart';
+import '../models/panel_online_source_receipt.dart';
+import 'panel_action_recovery.dart';
 import 'panel_api_client.dart';
 
 class PanelOnlineScriptsManager {
-  const PanelOnlineScriptsManager(this._api);
+  PanelOnlineScriptsManager(this._api, {this.expectedInstallation});
 
   final PanelApiClient _api;
+  final String? expectedInstallation;
+  final _sourceAttempts = <String>{};
+  final _sourceDispatched = <String>{};
+  final _sourceReceipts = <String, PanelOnlineSourceReceipt>{};
+  int _sourceGeneration = 0;
+
+  PanelApiClient get api => _api;
+  void invalidateSourceOperations() => _sourceGeneration++;
+  bool sourceDispatchAttempted(String id) => _sourceDispatched.contains(id);
+  PanelOnlineSourceReceipt? sourceReceiptFor(String id) => _sourceReceipts[id];
+
+  Future<PanelOnlineSourceReceipt> originalSource(
+    String requestId, {
+    void Function()? beforeAcceptResponse,
+  }) async {
+    _sourceId(requestId);
+    final guard = _api.captureMutationDispatch(),
+        generation = _sourceGeneration;
+    void check() {
+      guard();
+      if (generation != _sourceGeneration) {
+        throw const PanelApiException('源管理会话已变化，已忽略迟到响应');
+      }
+      beforeAcceptResponse?.call();
+    }
+
+    check();
+    final store = _api.actionStore;
+    if (store == null) throw const PanelApiException('手机源管理操作记录不可用');
+    final records = (await store.load(_api.panelId))
+        .where(
+          (r) => r.kind == 'online_script_source' && r.requestId == requestId,
+        )
+        .toList();
+    check();
+    if (records.length != 1 ||
+        expectedInstallation != null &&
+            records.single.installationId != expectedInstallation) {
+      throw const PanelApiException('原源管理操作记录缺失或面板身份已变化');
+    }
+    final receipt = (await PanelActionRecoveryManager(
+      _api,
+      store,
+    ).query(records.single, beforeAcceptResponse: check)).onlineSource!;
+    check();
+    _sourceReceipts[requestId] = receipt;
+    return receipt;
+  }
+
+  Future<Map<String, dynamic>> _sourceWrite(
+    String action,
+    String requestId,
+    String path,
+    Map<String, Object?> body, {
+    String? originalId,
+    void Function()? beforeDispatch,
+  }) async {
+    _sourceId(requestId);
+    if (originalId != null) {
+      _sourceId(originalId);
+      if (requestId == originalId) throw ArgumentError('操作 ID 必须与原刷新不同');
+    }
+    final guard = _api.captureMutationDispatch(),
+        generation = _sourceGeneration;
+    void check() {
+      guard();
+      if (generation != _sourceGeneration) {
+        throw const PanelApiException('源管理会话已变化，已停止本次操作');
+      }
+      beforeDispatch?.call();
+    }
+
+    check();
+    if (_sourceAttempts.contains(requestId)) {
+      throw const PanelApiException('请查询原源管理请求，不能重复提交');
+    }
+    if (_sourceAttempts.length >= 500) {
+      throw const PanelApiException('源管理操作记录已满，未提交操作');
+    }
+    _sourceAttempts.add(requestId);
+    if (_api.actionStore == null) {
+      throw const PanelApiException('无法保存手机操作记录，未提交操作');
+    }
+    const capabilitiesPath = '/api/online-scripts/source-action-capabilities';
+    Object? payload;
+    try {
+      payload = await _api.getJson(
+        capabilitiesPath,
+        expectedInstallation: expectedInstallation,
+        beforeAcceptResponse: check,
+      );
+    } on PanelApiException catch (error) {
+      check();
+      if (error.statusCode != 404) rethrow;
+      throw const PanelApiException(
+        '面板尚不支持源管理原结果，请先更新面板',
+        statusCode: 404,
+        path: capabilitiesPath,
+      );
+    }
+    check();
+    final caps = payload is Map<String, dynamic>
+        ? payload['capabilities']
+        : null;
+    if (payload is! Map<String, dynamic> ||
+        payload['ok'] != true ||
+        caps is! Map<String, dynamic> ||
+        caps.length != 6 ||
+        !const {
+          'version',
+          'original_results',
+          'actions',
+          'max_records',
+          'max_record_bytes',
+          'automatic_expiry',
+        }.containsAll(caps.keys) ||
+        caps['version'] is! int ||
+        caps['version'] != 1 ||
+        caps['original_results'] != true ||
+        caps['actions'] is! List ||
+        (caps['actions'] as List).length != 5 ||
+        (caps['actions'] as List).toSet().length != 5 ||
+        !PanelOnlineSourceReceipt.actions.containsAll(
+          caps['actions'] as List,
+        ) ||
+        caps['max_records'] is! int ||
+        caps['max_records'] != 4096 ||
+        caps['max_record_bytes'] is! int ||
+        caps['max_record_bytes'] != 16384 ||
+        caps['automatic_expiry'] != false) {
+      throw const PanelApiException('源管理恢复能力响应无效，未提交操作');
+    }
+    final request = {...body, 'request_id': requestId, 'record_result': true};
+    final result = action == 'source_save'
+        ? await _api.putJson(
+            path,
+            request,
+            expectedInstallation: expectedInstallation,
+            beforeSend: check,
+            beforeAcceptResponse: check,
+            onDispatch: () => _sourceDispatched.add(requestId),
+          )
+        : await _api.postJson(
+            path,
+            request,
+            expectedInstallation: expectedInstallation,
+            beforeSend: check,
+            beforeAcceptResponse: check,
+            onDispatch: () => _sourceDispatched.add(requestId),
+          );
+    check();
+    try {
+      if (result is! Map<String, dynamic> || result['ok'] != true) {
+        throw const FormatException('源管理原操作响应无效');
+      }
+      final receipt = PanelOnlineSourceReceipt.fromJson(
+        result['receipt'],
+        requestId,
+      );
+      if (receipt.action != action || receipt.originalRequestId != originalId) {
+        throw const FormatException('源管理原回执与本次操作不一致');
+      }
+      _sourceReceipts[requestId] = receipt;
+      return Map<String, dynamic>.unmodifiable(result);
+    } on FormatException catch (error) {
+      throw PanelApiException(error.message, path: path);
+    }
+  }
+
+  static void _sourceId(String id) {
+    if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(id)) {
+      throw ArgumentError.value(id, 'requestId', '源管理请求标识无效');
+    }
+  }
 
   Future<PanelOnlineScriptPage> fetchCatalog({
     String query = '',
@@ -29,18 +205,32 @@ class PanelOnlineScriptsManager {
     }
   }
 
-  Future<Map<String, dynamic>> fetchSourceCache() async {
+  Future<Map<String, dynamic>> fetchSourceCache({
+    void Function()? beforeAcceptResponse,
+  }) async {
     const path = '/api/online-scripts/source';
-    return _readMap(await _api.getJson(path), path);
+    return _readMap(
+      await _api.getJson(
+        path,
+        expectedInstallation: expectedInstallation,
+        beforeAcceptResponse: beforeAcceptResponse,
+      ),
+      path,
+    );
   }
 
   Future<Map<String, dynamic>> saveSourceCache({
+    required String requestId,
     required String jsonText,
     required String cacheRevision,
-  }) => _put('/api/online-scripts/source', {
-    'json_text': jsonText,
-    'cache_revision': cacheRevision,
-  });
+    void Function()? beforeDispatch,
+  }) => _sourceWrite(
+    'source_save',
+    requestId,
+    '/api/online-scripts/source',
+    {'json_text': jsonText, 'cache_revision': cacheRevision},
+    beforeDispatch: beforeDispatch,
+  );
 
   Future<Map<String, dynamic>> fetchRefreshOptions() async {
     const path = '/api/online-scripts/refresh-options';
@@ -50,14 +240,29 @@ class PanelOnlineScriptsManager {
   Future<Map<String, dynamic>> startRefresh({
     required String requestId,
     String proxyId = '',
-  }) => _write('/api/online-scripts/refresh', {
-    'request_id': requestId,
-    'proxy_id': proxyId,
-  });
+    void Function()? beforeDispatch,
+  }) => _sourceWrite(
+    'refresh',
+    requestId,
+    '/api/online-scripts/refresh',
+    {'proxy_id': proxyId},
+    beforeDispatch: beforeDispatch,
+  );
 
-  Future<Map<String, dynamic>> fetchRefreshState(String requestId) async {
+  Future<Map<String, dynamic>> fetchRefreshState(
+    String requestId, {
+    void Function()? beforeAcceptResponse,
+  }) async {
     final path = '/api/online-scripts/refresh-status/${_segment(requestId)}';
-    final state = _readMap(await _api.getJson(path), path, requireOk: false);
+    final state = _readMap(
+      await _api.getJson(
+        path,
+        expectedInstallation: expectedInstallation,
+        beforeAcceptResponse: beforeAcceptResponse,
+      ),
+      path,
+      requireOk: false,
+    );
     if (state['ok'] == false ||
         state['request_id'] != requestId ||
         state['status'] is! String ||
@@ -79,9 +284,20 @@ class PanelOnlineScriptsManager {
     return _readMap(await _api.getJson(path), path);
   }
 
-  Future<String> fetchRefreshLog(String requestId) async {
+  Future<String> fetchRefreshLog(
+    String requestId, {
+    void Function()? beforeAcceptResponse,
+  }) async {
     final path = '/api/online-scripts/refresh-log/${_segment(requestId)}';
-    final payload = _readMap(await _api.getJson(path), path, requireOk: false);
+    final payload = _readMap(
+      await _api.getJson(
+        path,
+        expectedInstallation: expectedInstallation,
+        beforeAcceptResponse: beforeAcceptResponse,
+      ),
+      path,
+      requireOk: false,
+    );
     final log = payload['log'];
     if (log is! String) throw PanelApiException('刷新日志响应格式无效', path: path);
     return sanitizeDiagnostic(log);
@@ -125,12 +341,20 @@ class PanelOnlineScriptsManager {
     String requestId, {
     int limit = 100,
     int offset = 0,
+    void Function()? beforeAcceptResponse,
   }) async {
     final path = _queryPath(
       '/api/online-scripts/refresh-task-link-failures/${_segment(requestId)}',
       {'limit': '$limit', 'offset': '$offset'},
     );
-    final page = _readMap(await _api.getJson(path), path);
+    final page = _readMap(
+      await _api.getJson(
+        path,
+        expectedInstallation: expectedInstallation,
+        beforeAcceptResponse: beforeAcceptResponse,
+      ),
+      path,
+    );
     final total = page['total'];
     final items = page['items'];
     if (page['request_id'] != requestId ||
@@ -149,20 +373,45 @@ class PanelOnlineScriptsManager {
     return page;
   }
 
-  Future<Map<String, dynamic>> recoverRefresh(String requestId) =>
-      _write('/api/online-scripts/refresh-recover/${_segment(requestId)}');
+  Future<Map<String, dynamic>> recoverRefresh(
+    String refreshId, {
+    required String requestId,
+    void Function()? beforeDispatch,
+  }) => _sourceWrite(
+    'refresh_recover',
+    requestId,
+    '/api/online-scripts/refresh-recover/${_segment(refreshId)}',
+    {},
+    originalId: refreshId,
+    beforeDispatch: beforeDispatch,
+  );
 
-  Future<Map<String, dynamic>> confirmRefresh(String requestId) =>
-      _write('/api/online-scripts/refresh-confirm/${_segment(requestId)}');
+  Future<Map<String, dynamic>> confirmRefresh(
+    String refreshId, {
+    required String requestId,
+    void Function()? beforeDispatch,
+  }) => _sourceWrite(
+    'refresh_confirm',
+    requestId,
+    '/api/online-scripts/refresh-confirm/${_segment(refreshId)}',
+    {},
+    originalId: refreshId,
+    beforeDispatch: beforeDispatch,
+  );
 
   Future<Map<String, dynamic>> retryRefresh({
     required String requestId,
     required String retryRequestId,
     String proxyId = '',
-  }) => _write('/api/online-scripts/refresh-retry/${_segment(requestId)}', {
-    'request_id': retryRequestId,
-    'proxy_id': proxyId,
-  });
+    void Function()? beforeDispatch,
+  }) => _sourceWrite(
+    'refresh_retry',
+    retryRequestId,
+    '/api/online-scripts/refresh-retry/${_segment(requestId)}',
+    {'proxy_id': proxyId},
+    originalId: requestId,
+    beforeDispatch: beforeDispatch,
+  );
 
   Future<Map<String, dynamic>> importTasks({
     required String scriptId,
@@ -410,14 +659,6 @@ class PanelOnlineScriptsManager {
     Map<String, Object?> body = const {},
   ]) async {
     final payload = await _api.postJson(path, body);
-    return _writePayload(payload, path);
-  }
-
-  Future<Map<String, dynamic>> _put(
-    String path,
-    Map<String, Object?> body,
-  ) async {
-    final payload = await _api.putJson(path, body);
     return _writePayload(payload, path);
   }
 

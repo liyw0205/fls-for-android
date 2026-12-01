@@ -86,7 +86,7 @@ jobs:
       - run: flutter pub get
       - run: dart format --output=none --set-exit-if-changed lib test
       - name: Verify online source result storage and reconstruction
-        run: flutter test test/panel_online_source_recovery_test.dart test/panel_online_source_original_view_test.dart test/panel_online_source_pair_test.dart test/panel_action_recovery_test.dart test/panel_action_recovery_view_test.dart
+        run: flutter test test/panel_online_source_recovery_test.dart test/panel_online_source_manager_test.dart test/panel_online_source_operation_view_test.dart test/panel_online_source_original_view_test.dart test/panel_online_source_pair_test.dart test/panel_online_scripts_manager_test.dart test/panel_online_script_admin_view_test.dart test/panel_online_refresh_view_test.dart test/panel_action_recovery_test.dart test/panel_action_recovery_view_test.dart
         env:
           FLS_PAIR_ONLINE_SOURCE_ROOT: ${{ github.workspace }}/.fls-pair-online-source
           FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair

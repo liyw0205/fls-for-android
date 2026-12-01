@@ -6,6 +6,7 @@ import 'package:fls_for_android/features/panel_online_scripts_view.dart';
 import 'package:fls_for_android/features/panel_script_debug_view.dart';
 import 'package:fls_for_android/features/panel_script_import_view.dart';
 import 'package:fls_for_android/services/panel_api_client.dart';
+import 'package:fls_for_android/services/panel_action_store.dart';
 import 'package:fls_for_android/services/panel_credential_store.dart';
 import 'package:fls_for_android/services/panel_online_scripts_manager.dart';
 import 'package:fls_for_android/services/panel_script_debug_manager.dart';
@@ -14,9 +15,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'panel_test_http.dart';
 import 'script_layout_support.dart';
+import 'panel_online_source_test_support.dart';
 
 const _script = '每日跨区域归档与同步结果核对脚本';
 const _proxy = '用于跨区域脚本下载与任务源同步的开发代理';
@@ -30,6 +33,7 @@ final _jobId = 'b' * 32;
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadScriptLayoutFonts);
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   for (final brightness in Brightness.values) {
     for (final size in [
       const Size(320, 640),
@@ -189,6 +193,16 @@ void main() {
         var reads = 0;
         final writes = <Map<String, dynamic>>[];
         final api = _api((request) async {
+          if (request.url.path.contains('/source-action-requests/')) {
+            return _json({
+              'ok': true,
+              'receipt': sourceResult(
+                'source_save',
+                request.url.path.split('/').last,
+                rejected: true,
+              ),
+            });
+          }
           expect(request.url.path, '/api/online-scripts/source');
           if (request.method == 'GET') {
             reads++;
@@ -201,7 +215,12 @@ void main() {
           expect(request.method, 'PUT');
           expect(request.headers['x-csrf-token'], 'online-layout-csrf');
           final body = jsonDecode(request.body) as Map<String, dynamic>;
-          expect(body, {'json_text': _draft, 'cache_revision': 'c' * 64});
+          expect(body, {
+            'json_text': _draft,
+            'cache_revision': 'c' * 64,
+            'request_id': matches(RegExp(r'^[a-f0-9]{32}$')),
+            'record_result': true,
+          });
           writes.add(body);
           return _json({'ok': false, 'msg': '缓存已变更，未保存'}, 409);
         });
@@ -229,6 +248,13 @@ void main() {
         await tester.enterText(editor, _draft);
         await captureScriptLayout(tester, key, '$prefix-source-keyboard');
         await tapScriptControl(tester, find.text('保存'));
+        await pumpUntilFound(tester, find.text('原源管理操作结果仍未知'));
+        expect(reads, 1);
+        await tapScriptControl(tester, find.text('查询原操作结果'));
+        await pumpUntilFound(tester, find.text('原源管理请求已拒绝'));
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tapScriptControl(tester, find.text('读取当前缓存'));
         await pumpUntil(tester, () => reads == 2);
         await revealScriptControl(tester, editor, delta: -100);
         await pumpUntil(
@@ -660,12 +686,15 @@ Widget _catalog(PanelApiClient api) => Scaffold(
 PanelApiClient _api(Future<http.Response> Function(http.Request) handler) =>
     PanelApiClient(
       baseUrl: 'https://panel.example',
+      actionStore: const SharedPanelActionStore(),
       credentials: const PanelSessionCredentials(
         cookie: 'fls_native_session=online-layout',
         csrfToken: 'online-layout-csrf',
       ),
       client: panelMockClient((request) async {
         expect(request.headers['cookie'], 'fls_native_session=online-layout');
+        final protocol = sourceProtocolRead(request);
+        if (protocol != null) return protocol;
         return handler(request);
       }),
     );
