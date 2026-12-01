@@ -263,6 +263,16 @@ void main() {
         await tester.pumpAndSettle();
         await tester.pageBack();
         await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('读取当前缓存'),
+          -100,
+          scrollable: find
+              .descendant(
+                of: find.byType(PanelOnlineScriptSourceEditorView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
         await tapScriptControl(tester, find.text('读取当前缓存'));
         await pumpUntil(tester, () => reads == 2);
         await revealScriptControl(tester, editor, delta: -100);
