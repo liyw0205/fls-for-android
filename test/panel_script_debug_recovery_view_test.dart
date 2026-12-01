@@ -447,8 +447,15 @@ void main() {
     await tester.tap(find.text('继续运行'));
     await pumpUntil(
       tester,
-      () =>
-          tester.widget<IconButton>(find.byTooltip('停止调试运行')).onPressed != null,
+      () => find
+          .byWidgetPredicate(
+            (widget) =>
+                widget is IconButton &&
+                widget.tooltip == '停止调试运行' &&
+                widget.onPressed != null,
+          )
+          .evaluate()
+          .isNotEmpty,
     );
     expect(posts, 0);
     expect(await const SharedPanelActionStore().load(controlPanel), isEmpty);
