@@ -17,6 +17,8 @@ class PanelBackupMaintenanceOriginalView extends StatefulWidget {
     this.expectedInstallation,
     this.initialReceipt,
     this.onCurrent,
+    this.onReceipt,
+    this.onOpenRecovery,
   });
 
   final PanelBackupManager manager;
@@ -26,6 +28,8 @@ class PanelBackupMaintenanceOriginalView extends StatefulWidget {
   final bool Function() isCurrent;
   final Future<void> Function(Object) onUnauthorized;
   final ValueChanged<Object>? onCurrent;
+  final ValueChanged<PanelBackupMaintenanceReceipt>? onReceipt;
+  final VoidCallback? onOpenRecovery;
 
   @override
   State<PanelBackupMaintenanceOriginalView> createState() =>
@@ -132,6 +136,7 @@ class _PanelBackupMaintenanceOriginalViewState
         );
         if (!_valid(generation)) return;
         setState(() => _receipt = result);
+        widget.onReceipt?.call(result);
       }
     } catch (error) {
       if (!_valid(generation)) return;
@@ -228,6 +233,12 @@ class _PanelBackupMaintenanceOriginalViewState
           Text(
             _originalError!,
             style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        if (receipt?.restoreId != null && widget.onOpenRecovery != null)
+          TextButton.icon(
+            onPressed: _busy ? null : widget.onOpenRecovery,
+            icon: const Icon(Icons.open_in_new),
+            label: const Text('打开恢复与目录现场'),
           ),
         TextButton.icon(
           onPressed: !_busy && receipt != null

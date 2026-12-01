@@ -21,6 +21,7 @@ import '../services/panel_backup_manager.dart';
 import 'panel_backup_original_view.dart';
 import 'panel_backup_maintenance_original_view.dart';
 import 'panel_backup_view.dart';
+import 'panel_restore_recovery_view.dart';
 
 class PanelActionRecoveryView extends StatefulWidget {
   const PanelActionRecoveryView({
@@ -116,6 +117,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
       if (!mounted ||
           !_active ||
           generation != _generation ||
+          ModalRoute.of(context)?.isCurrent != true ||
           !identical(manager, widget.manager)) {
         throw const PanelApiException('页面状态已变化，已忽略迟到响应');
       }
@@ -144,6 +146,26 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
         _busy = null;
       });
     }
+  }
+
+  void _openRecovery(PanelActionRecord record, String restoreId) {
+    if (!mounted || !_active || ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    final manager = PanelBackupManager(
+      widget.manager.api,
+      recoveryRestoreId: restoreId,
+      expectedInstallation: record.installationId,
+    );
+    final onUnauthorized = widget.onUnauthorized;
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => PanelRestoreRecoveryView(
+          manager: manager,
+          onUnauthorized: onUnauthorized,
+        ),
+      ),
+    );
   }
 
   Future<void> _remove(PanelActionRecord record) async {
@@ -369,6 +391,16 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                               requestId: record.requestId,
                               expectedInstallation: record.installationId,
                               initialReceipt: maintenance,
+                              onOpenRecovery:
+                                  const {
+                                    'recover_directories',
+                                    'finalize_directories',
+                                  }.contains(maintenance.action)
+                                  ? () => _openRecovery(
+                                      record,
+                                      maintenance.restoreId!,
+                                    )
+                                  : null,
                               isCurrent: () =>
                                   mounted &&
                                   _active &&
@@ -385,25 +417,15 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                               requestId: record.requestId,
                               expectedInstallation: record.installationId,
                               initialFollowupReceipt: followup,
+                              onOpenRecovery: () =>
+                                  _openRecovery(record, followup.restoreId),
                               isCurrent: () =>
                                   mounted &&
                                   _active &&
                                   _records?.contains(record) == true,
                               onUnauthorized: widget.onUnauthorized,
                               onOpenRestore: (current) {
-                                final manager = PanelBackupManager(
-                                  widget.manager.api,
-                                );
-                                final onUnauthorized = widget.onUnauthorized;
-                                Navigator.of(context).push<void>(
-                                  MaterialPageRoute(
-                                    builder: (_) => PanelBackupView(
-                                      manager: manager,
-                                      initialRestore: current,
-                                      onUnauthorized: onUnauthorized,
-                                    ),
-                                  ),
-                                );
+                                _openRecovery(record, current.requestId);
                               },
                             ),
                           if (receipt.backupRestore case final restore?)
@@ -411,30 +433,24 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                               key: ValueKey(key),
                               manager: _backupManagers.putIfAbsent(
                                 key,
-                                () => PanelBackupManager(widget.manager.api),
+                                () => PanelBackupManager(
+                                  widget.manager.api,
+                                  recoveryRestoreId: restore.restoreId,
+                                  expectedInstallation: record.installationId,
+                                ),
                               ),
                               requestId: record.requestId,
                               expectedInstallation: record.installationId,
                               initialRestoreReceipt: restore,
+                              onOpenRecovery: () =>
+                                  _openRecovery(record, restore.restoreId),
                               isCurrent: () =>
                                   mounted &&
                                   _active &&
                                   _records?.contains(record) == true,
                               onUnauthorized: widget.onUnauthorized,
                               onOpenRestore: (current) {
-                                final manager = PanelBackupManager(
-                                  widget.manager.api,
-                                );
-                                final onUnauthorized = widget.onUnauthorized;
-                                Navigator.of(context).push<void>(
-                                  MaterialPageRoute(
-                                    builder: (_) => PanelBackupView(
-                                      manager: manager,
-                                      initialRestore: current,
-                                      onUnauthorized: onUnauthorized,
-                                    ),
-                                  ),
-                                );
+                                _openRecovery(record, current.requestId);
                               },
                             ),
                           if (receipt.backupPreflight case final preflight?)

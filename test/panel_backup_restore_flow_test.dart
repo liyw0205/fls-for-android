@@ -444,7 +444,8 @@ void main() {
       await pumpUntilFound(tester, find.text('打开恢复记录'));
       await waitForBackupQuery(tester);
       await tapScriptControl(tester, find.text('打开恢复记录'));
-      await pumpUntilFound(tester, find.text('仅重新加载调度器'));
+      await pumpUntilFound(tester, find.text('恢复与目录现场'));
+      expect(find.text('查询当前恢复与目录现场'), findsOneWidget);
       expect(fixture.calls.every((r) => r.method == 'GET'), true);
       expect(
         fixture.calls

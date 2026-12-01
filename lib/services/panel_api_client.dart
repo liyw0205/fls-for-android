@@ -237,20 +237,28 @@ class PanelApiClient {
     beforeAcceptResponse: beforeAcceptResponse,
   );
 
-  Future<String?> fetchInstallationIdentity({String? recoveryRestoreId}) {
+  Future<String?> fetchInstallationIdentity({
+    String? recoveryRestoreId,
+    void Function()? beforeAcceptResponse,
+  }) {
     if (recoveryRestoreId != null) {
-      return _fetchInstallationIdentity(recoveryRestoreId: recoveryRestoreId);
+      return _fetchInstallationIdentity(
+        recoveryRestoreId: recoveryRestoreId,
+        beforeAcceptResponse: beforeAcceptResponse,
+      );
     }
     return _installationRequest ??= _fetchInstallationIdentity();
   }
 
   Future<String?> _fetchInstallationIdentity({
     String? recoveryRestoreId,
+    void Function()? beforeAcceptResponse,
   }) async {
     try {
       final payload = await getJson(
         '/api/about/native/installation',
         recoveryRestoreId: recoveryRestoreId,
+        beforeAcceptResponse: beforeAcceptResponse,
       );
       if (payload is Map<String, dynamic> && payload['ok'] == true) {
         final installation = payload['installation'];

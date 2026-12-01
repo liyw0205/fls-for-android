@@ -27,6 +27,7 @@ class PanelBackupOriginalView extends StatefulWidget {
        onRestoreReceipt = null,
        onCurrentRestore = null,
        onOpenRestore = null,
+       onOpenRecovery = null,
        initialPreflightReceipt = null,
        onPreflightReceipt = null,
        onCurrentPreflight = null,
@@ -52,6 +53,7 @@ class PanelBackupOriginalView extends StatefulWidget {
        onRestoreReceipt = null,
        onCurrentRestore = null,
        onOpenRestore = null,
+       onOpenRecovery = null,
        initialReceipt = null,
        onReceipt = null;
 
@@ -66,6 +68,7 @@ class PanelBackupOriginalView extends StatefulWidget {
     this.onRestoreReceipt,
     this.onCurrentRestore,
     this.onOpenRestore,
+    this.onOpenRecovery,
   }) : restore = true,
        preflight = false,
        followup = false,
@@ -89,6 +92,7 @@ class PanelBackupOriginalView extends StatefulWidget {
     this.onFollowupReceipt,
     this.onCurrentRestore,
     this.onOpenRestore,
+    this.onOpenRecovery,
   }) : followup = true,
        restore = true,
        preflight = false,
@@ -121,6 +125,7 @@ class PanelBackupOriginalView extends StatefulWidget {
   final ValueChanged<PanelBackupRestoreReceipt>? onRestoreReceipt;
   final ValueChanged<PanelBackupRestore>? onCurrentRestore;
   final ValueChanged<PanelBackupRestore>? onOpenRestore;
+  final VoidCallback? onOpenRecovery;
 
   @override
   State<PanelBackupOriginalView> createState() =>
@@ -505,6 +510,15 @@ class _PanelBackupOriginalViewState extends State<PanelBackupOriginalView>
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
         if (targetId != null) ...[
+          if (widget.onOpenRecovery != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _visible && !_busy ? widget.onOpenRecovery : null,
+                icon: const Icon(Icons.open_in_new),
+                label: const Text('打开恢复与目录现场'),
+              ),
+            ),
           const Divider(),
           Row(
             children: [

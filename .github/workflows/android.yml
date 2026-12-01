@@ -61,7 +61,7 @@ jobs:
       - name: Install CJK font for native UI review
         run: sudo apt-get install -y fonts-noto-cjk fonts-dejavu-core
       - name: Verify transaction-bound data recovery client authorization
-        run: flutter test test/panel_data_recovery_auth_test.dart
+        run: flutter test test/panel_data_recovery_auth_test.dart test/panel_restore_recovery_view_test.dart
       - name: Verify replaced restore managers query only original results
         run: flutter test test/panel_backup_restore_flow_test.dart --name 'response late (200|401) after replacement'
       - name: Verify malformed followup capability and manager replacement

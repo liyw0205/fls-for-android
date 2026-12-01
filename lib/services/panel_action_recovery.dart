@@ -542,6 +542,7 @@ class PanelActionRecoveryManager {
     }
     final installation = await api.fetchInstallationIdentity(
       recoveryRestoreId: target,
+      beforeAcceptResponse: check,
     );
     check();
     _checkInstallation(installation, record);

@@ -52,6 +52,24 @@ class PanelBackupManager {
     expectedInstallation: expectedInstallation,
   );
 
+  Future<String?> verifyRecoveryInstallation({
+    void Function()? beforeAcceptResponse,
+  }) async {
+    if (recoveryRestoreId == null || expectedInstallation == null) {
+      throw const PanelApiException('恢复尚未绑定面板身份');
+    }
+    beforeAcceptResponse?.call();
+    final result = await _api.fetchInstallationIdentity(
+      recoveryRestoreId: recoveryRestoreId,
+      beforeAcceptResponse: beforeAcceptResponse,
+    );
+    beforeAcceptResponse?.call();
+    if (result != expectedInstallation) {
+      throw const PanelApiException('此地址的面板已更换，不能核对原恢复');
+    }
+    return result;
+  }
+
   Future<bool> prepareFollowupAction({void Function()? beforeDispatch}) {
     final generation = recovery.generation;
     return followupActions.prepare(
@@ -769,7 +787,9 @@ class PanelBackupManager {
     (_) => Random.secure().nextInt(256),
   ).map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
 
-  Future<PanelBackupCapabilities> fetchCapabilities() async {
+  Future<PanelBackupCapabilities> fetchCapabilities({
+    void Function()? beforeAcceptResponse,
+  }) async {
     const path = '/api/backup/native/capabilities';
     try {
       return PanelBackupCapabilities.fromJson(
@@ -777,6 +797,7 @@ class PanelBackupManager {
           path,
           recoveryRestoreId: recoveryRestoreId,
           expectedInstallation: expectedInstallation,
+          beforeAcceptResponse: beforeAcceptResponse,
         ),
       );
     } on FormatException catch (error) {
@@ -1286,8 +1307,9 @@ class PanelBackupManager {
   }
 
   Future<PanelDirectoryMaintenance> fetchDirectoryEvidence(
-    String requestId,
-  ) async {
+    String requestId, {
+    void Function()? beforeAcceptResponse,
+  }) async {
     _validateRequestId(requestId);
     final path = '/api/backup/native/directory-maintenance/$requestId';
     return _parseDirectoryEvidence(
@@ -1295,6 +1317,7 @@ class PanelBackupManager {
         path,
         recoveryRestoreId: recoveryRestoreId,
         expectedInstallation: expectedInstallation,
+        beforeAcceptResponse: beforeAcceptResponse,
       ),
       requestId,
       path,
