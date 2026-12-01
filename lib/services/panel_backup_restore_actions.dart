@@ -4,9 +4,15 @@ import 'panel_action_store.dart';
 import 'panel_api_client.dart';
 
 class PanelBackupRestoreActions {
-  PanelBackupRestoreActions(this.api);
+  PanelBackupRestoreActions(
+    this.api, {
+    this.recoveryRestoreId,
+    this.expectedInstallation,
+  });
 
   final PanelApiClient api;
+  final String? recoveryRestoreId;
+  final String? expectedInstallation;
 
   Future<bool> prepare({void Function()? beforeDispatch}) async {
     final guard = api.captureMutationDispatch();
@@ -21,6 +27,8 @@ class PanelBackupRestoreActions {
     try {
       payload = await api.getJson(
         '/api/backup/native/restore-action-capabilities',
+        recoveryRestoreId: recoveryRestoreId,
+        expectedInstallation: expectedInstallation,
         beforeAcceptResponse: check,
       );
     } on PanelApiException catch (error) {

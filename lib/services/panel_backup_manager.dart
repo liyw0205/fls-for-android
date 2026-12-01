@@ -17,22 +17,39 @@ import 'panel_backup_followup_actions.dart';
 import 'panel_backup_maintenance_actions.dart';
 
 class PanelBackupManager {
-  PanelBackupManager(this._api, {PanelBackupRecovery? recovery})
-    : recovery = recovery ?? PanelBackupRecovery(_api.panelId) {
+  PanelBackupManager(
+    this._api, {
+    PanelBackupRecovery? recovery,
+    this.recoveryRestoreId,
+    this.expectedInstallation,
+  }) : recovery = recovery ?? PanelBackupRecovery(_api.panelId) {
     if (this.recovery.panelId != _api.panelId) {
       throw ArgumentError('备份原请求记录不属于当前面板');
+    }
+    if (recoveryRestoreId != null) {
+      _validateRequestId(recoveryRestoreId!);
+      if (expectedInstallation == null) throw ArgumentError('恢复需要原面板安装身份');
+      _validateRequestId(expectedInstallation!);
     }
   }
 
   final PanelApiClient _api;
   final PanelBackupRecovery recovery;
+  final String? recoveryRestoreId;
+  final String? expectedInstallation;
   late final actions = PanelBackupActions(_api);
   late final preflightActions = PanelBackupPreflightActions(_api);
-  late final restoreActions = PanelBackupRestoreActions(_api);
+  late final restoreActions = PanelBackupRestoreActions(
+    _api,
+    recoveryRestoreId: recoveryRestoreId,
+    expectedInstallation: expectedInstallation,
+  );
   late final followupActions = PanelBackupFollowupActions(_api);
   late final maintenanceActions = PanelBackupMaintenanceActions(
     _api,
     generation: () => recovery.generation,
+    recoveryRestoreId: recoveryRestoreId,
+    expectedInstallation: expectedInstallation,
   );
 
   Future<bool> prepareFollowupAction({void Function()? beforeDispatch}) {
@@ -310,6 +327,10 @@ class PanelBackupManager {
     if ((action == 'submit') != (requestId == restoreId)) {
       throw ArgumentError('恢复后续动作需要独立的新请求标识');
     }
+    if (recoveryRestoreId != null &&
+        (restoreId != recoveryRestoreId || action != 'recover_directories')) {
+      throw const PanelApiException('当前页面只能处理绑定的目录恢复');
+    }
     final generation = recovery.generation;
     final guard = _api.captureMutationDispatch();
     void check() {
@@ -334,6 +355,8 @@ class PanelBackupManager {
       final payload = await _api.postJson(
         path,
         {...body, 'request_id': requestId, 'record_result': true},
+        recoveryRestoreId: recoveryRestoreId,
+        expectedInstallation: expectedInstallation,
         beforeSend: check,
         beforeAcceptResponse: check,
         onDispatch: () {
@@ -369,6 +392,7 @@ class PanelBackupManager {
         await _api.getJson(
           path,
           expectedInstallation: expectedInstallation,
+          recoveryRestoreId: recoveryRestoreId,
           beforeAcceptResponse: beforeAcceptResponse,
         ),
         restoreId,
@@ -748,7 +772,13 @@ class PanelBackupManager {
   Future<PanelBackupCapabilities> fetchCapabilities() async {
     const path = '/api/backup/native/capabilities';
     try {
-      return PanelBackupCapabilities.fromJson(await _api.getJson(path));
+      return PanelBackupCapabilities.fromJson(
+        await _api.getJson(
+          path,
+          recoveryRestoreId: recoveryRestoreId,
+          expectedInstallation: expectedInstallation,
+        ),
+      );
     } on FormatException catch (error) {
       throw PanelApiException(error.message, path: path);
     }
@@ -1242,6 +1272,8 @@ class PanelBackupManager {
         await _api.getJson(
           '$path?offset=$offset&limit=$limit'
           '${includeFinalized ? '&include_finalized=1' : ''}',
+          recoveryRestoreId: recoveryRestoreId,
+          expectedInstallation: expectedInstallation,
         ),
       );
       if (result.offset != offset || result.limit != limit) {
@@ -1258,7 +1290,15 @@ class PanelBackupManager {
   ) async {
     _validateRequestId(requestId);
     final path = '/api/backup/native/directory-maintenance/$requestId';
-    return _parseDirectoryEvidence(await _api.getJson(path), requestId, path);
+    return _parseDirectoryEvidence(
+      await _api.getJson(
+        path,
+        recoveryRestoreId: recoveryRestoreId,
+        expectedInstallation: expectedInstallation,
+      ),
+      requestId,
+      path,
+    );
   }
 
   Future<PanelDirectoryMaintenance> recoverOrphanDirectory(

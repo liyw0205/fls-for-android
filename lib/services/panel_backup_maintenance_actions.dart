@@ -7,10 +7,17 @@ import 'panel_action_store.dart';
 import 'panel_api_client.dart';
 
 class PanelBackupMaintenanceActions {
-  PanelBackupMaintenanceActions(this.api, {this.generation});
+  PanelBackupMaintenanceActions(
+    this.api, {
+    this.generation,
+    this.recoveryRestoreId,
+    this.expectedInstallation,
+  });
 
   final PanelApiClient api;
   final int Function()? generation;
+  final String? recoveryRestoreId;
+  final String? expectedInstallation;
 
   void Function() _guard(void Function()? additional) {
     final apiGuard = api.captureMutationDispatch();
@@ -32,6 +39,8 @@ class PanelBackupMaintenanceActions {
     try {
       payload = await api.getJson(
         '/api/backup/native/maintenance-action-capabilities',
+        recoveryRestoreId: recoveryRestoreId,
+        expectedInstallation: expectedInstallation,
         beforeAcceptResponse: check,
       );
     } on PanelApiException catch (error) {
@@ -121,6 +130,14 @@ class PanelBackupMaintenanceActions {
                   !RegExp(r'^[a-f0-9]{64}$').hasMatch(version))) {
       throw ArgumentError('现场维护请求、目标或确认版本无效');
     }
+    if (recoveryRestoreId != null &&
+        (restoreId != recoveryRestoreId ||
+            !const {
+              'recover_directories',
+              'finalize_directories',
+            }.contains(action))) {
+      throw const PanelApiException('当前页面只能处理绑定的目录现场');
+    }
     final check = _guard(beforeDispatch);
     check();
     if (!await prepare(beforeDispatch: check)) {
@@ -145,6 +162,8 @@ class PanelBackupMaintenanceActions {
         },
       },
       beforeSend: check,
+      recoveryRestoreId: recoveryRestoreId,
+      expectedInstallation: expectedInstallation,
       beforeAcceptResponse: check,
       onDispatch: onDispatch,
     );
@@ -181,7 +200,17 @@ class PanelBackupMaintenanceActions {
         expectedInstallation != saved.installationId) {
       throw const PanelApiException('原操作记录的面板身份已变化');
     }
-    final installation = await api.fetchInstallationIdentity();
+    final directory = const {
+      'recover_directories',
+      'finalize_directories',
+    }.contains(original.action);
+    final target = directory ? original.restoreId : null;
+    if (recoveryRestoreId != null && recoveryRestoreId != target) {
+      throw const PanelApiException('原现场不属于当前恢复');
+    }
+    final installation = await api.fetchInstallationIdentity(
+      recoveryRestoreId: target,
+    );
     check();
     if (installation != saved.installationId) {
       throw const PanelApiException('此地址的面板已更换，不能核对原现场');
@@ -195,6 +224,7 @@ class PanelBackupMaintenanceActions {
     final payload = await api.getJson(
       '/api/backup/native/$path',
       expectedInstallation: saved.installationId,
+      recoveryRestoreId: target,
       beforeAcceptResponse: check,
     );
     check();

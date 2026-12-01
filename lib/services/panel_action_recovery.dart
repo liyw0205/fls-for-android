@@ -436,17 +436,18 @@ class PanelActionRecoveryManager {
     PanelActionRecord record, {
     void Function()? beforeAcceptResponse,
   }) async {
-    beforeAcceptResponse?.call();
+    final guard =
+        const {'backup_restore', 'backup_maintenance'}.contains(record.kind)
+        ? api.captureMutationDispatch()
+        : null;
+    void check() {
+      guard?.call();
+      beforeAcceptResponse?.call();
+    }
+
+    check();
     if (record.panelId != PanelActionRecord.canonicalPanelId(api.panelId)) {
       throw const PanelApiException('操作记录属于其他面板');
-    }
-    final installation = await api.fetchInstallationIdentity();
-    beforeAcceptResponse?.call();
-    if (installation == null) {
-      throw const PanelApiException('当前面板尚不支持原操作查询，请升级 FLS');
-    }
-    if (installation != record.installationId) {
-      throw const PanelApiException('此地址的面板已更换，原操作结果仍未知');
     }
     final path = switch (record.kind) {
       'task' => '/api/task/requests/${record.requestId}',
@@ -481,6 +482,77 @@ class PanelActionRecoveryManager {
       'collection_save' => '/api/collection/requests/save/${record.requestId}',
       _ => '/api/collection/requests/delete/${record.requestId}',
     };
+    String? installation;
+    try {
+      installation = await api.fetchInstallationIdentity();
+    } on PanelApiException catch (error) {
+      check();
+      if (error.statusCode != 503 ||
+          error.data?['code'] != 'panel_storage_busy' ||
+          !const {
+            'backup_restore',
+            'backup_maintenance',
+          }.contains(record.kind)) {
+        rethrow;
+      }
+      return _queryPendingData(record, path, check);
+    }
+    check();
+    _checkInstallation(installation, record);
+    return _original(record, path, check);
+  }
+
+  void _checkInstallation(String? installation, PanelActionRecord record) {
+    if (installation == null) {
+      throw const PanelApiException('当前面板尚不支持原操作查询，请升级 FLS');
+    }
+    if (installation != record.installationId) {
+      throw const PanelApiException('此地址的面板已更换，原操作结果仍未知');
+    }
+  }
+
+  Future<PanelActionReceipt> _queryPendingData(
+    PanelActionRecord record,
+    String path,
+    void Function()? beforeAcceptResponse,
+  ) async {
+    final guard = api.captureMutationDispatch();
+    void check() {
+      guard();
+      beforeAcceptResponse?.call();
+    }
+
+    check();
+    final result = await _original(record, path, check);
+    final restore = result.backupRestore;
+    final maintenance = result.backupMaintenance;
+    final target = restore?.restoreId ?? maintenance?.restoreId;
+    if (target == null ||
+        !(restore != null &&
+                const {
+                  'submit',
+                  'recover_directories',
+                }.contains(restore.action) ||
+            maintenance != null &&
+                const {
+                  'recover_directories',
+                  'finalize_directories',
+                }.contains(maintenance.action))) {
+      throw const PanelApiException('当前会话只能处理绑定的目录恢复，原结果仍未知');
+    }
+    final installation = await api.fetchInstallationIdentity(
+      recoveryRestoreId: target,
+    );
+    check();
+    _checkInstallation(installation, record);
+    return result;
+  }
+
+  Future<PanelActionReceipt> _original(
+    PanelActionRecord record,
+    String path,
+    void Function()? beforeAcceptResponse,
+  ) async {
     Object? payload;
     try {
       payload = await api.getJson(

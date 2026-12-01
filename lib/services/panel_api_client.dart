@@ -227,21 +227,31 @@ class PanelApiClient {
   Future<Object?> getJson(
     String path, {
     String? expectedInstallation,
+    String? recoveryRestoreId,
     void Function()? beforeAcceptResponse,
   }) => _sendJson(
     'GET',
     path,
     expectedInstallation: expectedInstallation,
+    recoveryRestoreId: recoveryRestoreId,
     beforeAcceptResponse: beforeAcceptResponse,
   );
 
-  Future<String?> fetchInstallationIdentity() {
+  Future<String?> fetchInstallationIdentity({String? recoveryRestoreId}) {
+    if (recoveryRestoreId != null) {
+      return _fetchInstallationIdentity(recoveryRestoreId: recoveryRestoreId);
+    }
     return _installationRequest ??= _fetchInstallationIdentity();
   }
 
-  Future<String?> _fetchInstallationIdentity() async {
+  Future<String?> _fetchInstallationIdentity({
+    String? recoveryRestoreId,
+  }) async {
     try {
-      final payload = await getJson('/api/about/native/installation');
+      final payload = await getJson(
+        '/api/about/native/installation',
+        recoveryRestoreId: recoveryRestoreId,
+      );
       if (payload is Map<String, dynamic> && payload['ok'] == true) {
         final installation = payload['installation'];
         if (installation is Map<String, dynamic> &&
@@ -256,7 +266,7 @@ class PanelApiClient {
       throw const PanelApiException('无法核对面板安装身份，未提交操作');
     } on PanelApiException catch (error) {
       if (error.statusCode == 404) return null;
-      _installationRequest = null;
+      if (recoveryRestoreId == null) _installationRequest = null;
       rethrow;
     }
   }
@@ -410,6 +420,7 @@ class PanelApiClient {
     String kind,
     Object? body, {
     String? expectedInstallation,
+    String? recoveryRestoreId,
     void Function()? beforePersist,
   }) async {
     if (body is! Map ||
@@ -417,7 +428,9 @@ class PanelApiClient {
         !PanelActionRecord.validId(body['request_id'] as String)) {
       throw const PanelApiException('操作标识无效，未提交操作');
     }
-    final installation = await fetchInstallationIdentity();
+    final installation = await fetchInstallationIdentity(
+      recoveryRestoreId: recoveryRestoreId,
+    );
     beforePersist?.call();
     if (installation == null) {
       if ({
@@ -624,6 +637,7 @@ class PanelApiClient {
     Object? body, {
     void Function()? beforeSend,
     String? expectedInstallation,
+    String? recoveryRestoreId,
     void Function()? beforeAcceptResponse,
     void Function()? onDispatch,
   }) => _sendJson(
@@ -632,6 +646,7 @@ class PanelApiClient {
     body: body,
     beforeSend: beforeSend,
     expectedInstallation: expectedInstallation,
+    recoveryRestoreId: recoveryRestoreId,
     beforeAcceptResponse: beforeAcceptResponse,
     onDispatch: onDispatch,
   );
@@ -812,14 +827,19 @@ class PanelApiClient {
     List<String> redactValues = const [],
     bool setup = false,
     String? expectedInstallation,
+    String? recoveryRestoreId,
     void Function()? beforeSend,
     void Function()? beforeAcceptResponse,
     void Function()? onDispatch,
   }) async {
     final uri = _apiUri(path);
+    if (recoveryRestoreId != null) {
+      _checkRecoveryRequest(method, path, recoveryRestoreId, body);
+    }
     final generation = _mutationGeneration;
     final sessionGeneration = _sessionGeneration;
     final guardedResponse =
+        recoveryRestoreId != null ||
         RegExp(
           r'^/api/scripts/(?:pull(?:/|$)|repo-pull(?:/|$)|import(?:/|$)|transfer-action-)',
         ).hasMatch(Uri.parse(path).path) ||
@@ -839,6 +859,7 @@ class PanelApiClient {
       beforeAcceptResponse?.call();
     }
 
+    if (recoveryRestoreId != null) checkResponse();
     beforeSend?.call();
     final requestedKind = _actionKind(method, path, body);
     if (const {
@@ -863,6 +884,7 @@ class PanelApiClient {
         kind,
         body,
         expectedInstallation: expectedInstallation,
+        recoveryRestoreId: recoveryRestoreId,
         beforePersist:
             const {
               'script_transfer',
@@ -898,6 +920,10 @@ class PanelApiClient {
         'X-Requested-With': 'FLS-APP',
       });
     if (setup) request.followRedirects = false;
+    if (recoveryRestoreId != null) {
+      request.headers['X-FLS-Recovery-Restore'] = recoveryRestoreId;
+      request.followRedirects = false;
+    }
     if (expectedInstallation != null) {
       if (!PanelActionRecord.validId(expectedInstallation)) {
         throw const PanelApiException('操作记录安装身份无效');
@@ -1031,6 +1057,48 @@ class PanelApiClient {
     }
   }
 
+  void _checkRecoveryRequest(
+    String method,
+    String path,
+    String restoreId,
+    Object? body,
+  ) {
+    final uri = Uri.parse(path);
+    final route = uri.path;
+    final readable =
+        const {
+          '/api/about/native/installation',
+          '/api/backup/native/capabilities',
+          '/api/backup/native/restore-action-capabilities',
+          '/api/backup/native/maintenance-action-capabilities',
+          '/api/backup/native/restores',
+          '/api/backup/native/directory-maintenance',
+        }.contains(route) ||
+        route == '/api/backup/native/restores/$restoreId' ||
+        route == '/api/backup/native/directory-maintenance/$restoreId' ||
+        RegExp(
+          r'^/api/backup/native/(?:restore|maintenance)-action-requests/[a-f0-9]{32}$',
+        ).hasMatch(route);
+    final writable =
+        route == '/api/backup/native/restores/$restoreId/recover-directories' ||
+        route ==
+            '/api/backup/native/directory-maintenance/$restoreId/recover' ||
+        route == '/api/backup/native/directory-maintenance/$restoreId/finalize';
+    if (!PanelActionRecord.validId(restoreId) ||
+        uri.queryParameters.containsKey('token') ||
+        !(method == 'GET' && readable ||
+            method == 'POST' &&
+                writable &&
+                body is Map &&
+                body['record_result'] == true &&
+                body['confirm'] == true &&
+                body['request_id'] is String &&
+                PanelActionRecord.validId(body['request_id'] as String) &&
+                body['request_id'] != restoreId)) {
+      throw const PanelApiException('恢复请求范围无效，未发送请求');
+    }
+  }
+
   String? _sessionCookieFromHeader(String? header) {
     if (header == null || header.isEmpty) return null;
     final pair = header.split(';').first.trim();
@@ -1127,6 +1195,9 @@ class PanelApiClient {
     bool includeTaskConfigDetails = false,
   }) {
     if (payload is! Map<String, dynamic>) return null;
+    if (payload['code'] == 'panel_storage_busy') {
+      return const {'code': 'panel_storage_busy'};
+    }
     if (includeTaskConfigDetails) {
       return {
         if (payload['saved'] is bool) 'saved': payload['saved'],
