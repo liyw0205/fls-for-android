@@ -2,6 +2,7 @@ import 'dart:math';
 
 import '../models/panel_online_script.dart';
 import '../models/panel_online_source_receipt.dart';
+import '../models/panel_online_task_receipt.dart';
 import 'panel_action_recovery.dart';
 import 'panel_api_client.dart';
 
@@ -14,11 +15,199 @@ class PanelOnlineScriptsManager {
   final _sourceDispatched = <String>{};
   final _sourceReceipts = <String, PanelOnlineSourceReceipt>{};
   int _sourceGeneration = 0;
+  final _taskAttempts = <String>{};
+  final _taskDispatched = <String>{};
+  final _taskReceipts = <String, PanelOnlineTaskReceipt>{};
+  int _taskGeneration = 0;
 
   PanelApiClient get api => _api;
   void invalidateSourceOperations() => _sourceGeneration++;
   bool sourceDispatchAttempted(String id) => _sourceDispatched.contains(id);
   PanelOnlineSourceReceipt? sourceReceiptFor(String id) => _sourceReceipts[id];
+  void invalidateTaskOperations() {
+    _taskGeneration++;
+    _taskReceipts.clear();
+  }
+
+  bool taskDispatchAttempted(String id) => _taskDispatched.contains(id);
+  PanelOnlineTaskReceipt? taskReceiptFor(String id) => _taskReceipts[id];
+
+  Future<PanelOnlineTaskReceipt> originalTask(
+    String requestId, {
+    void Function()? beforeAcceptResponse,
+  }) async {
+    _taskId(requestId);
+    _taskReceipts.remove(requestId);
+    final guard = _api.captureMutationDispatch(), generation = _taskGeneration;
+    void check() {
+      guard();
+      if (generation != _taskGeneration) {
+        throw const PanelApiException('在线任务会话已变化，已忽略迟到响应');
+      }
+      beforeAcceptResponse?.call();
+    }
+
+    check();
+    final store = _api.actionStore;
+    if (store == null) throw const PanelApiException('手机在线任务操作记录不可用');
+    final records = (await store.load(_api.panelId))
+        .where(
+          (r) => r.kind == 'online_script_task' && r.requestId == requestId,
+        )
+        .toList();
+    check();
+    if (records.length != 1 ||
+        expectedInstallation != null &&
+            records.single.installationId != expectedInstallation) {
+      throw const PanelApiException('原在线任务记录缺失或面板身份已变化');
+    }
+    final receipt = (await PanelActionRecoveryManager(
+      _api,
+      store,
+    ).query(records.single, beforeAcceptResponse: check)).onlineTask!;
+    check();
+    _taskReceipts[requestId] = receipt;
+    return receipt;
+  }
+
+  Future<Map<String, dynamic>> _taskWrite(
+    String action,
+    String requestId,
+    String path,
+    Map<String, Object?> body, {
+    required String operationId,
+    String? refreshId,
+    void Function()? beforeDispatch,
+  }) async {
+    _taskId(requestId);
+    _taskId(operationId);
+    if (refreshId != null) _taskId(refreshId);
+    if (const {'import_tasks', 'task_link'}.contains(action)
+        ? operationId != requestId || refreshId != null
+        : operationId == requestId ||
+              (action == 'refresh_task_link'
+                  ? refreshId == null ||
+                        refreshId == requestId ||
+                        refreshId == operationId
+                  : refreshId != null)) {
+      throw ArgumentError('在线任务操作关联无效');
+    }
+    final guard = _api.captureMutationDispatch(), generation = _taskGeneration;
+    void check() {
+      guard();
+      if (generation != _taskGeneration) {
+        throw const PanelApiException('在线任务会话已变化，已停止本次操作');
+      }
+      beforeDispatch?.call();
+    }
+
+    check();
+    if (_taskAttempts.contains(requestId)) {
+      throw const PanelApiException('请查询原在线任务请求，不能重复提交');
+    }
+    if (_taskAttempts.length >= 500) {
+      throw const PanelApiException('在线任务操作记录已满，未提交操作');
+    }
+    _taskAttempts.add(requestId);
+    if (_api.actionStore == null) {
+      throw const PanelApiException('无法保存手机操作记录，未提交操作');
+    }
+    const capabilitiesPath = '/api/online-scripts/task-action-capabilities';
+    Object? payload;
+    try {
+      payload = await _api.getJson(
+        capabilitiesPath,
+        expectedInstallation: expectedInstallation,
+        beforeAcceptResponse: check,
+      );
+    } on PanelApiException catch (error) {
+      check();
+      if (error.statusCode != 404) rethrow;
+      throw const PanelApiException(
+        '面板尚不支持在线任务原结果，请先更新面板',
+        statusCode: 404,
+        path: capabilitiesPath,
+      );
+    }
+    check();
+    final caps = payload is Map<String, dynamic>
+        ? payload['capabilities']
+        : null;
+    if (payload is! Map<String, dynamic> ||
+        payload['ok'] != true ||
+        caps is! Map<String, dynamic> ||
+        caps.length != 6 ||
+        !const {
+          'version',
+          'original_results',
+          'actions',
+          'max_records',
+          'max_record_bytes',
+          'automatic_expiry',
+        }.containsAll(caps.keys) ||
+        caps['version'] is! int ||
+        caps['version'] != 1 ||
+        caps['original_results'] != true ||
+        caps['actions'] is! List ||
+        (caps['actions'] as List).length != 8 ||
+        (caps['actions'] as List).toSet().length != 8 ||
+        !PanelOnlineTaskReceipt.actions.containsAll(caps['actions'] as List) ||
+        caps['max_records'] is! int ||
+        caps['max_records'] != 4096 ||
+        caps['max_record_bytes'] is! int ||
+        caps['max_record_bytes'] != 16384 ||
+        caps['automatic_expiry'] != false) {
+      throw const PanelApiException('在线任务恢复能力响应无效，未提交操作');
+    }
+    PanelOnlineTaskReceipt parse(Object? value) {
+      final receipt = PanelOnlineTaskReceipt.fromJson(value, requestId);
+      if (receipt.action != action ||
+          receipt.operationRequestId != operationId ||
+          receipt.refreshRequestId != refreshId) {
+        throw const FormatException('在线任务原回执与本次操作不一致');
+      }
+      return receipt;
+    }
+
+    Object? result;
+    try {
+      result = await _api.postJson(
+        path,
+        {...body, 'request_id': requestId, 'record_result': true},
+        expectedInstallation: expectedInstallation,
+        beforeSend: check,
+        beforeAcceptResponse: check,
+        onDispatch: () => _taskDispatched.add(requestId),
+      );
+    } on PanelApiException catch (error) {
+      check();
+      if (const {401, 403}.contains(error.statusCode)) rethrow;
+      if (error.data?['receipt'] case final value?) {
+        try {
+          _taskReceipts[requestId] = parse(value);
+        } on FormatException {
+          // A mismatched error receipt cannot establish this action's result.
+        }
+      }
+      rethrow;
+    }
+    check();
+    try {
+      if (result is! Map<String, dynamic> || result['ok'] != true) {
+        throw const FormatException('在线任务原操作响应无效');
+      }
+      _taskReceipts[requestId] = parse(result['receipt']);
+      return Map<String, dynamic>.unmodifiable(result);
+    } on FormatException catch (error) {
+      throw PanelApiException(error.message, path: path);
+    }
+  }
+
+  static void _taskId(String id) {
+    if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(id)) {
+      throw ArgumentError.value(id, 'requestId', '在线任务请求标识无效');
+    }
+  }
 
   Future<PanelOnlineSourceReceipt> originalSource(
     String requestId, {
@@ -427,19 +616,40 @@ class PanelOnlineScriptsManager {
     required String requestId,
     required List<int> taskIndexes,
     bool enableTasks = false,
+    void Function()? beforeDispatch,
   }) {
-    if (taskIndexes.isEmpty) throw ArgumentError('请选择至少一个任务');
-    return _write('/api/online-scripts/import-tasks/${_segment(scriptId)}', {
-      'request_id': requestId,
-      'task_indexes': taskIndexes.map((index) => '$index').toList(),
-      'enable_task': enableTasks,
-    });
+    if (taskIndexes.isEmpty ||
+        taskIndexes.any((index) => index < 1) ||
+        taskIndexes.toSet().length != taskIndexes.length) {
+      throw ArgumentError('请选择有效且不重复的任务');
+    }
+    return _taskWrite(
+      'import_tasks',
+      requestId,
+      '/api/online-scripts/import-tasks/${_segment(scriptId)}',
+      {
+        'task_indexes': taskIndexes.map((index) => '$index').toList(),
+        'enable_task': enableTasks,
+      },
+      operationId: requestId,
+      beforeDispatch: beforeDispatch,
+    );
   }
 
-  Future<Map<String, dynamic>> fetchTaskImportState(String requestId) async {
+  Future<Map<String, dynamic>> fetchTaskImportState(
+    String requestId, {
+    void Function()? beforeAcceptResponse,
+  }) async {
     final path =
         '/api/online-scripts/import-tasks-status/${_segment(requestId)}';
-    return _readMap(await _api.getJson(path), path);
+    return _readMap(
+      await _api.getJson(
+        path,
+        expectedInstallation: expectedInstallation,
+        beforeAcceptResponse: beforeAcceptResponse,
+      ),
+      path,
+    );
   }
 
   Future<Map<String, dynamic>> fetchTaskImportHistory({
@@ -457,15 +667,43 @@ class PanelOnlineScriptsManager {
     return _readMap(await _api.getJson(path), path);
   }
 
-  Future<Map<String, dynamic>> confirmTaskImport(String requestId) =>
-      _write('/api/online-scripts/import-tasks-confirm/${_segment(requestId)}');
+  Future<Map<String, dynamic>> confirmTaskImport(
+    String operationId, {
+    required String requestId,
+    void Function()? beforeDispatch,
+  }) => _taskWrite(
+    'import_confirm',
+    requestId,
+    '/api/online-scripts/import-tasks-confirm/${_segment(operationId)}',
+    {},
+    operationId: operationId,
+    beforeDispatch: beforeDispatch,
+  );
 
-  Future<Map<String, dynamic>> reloadTaskImportScheduler(String requestId) =>
-      _write('/api/online-scripts/import-tasks-reload/${_segment(requestId)}');
+  Future<Map<String, dynamic>> reloadTaskImportScheduler(
+    String operationId, {
+    required String requestId,
+    void Function()? beforeDispatch,
+  }) => _taskWrite(
+    'import_reload',
+    requestId,
+    '/api/online-scripts/import-tasks-reload/${_segment(operationId)}',
+    {},
+    operationId: operationId,
+    beforeDispatch: beforeDispatch,
+  );
 
-  Future<Map<String, dynamic>> archiveTaskImport(String requestId) => _write(
-    '/api/online-scripts/import-tasks-archive/${_segment(requestId)}',
+  Future<Map<String, dynamic>> archiveTaskImport(
+    String operationId, {
+    required String requestId,
+    void Function()? beforeDispatch,
+  }) => _taskWrite(
+    'import_archive',
+    requestId,
+    '/api/online-scripts/import-tasks-archive/${_segment(operationId)}',
     {'acknowledge': 'archive'},
+    operationId: operationId,
+    beforeDispatch: beforeDispatch,
   );
 
   Future<Map<String, dynamic>> linkTasks({
@@ -473,16 +711,40 @@ class PanelOnlineScriptsManager {
     required String requestId,
     String proxyId = '',
     String refreshRequestId = '',
+    String? taskLinkRequestId,
+    void Function()? beforeDispatch,
   }) {
     final path = refreshRequestId.isEmpty
         ? '/api/online-scripts/task-link/${_segment(scriptId)}'
         : '/api/online-scripts/refresh-task-link/${_segment(refreshRequestId)}/task-link/${_segment(scriptId)}';
-    return _write(path, {'request_id': requestId, 'proxy_id': proxyId});
+    if (refreshRequestId.isNotEmpty && taskLinkRequestId == null ||
+        refreshRequestId.isEmpty && taskLinkRequestId != null) {
+      throw ArgumentError('刷新失败项必须保留固定同步标识');
+    }
+    return _taskWrite(
+      refreshRequestId.isEmpty ? 'task_link' : 'refresh_task_link',
+      requestId,
+      path,
+      {'proxy_id': proxyId, 'task_link_request_id': ?taskLinkRequestId},
+      operationId: taskLinkRequestId ?? requestId,
+      refreshId: refreshRequestId.isEmpty ? null : refreshRequestId,
+      beforeDispatch: beforeDispatch,
+    );
   }
 
-  Future<Map<String, dynamic>> fetchTaskLinkState(String requestId) async {
+  Future<Map<String, dynamic>> fetchTaskLinkState(
+    String requestId, {
+    void Function()? beforeAcceptResponse,
+  }) async {
     final path = '/api/online-scripts/task-link-status/${_segment(requestId)}';
-    return _readMap(await _api.getJson(path), path);
+    return _readMap(
+      await _api.getJson(
+        path,
+        expectedInstallation: expectedInstallation,
+        beforeAcceptResponse: beforeAcceptResponse,
+      ),
+      path,
+    );
   }
 
   Future<Map<String, dynamic>> fetchTaskLinkHistory({
@@ -500,12 +762,30 @@ class PanelOnlineScriptsManager {
     return _readMap(await _api.getJson(path), path);
   }
 
-  Future<Map<String, dynamic>> confirmTaskLink(String requestId) =>
-      _write('/api/online-scripts/task-link-confirm/${_segment(requestId)}');
+  Future<Map<String, dynamic>> confirmTaskLink(
+    String operationId, {
+    required String requestId,
+    void Function()? beforeDispatch,
+  }) => _taskWrite(
+    'task_link_confirm',
+    requestId,
+    '/api/online-scripts/task-link-confirm/${_segment(operationId)}',
+    {},
+    operationId: operationId,
+    beforeDispatch: beforeDispatch,
+  );
 
-  Future<Map<String, dynamic>> archiveTaskLink(String requestId) => _write(
-    '/api/online-scripts/task-link-archive/${_segment(requestId)}',
+  Future<Map<String, dynamic>> archiveTaskLink(
+    String operationId, {
+    required String requestId,
+    void Function()? beforeDispatch,
+  }) => _taskWrite(
+    'task_link_archive',
+    requestId,
+    '/api/online-scripts/task-link-archive/${_segment(operationId)}',
     {'acknowledge': 'archive'},
+    operationId: operationId,
+    beforeDispatch: beforeDispatch,
   );
 
   Future<PanelOnlineScript> fetchDetail(String scriptId) async {

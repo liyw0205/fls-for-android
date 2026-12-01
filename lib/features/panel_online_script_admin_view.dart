@@ -8,6 +8,7 @@ import '../services/panel_online_scripts_manager.dart';
 import '../services/panel_action_recovery.dart';
 import 'panel_action_recovery_view.dart';
 import 'panel_online_source_operation_view.dart';
+import 'panel_online_task_operation_view.dart';
 
 class PanelOnlineScriptAdminView extends StatelessWidget {
   const PanelOnlineScriptAdminView({
@@ -448,6 +449,7 @@ class _RefreshJobViewState extends State<PanelOnlineScriptRefreshView>
   String? _pendingRetryId;
   String? _pendingSourceId;
   final Map<String, String> _pendingTasks = {};
+  final Map<String, String> _pendingTaskActions = {};
   bool _visible = true;
   Animation<double>? _coverAnimation;
 
@@ -505,6 +507,8 @@ class _RefreshJobViewState extends State<PanelOnlineScriptRefreshView>
       _pendingSourceId = null;
       _pendingRetryId = null;
       _pendingTasks.clear();
+      _pendingTaskActions.clear();
+      oldWidget.manager.invalidateTaskOperations();
       unawaited(_poll());
     }
   }
@@ -732,27 +736,34 @@ class _RefreshJobViewState extends State<PanelOnlineScriptRefreshView>
     _timer?.cancel();
     _generation++;
     _pendingTasks[requestId] = failure['name']?.toString() ?? scriptId;
+    final actionId = PanelOnlineScriptsManager.newRequestId();
+    final manager = widget.manager;
+    _pendingTaskActions[requestId] = actionId;
     try {
-      final result = await widget.manager.linkTasks(
-        scriptId: scriptId,
-        requestId: requestId,
-        proxyId: failure['proxy_id']?.toString() ?? '',
-        refreshRequestId: originId,
-      );
-      final acceptedId = result['request_id']?.toString() ?? requestId;
-      if (acceptedId != requestId) throw const FormatException('任务源响应身份不一致');
-      if (!mounted || !_validRequestId(acceptedId)) return;
       await Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
-          builder: (_) => _TaskHistoryOperationView(
-            manager: widget.manager,
-            requestId: acceptedId,
-            taskImport: false,
+          builder: (_) => PanelOnlineTaskOperationView(
+            manager: manager,
+            requestId: actionId,
             onUnauthorized: widget.onUnauthorized,
+            submit: (check) => manager.linkTasks(
+              scriptId: scriptId,
+              requestId: actionId,
+              taskLinkRequestId: requestId,
+              refreshRequestId: originId,
+              proxyId: failure['proxy_id']?.toString() ?? '',
+              beforeDispatch: check,
+            ),
+            currentViewBuilder: (_) => PanelOnlineScriptTaskRecordView(
+              manager: manager,
+              requestId: requestId,
+              taskImport: false,
+              onUnauthorized: widget.onUnauthorized,
+            ),
           ),
         ),
       );
-      if (mounted) await _poll();
+      if (mounted && identical(manager, widget.manager)) await _poll();
     } catch (error) {
       if (!mounted) return;
       if (error is PanelApiException && error.statusCode == 401) {
@@ -772,11 +783,16 @@ class _RefreshJobViewState extends State<PanelOnlineScriptRefreshView>
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => task
-            ? _TaskHistoryOperationView(
+            ? PanelOnlineTaskOperationView(
                 manager: widget.manager,
-                requestId: requestId,
-                taskImport: false,
+                requestId: _pendingTaskActions[requestId] ?? requestId,
                 onUnauthorized: widget.onUnauthorized,
+                currentViewBuilder: (_) => PanelOnlineScriptTaskRecordView(
+                  manager: widget.manager,
+                  requestId: requestId,
+                  taskImport: false,
+                  onUnauthorized: widget.onUnauthorized,
+                ),
               )
             : PanelOnlineScriptRefreshView(
                 manager: widget.manager,
@@ -1463,7 +1479,7 @@ class _PanelOnlineScriptTaskHistoryViewState
     if (!_validRequestId(requestId)) return;
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => _TaskHistoryOperationView(
+        builder: (_) => PanelOnlineScriptTaskRecordView(
           manager: widget.manager,
           requestId: requestId,
           taskImport: _kind == 'import',
@@ -1563,8 +1579,9 @@ class _PanelOnlineScriptTaskHistoryViewState
   );
 }
 
-class _TaskHistoryOperationView extends StatefulWidget {
-  const _TaskHistoryOperationView({
+class PanelOnlineScriptTaskRecordView extends StatefulWidget {
+  const PanelOnlineScriptTaskRecordView({
+    super.key,
     required this.manager,
     required this.requestId,
     required this.taskImport,
@@ -1577,38 +1594,113 @@ class _TaskHistoryOperationView extends StatefulWidget {
   final Future<void> Function(Object error) onUnauthorized;
 
   @override
-  State<_TaskHistoryOperationView> createState() =>
+  State<PanelOnlineScriptTaskRecordView> createState() =>
       _TaskHistoryOperationViewState();
 }
 
-class _TaskHistoryOperationViewState extends State<_TaskHistoryOperationView> {
+class _TaskHistoryOperationViewState
+    extends State<PanelOnlineScriptTaskRecordView>
+    with WidgetsBindingObserver {
   Timer? _timer;
   Map<String, dynamic>? _record;
   String? _error;
   bool _busy = false;
   bool _stateCurrent = false;
   int _readGeneration = 0;
+  bool _active = true;
+  Animation<double>? _coverAnimation;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_load());
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_load());
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant PanelOnlineScriptTaskRecordView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.manager != widget.manager ||
+        oldWidget.requestId != widget.requestId) {
+      oldWidget.manager.invalidateTaskOperations();
+      _readGeneration++;
+      _timer?.cancel();
+      _record = null;
+      _error = null;
+      _stateCurrent = false;
+      _busy = false;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final animation = ModalRoute.of(context)?.secondaryAnimation;
+    if (animation != _coverAnimation) {
+      _coverAnimation?.removeStatusListener(_covered);
+      _coverAnimation = animation;
+      animation?.addStatusListener(_covered);
+    }
+  }
+
+  void _covered(AnimationStatus status) {
+    if (status == AnimationStatus.forward) {
+      _readGeneration++;
+      _timer?.cancel();
+      _stateCurrent = false;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _readGeneration++;
+    _timer?.cancel();
+    setState(() {
+      _active = state == AppLifecycleState.resumed;
+      _record = null;
+      _error = null;
+      _stateCurrent = false;
+      _busy = false;
+    });
   }
 
   @override
   void dispose() {
+    _readGeneration++;
     _timer?.cancel();
+    _coverAnimation?.removeStatusListener(_covered);
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   Future<void> _load({String? actionError}) async {
     _timer?.cancel();
+    if (!_active || ModalRoute.of(context)?.isCurrent != true) return;
     final generation = ++_readGeneration;
+    final manager = widget.manager;
+    void check() {
+      if (!mounted ||
+          !_active ||
+          generation != _readGeneration ||
+          !identical(manager, widget.manager) ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        throw const PanelApiException('当前任务记录页面已变化，已忽略迟到响应');
+      }
+    }
+
     try {
       final record = widget.taskImport
-          ? await widget.manager.fetchTaskImportState(widget.requestId)
-          : await widget.manager.fetchTaskLinkState(widget.requestId);
-      if (!mounted || generation != _readGeneration) return;
+          ? await manager.fetchTaskImportState(
+              widget.requestId,
+              beforeAcceptResponse: check,
+            )
+          : await manager.fetchTaskLinkState(
+              widget.requestId,
+              beforeAcceptResponse: check,
+            );
+      check();
       setState(() {
         _record = record;
         _stateCurrent = true;
@@ -1618,7 +1710,12 @@ class _TaskHistoryOperationViewState extends State<_TaskHistoryOperationView> {
         _timer = Timer(const Duration(seconds: 2), _load);
       }
     } catch (error) {
-      if (!mounted || generation != _readGeneration) return;
+      if (!mounted ||
+          generation != _readGeneration ||
+          !_active ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
       if (error is PanelApiException && error.statusCode == 401) {
         await widget.onUnauthorized(error);
         if (mounted) Navigator.of(context).pop();
@@ -1635,6 +1732,8 @@ class _TaskHistoryOperationViewState extends State<_TaskHistoryOperationView> {
   Future<void> _action(String action) async {
     final record = _record;
     if (record == null ||
+        !_active ||
+        ModalRoute.of(context)?.isCurrent != true ||
         _busy ||
         !_stateCurrent ||
         record['active'] == true ||
@@ -1649,49 +1748,86 @@ class _TaskHistoryOperationViewState extends State<_TaskHistoryOperationView> {
       _busy = true;
       _stateCurrent = false;
     });
+    final manager = widget.manager;
+    final requestId = PanelOnlineScriptsManager.newRequestId();
+    final operationId = widget.requestId;
+    final taskImport = widget.taskImport;
+    final refreshId = record['origin_refresh_request_id']?.toString() ?? '';
+    final currentId = action == 'retry' && (taskImport || refreshId.isEmpty)
+        ? requestId
+        : operationId;
     try {
-      switch (action) {
-        case 'confirm':
-          if (widget.taskImport) {
-            await widget.manager.confirmTaskImport(widget.requestId);
-          } else {
-            await widget.manager.confirmTaskLink(widget.requestId);
-          }
-          break;
-        case 'reload':
-          await widget.manager.reloadTaskImportScheduler(widget.requestId);
-          break;
-        case 'retry':
-          if (widget.taskImport) {
-            final indexes =
-                (record['selected_task_indexes'] as List? ?? const [])
-                    .map((value) => int.tryParse(value.toString()))
-                    .whereType<int>()
-                    .toList();
-            await widget.manager.importTasks(
-              scriptId: record['script_id']?.toString() ?? '',
-              requestId: widget.requestId,
-              taskIndexes: indexes,
-              enableTasks: record['enable_task'] == true,
-            );
-          } else {
-            await widget.manager.linkTasks(
-              scriptId: record['script_id']?.toString() ?? '',
-              requestId: widget.requestId,
-              proxyId: record['proxy_id']?.toString() ?? '',
-              refreshRequestId:
-                  record['origin_refresh_request_id']?.toString() ?? '',
-            );
-          }
-          break;
-        case 'archive':
-          if (widget.taskImport) {
-            await widget.manager.archiveTaskImport(widget.requestId);
-          } else {
-            await widget.manager.archiveTaskLink(widget.requestId);
-          }
-          break;
-      }
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => PanelOnlineTaskOperationView(
+            manager: manager,
+            requestId: requestId,
+            onUnauthorized: widget.onUnauthorized,
+            submit: (check) => switch (action) {
+              'confirm' =>
+                taskImport
+                    ? manager.confirmTaskImport(
+                        operationId,
+                        requestId: requestId,
+                        beforeDispatch: check,
+                      )
+                    : manager.confirmTaskLink(
+                        operationId,
+                        requestId: requestId,
+                        beforeDispatch: check,
+                      ),
+              'reload' => manager.reloadTaskImportScheduler(
+                operationId,
+                requestId: requestId,
+                beforeDispatch: check,
+              ),
+              'archive' =>
+                taskImport
+                    ? manager.archiveTaskImport(
+                        operationId,
+                        requestId: requestId,
+                        beforeDispatch: check,
+                      )
+                    : manager.archiveTaskLink(
+                        operationId,
+                        requestId: requestId,
+                        beforeDispatch: check,
+                      ),
+              _ =>
+                taskImport
+                    ? manager.importTasks(
+                        scriptId: record['script_id']?.toString() ?? '',
+                        requestId: requestId,
+                        taskIndexes:
+                            (record['selected_task_indexes'] as List? ??
+                                    const [])
+                                .map((value) => int.tryParse(value.toString()))
+                                .whereType<int>()
+                                .toList(),
+                        enableTasks: record['enable_task'] == true,
+                        beforeDispatch: check,
+                      )
+                    : manager.linkTasks(
+                        scriptId: record['script_id']?.toString() ?? '',
+                        requestId: requestId,
+                        proxyId: record['proxy_id']?.toString() ?? '',
+                        refreshRequestId: refreshId,
+                        taskLinkRequestId: refreshId.isEmpty
+                            ? null
+                            : operationId,
+                        beforeDispatch: check,
+                      ),
+            },
+            currentViewBuilder: (_) => PanelOnlineScriptTaskRecordView(
+              manager: manager,
+              requestId: currentId,
+              taskImport: taskImport,
+              onUnauthorized: widget.onUnauthorized,
+            ),
+          ),
+        ),
+      );
+      if (!mounted || !identical(manager, widget.manager)) return;
       await _load();
     } catch (error) {
       if (!mounted) return;
@@ -1805,7 +1941,7 @@ class _TaskHistoryOperationViewState extends State<_TaskHistoryOperationView> {
                 OutlinedButton.icon(
                   onPressed: _busy || !canAct ? null : () => _action('retry'),
                   icon: const Icon(Icons.replay),
-                  label: const Text('继续原请求'),
+                  label: const Text('重新尝试'),
                 ),
               if (canArchive)
                 TextButton.icon(
@@ -1821,6 +1957,7 @@ class _TaskHistoryOperationViewState extends State<_TaskHistoryOperationView> {
   }
 
   Future<void> _confirmArchive() async {
+    final manager = widget.manager, operationId = widget.requestId;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1838,6 +1975,19 @@ class _TaskHistoryOperationViewState extends State<_TaskHistoryOperationView> {
         ],
       ),
     );
-    if (confirmed == true && mounted) await _action('archive');
+    if (confirmed != true ||
+        !mounted ||
+        !identical(manager, widget.manager) ||
+        operationId != widget.requestId ||
+        !_active ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    await _load();
+    if (mounted &&
+        identical(manager, widget.manager) &&
+        operationId == widget.requestId) {
+      await _action('archive');
+    }
   }
 }

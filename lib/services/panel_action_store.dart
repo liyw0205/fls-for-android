@@ -28,6 +28,7 @@ class PanelActionRecord {
     'script_transfer',
     'script_debug',
     'online_script_source',
+    'online_script_task',
     'environment',
     'log_cleanup',
     'backup',

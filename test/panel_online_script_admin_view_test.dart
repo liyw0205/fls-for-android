@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'panel_test_http.dart';
 import 'script_layout_support.dart';
 import 'panel_online_source_test_support.dart';
+import 'panel_online_task_test_support.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -305,7 +306,7 @@ void main() {
       );
       addTearDown(api.close);
       await openTaskOperation(tester, api, taskImport: taskImport);
-      for (final label in ['核对原请求', '继续原请求', if (taskImport) '重新加载调度器']) {
+      for (final label in ['核对原请求', '重新尝试', if (taskImport) '重新加载调度器']) {
         final button = find.ancestor(
           of: find.text(label),
           matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
@@ -318,7 +319,7 @@ void main() {
     });
 
     testWidgets(
-      '$kind queries original request after 409 and ignores an older 401',
+      '$kind separates original 409 outcome from explicit current query and ignores older 401',
       (tester) async {
         var reads = 0;
         var writes = 0;
@@ -326,7 +327,10 @@ void main() {
         final oldResponse = Completer<void>();
         final api = PanelApiClient(
           baseUrl: 'https://fls.example',
+          actionStore: const SharedPanelActionStore(),
           client: MockClient((request) async {
+            final protocol = taskProtocolRead(request);
+            if (protocol != null) return protocol;
             if (request.url.path.endsWith('-history')) {
               return utf8Response(
                 jsonEncode({
@@ -343,7 +347,22 @@ void main() {
                 '/api/online-scripts/$kind-confirm/$requestId',
               );
               return utf8Response(
-                '{"ok":false,"msg":"原操作仍在处理中","active":true}',
+                jsonEncode({
+                  'ok': false,
+                  'msg': '原操作仍在处理中',
+                  'active': true,
+                  'receipt': taskResult(
+                    taskImport ? 'import_confirm' : 'task_link_confirm',
+                    (jsonDecode(request.body) as Map)['request_id'] as String,
+                    parent: requestId,
+                    outcome: (
+                      'rejected',
+                      'not_attempted',
+                      'not_attempted',
+                      'conflict',
+                    ),
+                  ),
+                }),
                 409,
               );
             }
@@ -386,10 +405,19 @@ void main() {
         await tester.tap(find.byTooltip('刷新状态'));
         await pumpUntil(tester, () => reads == 2);
         await tester.tap(find.text('核对原请求'));
+        await pumpUntilFound(tester, find.text('原在线任务请求已拒绝'));
+        expect(reads, 2);
+        expect(writes, 1);
+        oldResponse.complete();
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        });
+        await tester.pump();
+        expect(unauthorized, 0);
+        await tapScriptControl(tester, find.text('打开当前任务记录'));
         await pumpUntilFound(tester, find.text('已完成'));
         expect(reads, 3);
         expect(writes, 1);
-        oldResponse.complete();
         await tester.runAsync(() async {
           await Future<void>.delayed(const Duration(milliseconds: 50));
         });

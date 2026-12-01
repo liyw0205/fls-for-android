@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'panel_online_source_test_support.dart';
+import 'panel_online_task_test_support.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -374,6 +375,8 @@ void main() {
           final protocol = sourceProtocolRead(request);
           if (protocol != null) return protocol;
           expect(request.headers['x-csrf-token'], 'script-csrf');
+          final taskProtocol = taskProtocolRead(request);
+          if (taskProtocol != null) return taskProtocol;
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           if (request.url.path == '/api/online-scripts/refresh') {
             expect(body, {
@@ -394,15 +397,39 @@ void main() {
               'request_id': requestId,
               'task_indexes': ['2'],
               'enable_task': true,
+              'record_result': true,
             });
+            return utf8Response(
+              jsonEncode({
+                'ok': true,
+                'receipt': taskResult('import_tasks', requestId),
+              }),
+              200,
+            );
           } else {
             expect(
               request.url.path,
               '/api/online-scripts/refresh-task-link/$historyId/task-link/demo',
             );
-            expect(body, {'request_id': requestId, 'proxy_id': 'proxy-1'});
+            expect(body, {
+              'request_id': 'd' * 32,
+              'proxy_id': 'proxy-1',
+              'record_result': true,
+              'task_link_request_id': taskParent,
+            });
           }
-          return utf8Response('{"ok":true,"request_id":"$requestId"}', 202);
+          return utf8Response(
+            jsonEncode({
+              'ok': true,
+              'receipt': taskResult(
+                'refresh_task_link',
+                'd' * 32,
+                parent: taskParent,
+                refresh: historyId,
+              ),
+            }),
+            200,
+          );
         }),
       );
       addTearDown(api.close);
@@ -417,7 +444,8 @@ void main() {
       );
       await manager.linkTasks(
         scriptId: 'demo',
-        requestId: requestId,
+        requestId: 'd' * 32,
+        taskLinkRequestId: taskParent,
         proxyId: 'proxy-1',
         refreshRequestId: historyId,
       );

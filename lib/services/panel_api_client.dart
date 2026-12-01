@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import '../models/panel_online_task_receipt.dart';
 import 'panel_credential_store.dart';
 import 'panel_action_store.dart';
 
@@ -327,6 +328,13 @@ class PanelApiClient {
     if (method != 'POST') return null;
     if (body is Map &&
         body['record_result'] == true &&
+        RegExp(
+          r'^/api/online-scripts/(?:import-tasks(?:-(?:confirm|reload|archive))?/[^/]+|task-link(?:-(?:confirm|archive))?/[^/]+|refresh-task-link/[a-f0-9]{32}/task-link/[^/]+)$',
+        ).hasMatch(route)) {
+      return 'online_script_task';
+    }
+    if (body is Map &&
+        body['record_result'] == true &&
         (route == '/api/scripts/debug-runs' ||
             RegExp(
               r'^/api/scripts/debug-runs/[a-f0-9]{32}/stop$',
@@ -460,7 +468,11 @@ class PanelApiClient {
     final installation = await fetchInstallationIdentity(
       recoveryRestoreId: recoveryRestoreId,
       beforeAcceptResponse:
-          const {'script_debug', 'online_script_source'}.contains(kind)
+          const {
+            'script_debug',
+            'online_script_source',
+            'online_script_task',
+          }.contains(kind)
           ? beforePersist
           : null,
     );
@@ -484,6 +496,7 @@ class PanelApiClient {
         'panel_time',
         'script_debug',
         'online_script_source',
+        'online_script_task',
       }.contains(kind)) {
         throw const PanelApiException('无法记录操作的面板身份，未提交操作');
       }
@@ -896,7 +909,7 @@ class PanelApiClient {
           r'^/api/scripts/(?:pull(?:/|$)|repo-pull(?:/|$)|import(?:/|$)|transfer-action-|debug-runs(?:/|$)|debug-requests/|debug-action-)',
         ).hasMatch(Uri.parse(path).path) ||
         RegExp(
-          r'^/api/online-scripts/(?:source(?:$|/)|source-action-|refresh(?:$|[/-]))',
+          r'^/api/online-scripts/(?:source(?:$|/)|source-action-|refresh(?:$|[/-])|task-action-|import-tasks(?:/|[/-])|task-link(?:/|[/-]))',
         ).hasMatch(Uri.parse(path).path) ||
         RegExp(
           r'^/api/(?:deps/|runtime/status$|install/runtime/)',
@@ -931,6 +944,7 @@ class PanelApiClient {
           'panel_time',
           'script_debug',
           'online_script_source',
+          'online_script_task',
         }.contains(requestedKind) &&
         actionStore == null) {
       throw const PanelApiException('无法保存操作记录，未提交操作');
@@ -960,6 +974,7 @@ class PanelApiClient {
               'panel_time',
               'script_debug',
               'online_script_source',
+              'online_script_task',
             }.contains(kind)
             ? () {
                 _checkSessionResponse(sessionGeneration);
@@ -1072,6 +1087,11 @@ class PanelApiClient {
           data: _errorMetadata(
             decoded,
             errorRedactValues,
+            onlineTaskRequestId:
+                requestedKind == 'online_script_task' &&
+                    !const {401, 403}.contains(response.statusCode)
+                ? (body as Map)['request_id'] as String
+                : null,
             includeTaskActionDetails: _isTaskActionPath(Uri.parse(path).path),
             includeOnlineScriptDetails: _isOnlineScriptPath(
               Uri.parse(path).path,
@@ -1258,10 +1278,25 @@ class PanelApiClient {
     bool includeProxyDetails = false,
     bool includeNotifyDetails = false,
     bool includeTaskConfigDetails = false,
+    String? onlineTaskRequestId,
   }) {
     if (payload is! Map<String, dynamic>) return null;
+    Map<String, dynamic>? taskReceipt;
+    if (onlineTaskRequestId != null) {
+      try {
+        PanelOnlineTaskReceipt.fromJson(
+          payload['receipt'],
+          onlineTaskRequestId,
+        );
+        taskReceipt = Map<String, dynamic>.unmodifiable(
+          payload['receipt'] as Map,
+        );
+      } on FormatException {
+        // Error metadata must not retain unverified server fields.
+      }
+    }
     if (payload['code'] == 'panel_storage_busy') {
-      return const {'code': 'panel_storage_busy'};
+      return {'code': 'panel_storage_busy', 'receipt': ?taskReceipt};
     }
     if (includeTaskConfigDetails) {
       return {
@@ -1320,7 +1355,7 @@ class PanelApiClient {
       }
       return result;
     }
-    final metadata = <String, dynamic>{};
+    final metadata = <String, dynamic>{'receipt': ?taskReceipt};
     final keys = <String>['saved', 'reload_required'];
     if (includeConfigDetails) {
       keys.addAll(const [
