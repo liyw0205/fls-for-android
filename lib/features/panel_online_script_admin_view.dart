@@ -80,7 +80,7 @@ class _RefreshTab extends StatefulWidget {
   State<_RefreshTab> createState() => _RefreshTabState();
 }
 
-class _RefreshTabState extends State<_RefreshTab> {
+class _RefreshTabState extends State<_RefreshTab> with WidgetsBindingObserver {
   List<Map<String, dynamic>> _proxies = const [];
   List<Map<String, dynamic>> _history = const [];
   String _proxyId = '';
@@ -88,11 +88,16 @@ class _RefreshTabState extends State<_RefreshTab> {
   bool _loading = true;
   bool _submitting = false;
   String? _pendingRefreshId;
+  int _readGeneration = 0;
+  bool _active = true;
+  TabController? _tabs;
+  Animation<double>? _coverAnimation;
 
   @override
   void didUpdateWidget(covariant _RefreshTab oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.manager != widget.manager) {
+      _readGeneration++;
       oldWidget.manager.invalidateSourceOperations();
       _pendingRefreshId = null;
       _submitting = false;
@@ -103,22 +108,85 @@ class _RefreshTabState extends State<_RefreshTab> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_load());
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final tabs = DefaultTabController.maybeOf(context);
+    if (tabs != _tabs) {
+      _tabs?.removeListener(_tabChanged);
+      _tabs = tabs;
+      tabs?.addListener(_tabChanged);
+    }
+    final animation = ModalRoute.of(context)?.secondaryAnimation;
+    if (animation != _coverAnimation) {
+      _coverAnimation?.removeStatusListener(_covered);
+      _coverAnimation = animation;
+      animation?.addStatusListener(_covered);
+    }
+  }
+
+  void _covered(AnimationStatus status) {
+    if (status == AnimationStatus.forward) {
+      _readGeneration++;
+      _loading = false;
+    }
+  }
+
+  void _tabChanged() {
+    _readGeneration++;
+    if (_tabs?.index == 0 && !_tabs!.indexIsChanging && !_submitting) {
+      unawaited(_load());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _readGeneration++;
+    setState(() {
+      _active = state == AppLifecycleState.resumed;
+      _loading = false;
+      _error = null;
+    });
+  }
+
+  @override
+  void dispose() {
+    _readGeneration++;
+    WidgetsBinding.instance.removeObserver(this);
+    _tabs?.removeListener(_tabChanged);
+    _coverAnimation?.removeStatusListener(_covered);
+    super.dispose();
+  }
+
   Future<void> _load() async {
+    final manager = widget.manager, generation = ++_readGeneration;
+    bool current() =>
+        mounted &&
+        _active &&
+        manager == widget.manager &&
+        generation == _readGeneration &&
+        ModalRoute.of(context)?.isCurrent != false &&
+        (_tabs == null || _tabs!.index == 0);
+    void check() {
+      if (!current()) throw const PanelApiException('源管理页面已变化，已忽略迟到响应');
+    }
+
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final values = await Future.wait([
-        widget.manager.fetchRefreshOptions(),
-        widget.manager.fetchRefreshHistory(limit: 10),
+        manager.fetchRefreshOptions(beforeAcceptResponse: check),
+        manager.fetchRefreshHistory(limit: 10, beforeAcceptResponse: check),
       ]);
       final proxyPayload = values[0];
       final historyPayload = values[1];
-      if (!mounted) return;
+      if (!current()) return;
       setState(() {
         _proxies = _maps(proxyPayload['proxies']);
         _history = _maps(historyPayload['items']);
@@ -128,7 +196,7 @@ class _RefreshTabState extends State<_RefreshTab> {
         _loading = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!current()) return;
       if (error is PanelApiException && error.statusCode == 401) {
         await _expire(error, routesToClose: 1);
         return;
@@ -207,134 +275,142 @@ class _RefreshTabState extends State<_RefreshTab> {
   }
 
   @override
-  Widget build(BuildContext context) => CustomScrollView(
-    slivers: [
-      SliverToBoxAdapter(
-        child: Column(
-          children: [
-            if (_error != null)
-              MaterialBanner(
-                content: Text(_error!),
-                actions: [
-                  TextButton(onPressed: _load, child: const Text('重试')),
-                ],
-              ),
-            if (_loading) const LinearProgressIndicator(minHeight: 2),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+  Widget build(BuildContext context) => !_active
+      ? const SizedBox.shrink()
+      : CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (_proxies.isNotEmpty)
-                    DropdownButtonFormField<String>(
-                      initialValue: _proxyId,
-                      isExpanded: true,
-                      itemHeight: null,
-                      decoration: const InputDecoration(labelText: '刷新代理'),
-                      selectedItemBuilder: (_) => _proxies
-                          .map(
-                            (proxy) => Text(
-                              '${proxy['name'] ?? '未命名代理'}${proxy['type'] == null || proxy['type'] == '' ? '' : ' · ${proxy['type']}'}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                  if (_error != null)
+                    MaterialBanner(
+                      content: Text(_error!),
+                      actions: [
+                        TextButton(onPressed: _load, child: const Text('重试')),
+                      ],
+                    ),
+                  if (_loading) const LinearProgressIndicator(minHeight: 2),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_proxies.isNotEmpty)
+                          DropdownButtonFormField<String>(
+                            initialValue: _proxyId,
+                            isExpanded: true,
+                            itemHeight: null,
+                            decoration: const InputDecoration(
+                              labelText: '刷新代理',
                             ),
+                            selectedItemBuilder: (_) => _proxies
+                                .map(
+                                  (proxy) => Text(
+                                    '${proxy['name'] ?? '未命名代理'}${proxy['type'] == null || proxy['type'] == '' ? '' : ' · ${proxy['type']}'}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                )
+                                .toList(),
+                            items: _proxies
+                                .map(
+                                  (proxy) => DropdownMenuItem(
+                                    value: '${proxy['id'] ?? ''}',
+                                    child: Text(
+                                      '${proxy['name'] ?? '未命名代理'}${proxy['type'] == null || proxy['type'] == '' ? '' : ' · ${proxy['type']}'}',
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (value) =>
+                                setState(() => _proxyId = value ?? ''),
                           )
-                          .toList(),
-                      items: _proxies
-                          .map(
-                            (proxy) => DropdownMenuItem(
-                              value: '${proxy['id'] ?? ''}',
-                              child: Text(
-                                '${proxy['name'] ?? '未命名代理'}${proxy['type'] == null || proxy['type'] == '' ? '' : ' · ${proxy['type']}'}',
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (value) =>
-                          setState(() => _proxyId = value ?? ''),
-                    )
-                  else
-                    const Text('未配置启用的代理，将使用直连。'),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: _loading || _submitting ? null : _start,
-                    icon: _submitting
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.sync),
-                    label: Text(
-                      _submitting
-                          ? '正在提交'
-                          : _pendingRefreshId != null
-                          ? '查询原操作结果'
-                          : '同步脚本源',
+                        else
+                          const Text('未配置启用的代理，将使用直连。'),
+                        const SizedBox(height: 12),
+                        FilledButton.icon(
+                          onPressed: _loading || _submitting ? null : _start,
+                          icon: _submitting
+                              ? const SizedBox.square(
+                                  dimension: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.sync),
+                          label: Text(
+                            _submitting
+                                ? '正在提交'
+                                : _pendingRefreshId != null
+                                ? '查询原操作结果'
+                                : '同步脚本源',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '最近同步',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: '刷新历史',
+                          onPressed: _loading ? null : _load,
+                          icon: const Icon(Icons.refresh),
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
-            const Divider(height: 1),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '最近同步',
-                      style: Theme.of(context).textTheme.titleMedium,
+            if (_history.isEmpty)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(child: Text('暂无同步记录')),
+                ),
+              )
+            else
+              SliverList.separated(
+                itemCount: _history.length,
+                separatorBuilder: (_, _) => const Divider(height: 1),
+                itemBuilder: (context, index) {
+                  final item = _history[index];
+                  final status = item['status']?.toString() ?? '未知';
+                  final running = item['running'] == true;
+                  return ListTile(
+                    leading: Icon(
+                      running ? Icons.sync : Icons.history,
+                      color: running
+                          ? Theme.of(context).colorScheme.primary
+                          : null,
                     ),
-                  ),
-                  IconButton(
-                    tooltip: '刷新历史',
-                    onPressed: _loading ? null : _load,
-                    icon: const Icon(Icons.refresh),
-                  ),
-                ],
+                    title: Text(panelOnlineScriptStatusLabel(status)),
+                    subtitle: Text(
+                      [
+                        item['updated_at']?.toString() ?? '',
+                        PanelOnlineScriptsManager.sanitizeDiagnostic(
+                          item['error']?.toString() ?? '',
+                        ),
+                      ].where((value) => value.isNotEmpty).join('\n'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _open(item),
+                  );
+                },
               ),
-            ),
           ],
-        ),
-      ),
-      if (_history.isEmpty)
-        const SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsets.all(24),
-            child: Center(child: Text('暂无同步记录')),
-          ),
-        )
-      else
-        SliverList.separated(
-          itemCount: _history.length,
-          separatorBuilder: (_, _) => const Divider(height: 1),
-          itemBuilder: (context, index) {
-            final item = _history[index];
-            final status = item['status']?.toString() ?? '未知';
-            final running = item['running'] == true;
-            return ListTile(
-              leading: Icon(
-                running ? Icons.sync : Icons.history,
-                color: running ? Theme.of(context).colorScheme.primary : null,
-              ),
-              title: Text(panelOnlineScriptStatusLabel(status)),
-              subtitle: Text(
-                [
-                  item['updated_at']?.toString() ?? '',
-                  PanelOnlineScriptsManager.sanitizeDiagnostic(
-                    item['error']?.toString() ?? '',
-                  ),
-                ].where((value) => value.isNotEmpty).join('\n'),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => _open(item),
-            );
-          },
-        ),
-    ],
-  );
+        );
 
   List<Map<String, dynamic>> _maps(Object? value) => value is List
       ? value.whereType<Map>().map(Map<String, dynamic>.from).toList()
@@ -714,6 +790,9 @@ class _RefreshJobViewState extends State<PanelOnlineScriptRefreshView>
 
   @override
   Widget build(BuildContext context) {
+    if (!_visible) {
+      return Scaffold(appBar: AppBar(title: const Text('脚本源同步状态')));
+    }
     final state = _state;
     final failures = _failures;
     return Scaffold(

@@ -228,9 +228,18 @@ class PanelOnlineScriptsManager {
     'cache_revision': cacheRevision,
   }, beforeDispatch: beforeDispatch);
 
-  Future<Map<String, dynamic>> fetchRefreshOptions() async {
+  Future<Map<String, dynamic>> fetchRefreshOptions({
+    void Function()? beforeAcceptResponse,
+  }) async {
     const path = '/api/online-scripts/refresh-options';
-    return _readMap(await _api.getJson(path), path);
+    return _readMap(
+      await _api.getJson(
+        path,
+        expectedInstallation: expectedInstallation,
+        beforeAcceptResponse: beforeAcceptResponse,
+      ),
+      path,
+    );
   }
 
   Future<Map<String, dynamic>> startRefresh({
@@ -269,11 +278,19 @@ class PanelOnlineScriptsManager {
     int limit = 10,
     int offset = 0,
     String? snapshot,
+    void Function()? beforeAcceptResponse,
   }) async {
     final query = <String, String>{'limit': '$limit', 'offset': '$offset'};
     if (snapshot != null) query['snapshot'] = snapshot;
     final path = _queryPath('/api/online-scripts/refresh-history', query);
-    return _readMap(await _api.getJson(path), path);
+    return _readMap(
+      await _api.getJson(
+        path,
+        expectedInstallation: expectedInstallation,
+        beforeAcceptResponse: beforeAcceptResponse,
+      ),
+      path,
+    );
   }
 
   Future<String> fetchRefreshLog(

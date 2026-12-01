@@ -185,4 +185,56 @@ void main() {
       expect(find.text('查询原操作结果'), findsOneWidget);
     },
   );
+
+  for (final target in ['source', 'refresh-options']) {
+    for (final status in [200, 401]) {
+      testWidgets('switching tabs rejects late $status from $target', (
+        tester,
+      ) async {
+        final release = Completer<void>();
+        var reached = false, unauthorized = 0;
+        final api = recoveryControlApi((request) async {
+          if (request.url.path.endsWith('/$target')) {
+            reached = true;
+            await release.future;
+            return controlJson({
+              'ok': status == 200,
+              'json_text': '[]',
+              'cache_revision': 'f' * 64,
+              'proxies': [],
+            }, status);
+          }
+          return controlJson({'ok': true, 'items': [], 'proxies': []});
+        });
+        addTearDown(api.close);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: PanelOnlineScriptAdminView(
+              manager: PanelOnlineScriptsManager(api),
+              onUnauthorized: (_) async {
+                unauthorized++;
+              },
+            ),
+          ),
+        );
+        if (target == 'source') {
+          await tester.tap(find.text('源 JSON'));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 350));
+        }
+        await pumpUntil(tester, () => reached);
+        await tester.tap(find.text(target == 'source' ? '源同步' : '源 JSON'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        release.complete();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+        expect(unauthorized, 0);
+        expect(api.sessionCredentials.cookie, isNotEmpty);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
 }

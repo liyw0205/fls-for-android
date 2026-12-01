@@ -107,7 +107,7 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.runAsync(() => sourceLoaded.future);
+    await pumpUntil(tester, () => sourceLoaded.isCompleted);
     await tester.pump();
 
     final editor = tester.widget<TextField>(find.byType(TextField));
@@ -122,7 +122,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('保存'));
     await tester.pump();
-    await tester.runAsync(() => putSent.future);
+    await pumpUntil(tester, () => putSent.isCompleted);
     await pumpUntilFound(tester, find.text('原源管理操作结果仍未知'));
     expect(sourceReads, 1);
     await tapScriptControl(tester, find.text('查询原操作结果'));
@@ -130,7 +130,7 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tapScriptControl(tester, find.text('读取当前缓存'));
-    await tester.runAsync(() => conflictRead.future);
+    await pumpUntil(tester, () => conflictRead.isCompleted);
     await tester.pump();
     await tester.pump();
 

@@ -1,7 +1,9 @@
 import 'package:fls_for_android/features/panel_action_recovery_view.dart';
+import 'package:fls_for_android/features/panel_online_source_operation_view.dart';
 import 'package:fls_for_android/models/panel_online_source_receipt.dart';
 import 'package:fls_for_android/services/panel_action_recovery.dart';
 import 'package:fls_for_android/services/panel_action_store.dart';
+import 'package:fls_for_android/services/panel_online_scripts_manager.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -12,6 +14,8 @@ import 'panel_control_recovery_test.dart'
 import 'panel_online_source_recovery_test.dart';
 import 'panel_test_http.dart';
 import 'script_layout_support.dart';
+import 'panel_online_source_manager_test.dart' show submitManagedSource;
+import 'panel_online_source_test_support.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -79,6 +83,53 @@ void main() {
               await tester.runAsync(() => store.load(controlPanel)),
               hasLength(1),
             );
+            expect(tester.takeException(), isNull);
+            await tester.pumpWidget(const SizedBox.shrink());
+          });
+          final operationName =
+              'source-operation-$action-${unknown ? 'unknown' : 'recorded'}-${brightness.name}-${size.width.toInt()}';
+          testWidgets('$operationName displays the production result page', (
+            tester,
+          ) async {
+            var writes = 0;
+            final api = recoveryControlApi((request) async {
+              final protocol = sourceProtocolRead(request);
+              if (protocol != null) return protocol;
+              expect(request.method, action == 'source_save' ? 'PUT' : 'POST');
+              writes++;
+              return unknown
+                  ? controlJson({'ok': false}, 503)
+                  : controlJson({
+                      'ok': true,
+                      'receipt': sourceResult(action, requestId),
+                    });
+            });
+            addTearDown(api.close);
+            final manager = PanelOnlineScriptsManager(api);
+            final key = await mountScriptLayout(
+              tester,
+              size,
+              brightness,
+              PanelOnlineSourceOperationView(
+                manager: manager,
+                requestId: requestId,
+                onUnauthorized: (_) async => fail('Unexpected logout'),
+                submit: (check) =>
+                    submitManagedSource(manager, action, beforeDispatch: check),
+                currentViewBuilder: (_) => const Scaffold(),
+              ),
+            );
+            final original = PanelOnlineSourceReceipt.fromJson(
+              sourceResult(action, requestId),
+              requestId,
+            );
+            await pumpUntilFound(
+              tester,
+              find.text(unknown ? '原源管理操作结果仍未知' : original.resultLabel),
+            );
+            expect(writes, 1);
+            await revealScriptControl(tester, find.text('查询原操作结果'));
+            await captureScriptLayout(tester, key, operationName);
             expect(tester.takeException(), isNull);
             await tester.pumpWidget(const SizedBox.shrink());
           });
