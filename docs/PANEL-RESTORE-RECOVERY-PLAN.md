@@ -1,25 +1,36 @@
 # 备份恢复与现场维护的跨重启恢复
 
-2026-12-01 清理窗口修正候选：APP `0.1.150+164` 的全部 18 份当前 HTTP 测试
+2026-12-01 最新完整配对为 APP `0d02e77ff24627beca261100f5c341f8cfeac70e` /
+`0.1.151+165` 与 FLS `9434d6500204b183bec9f54dc7eee0a44957701a` / `.8`。
+Android `46541561125` 终态成功：R1/R2 各 108 项专项、全部 2422 项、19 份固定
+后端的实际 HTTP 文件及 arm64 APK 通过，正式发布跳过。新增 48 帧基础检查和
+全部 16 张联系图有限实际审阅完成，产物与边界见[验收清单](APP-RENDERING-ACCEPTANCE.md)。
+R1/R2 六条自动化闭合，备份 15 条写入口中 11 条已配对，剩余 R3 四条；其他
+M5、全量 M6/M7、固定签名/覆盖升级和用户手测继续推进，不合并发布。
+
+历史清理窗口候选：APP `0.1.150+164` 的全部 18 份当前 HTTP 测试
 及工作流固定 FLS `a33aa1c971cbec128661f11f662c5d262260bc5b` /
 `20261201.7`（238）。新增真实 Cookie/CSRF 清理门控：租约持有期间当前恢复仍为
 `committing/active=true`，显式释放后再检查恢复终态并只发送一次调度器重载。
-三条 R1 入口仍待完整 CI/APK 和 24 帧审阅，备份剩余十条不提前扣减。
+三条 R1 入口当时待验，已由文首最终候选闭合。
 
 固定 `.7` 后端 Native `46529626646` 已全 21 jobs 成功：Linux 完整回归 1256
 passed、1 skipped、1226 subtests，备份原结果双平台各 116 项（Linux 222、Windows
 221 子用例）。Module/Desktop 实际打包成功；EXE API 限流由仅打包修正 `ffad5a1`
 及 `46530448757` 实际构建/安装验证成功，正式发布跳过。Android `46529703250`
-仍在恢复专项，无本轮完整测试、APK 和新画面审阅结论。
+终态失败：R1 专项 102 通过、6 项替换 manager 查询超时，三个实际 HTTP 通过，
+完整测试/APK 未执行。`a0469be` 驱动 widget 异步查询后六项前置回归成功；最终
+`0d02e77` 的完整专项/全量/APK 成功，未放宽原结果、精确 POST 或零当前 GET 断言。
 
 R2 后端 `9434d6500204b183bec9f54dc7eee0a44957701a` / `20261201.8`（239）
 已推 `develop`。Native `46534626746`，Module `46534626742`、Desktop
 `46534626748`、EXE `46534626757` 均终态成功，其中 Native 全 21 jobs 成功，
 正式发布跳过。存储四协议合跑 32 passed、1 平台 skipped、102 subtests；新增/相关六
 文件回归 61 passed、126 subtests，另外八个旧原生后续处理场景 8 passed、2 subtests。
-这些测试集合存在重叠，不相加为全部测试数；R2 三条及全量 Goal 尚未关闭。
+这些测试集合存在重叠，不相加为全部测试数；当时 R2 三条尚未关闭，现已由文首
+最终 APP 配对完成自动化验证，整体 Goal 继续开放。
 
-APP 工作区候选 `0.1.151+165` 已接 `backup_followup` 严格八字段 DTO、能力服务、
+APP `530da67` / `0.1.151+165` 已接 `backup_followup` 严格八字段 DTO、能力服务、
 五字段手机索引、发送前持久登记/生命周期门禁及迟到响应隔离。原生备份页和统一
 恢复页复用原结果/明确当前查询，区分安装受理、清理意图受理、资源已清理；当前
 operation_id 更换不归因原请求，丢响应不自动查询当前记录或重发。19 份当前 HTTP
@@ -27,8 +38,11 @@ operation_id 更换不归因原请求，丢响应不自动查询当前记录或�
 保持固定。新夹具自测新端八场景/旧端四场景通过：真实 Cookie/CSRF、实际 scheduler
 调用和受监管子进程、资源删除、租约释放、三种结果发布失败及跨进程清理意图。
 跨进程场景在释放 owner 前后查询同一原结果并核对字节不变；损坏当前记录后原结果
-仍可读。补充 pending/broken store、能力错误及目标混淆门禁测试。完整 Flutter
-CI/APK、新增 24 帧实际审阅及用户手测仍待完成，不提前关闭 R1/R2 三条或全量 Goal。
+仍可读。补充 pending/broken store、能力错误及目标混淆门禁测试。首轮
+`46540613968` 与中间 `46540992528` 同为 R2 专项 90/18，非法 null 输入夹具被
+推断为非空 Map，以及替换页异步未完成，造成六项类型错误和十二项等待超时。
+`0d02e77` 修正 nullable 夹具及明确等待新页控件，另使 late capability401 真正
+返回 401；十八项前置、完整专项、全量/API/APK 及本批有限画面审阅均通过。
 
 上一 APP `c2320ed` / `.149` 的 Android `46526234854` 终态失败：旧预检查专项
 54 通过、1 失败；真实备份配对在调度器重载收到意外 409，新增 R1 专项、全量测试
@@ -174,8 +188,8 @@ APP 复用当前表单与确认流程，派发前持久登记并再次核对身�
 
 ## R2 实施入口
 
-后端候选已按本节实现，APP 接入和完整平台配对尚未完成；不扩大 R1 的严格动作
-集合，也不改变 `.150` 固定后端 SHA。源码核对基线 `a33aa1c`：`_claim_restore_followup` 共用后续处理身份/
+本节已由文首 `.151` 完成自动化配对；不扩大 R1 的严格动作集合。历史源码核对
+基线 `a33aa1c`：`_claim_restore_followup` 共用后续处理身份/
 租约与有界操作记录，`_replay_restore_followup` 读取可变快照。调度器在路由内同步
 调用 `reload_scheduler`；依赖路由启动 `_run_native_restore_dependencies`，命令退出
 和清理分别在 worker 完成。清理路由既可能直接调用 `_complete_dependency_cleanup`，
@@ -207,6 +221,41 @@ manager、原生确认和独立原结果/明确当前查询。测试须覆盖跨
 Thread.start 后保存失败、实际受监管命令成功/失败、原记录损坏/删除、原 operation
 被新尝试替换、缺归档、占用/容量/confirm_retry、认证和安装身份。新旧 HTTP 配对
 核对进程退出、reader 关闭、工作目录清理及精确 POST 次数；通过后才关闭 R2 三条。
+
+## R3 实施入口
+
+后端 `f82bdabee6dbf6323c59e57e4c4a39f36da66b05` / `20261201.9`（240）已推
+`develop`，实现四条既有维护入口的独立协议。本地相关回归 117 passed、1 skipped、
+211 subtests passed；Native `46546385123`、Module `46546384970`、Desktop
+`46546385071`、EXE `46546384940` 已启动，终态及 APP 接入仍待完成，不计四条闭合。
+基线为 `9434d65`，不改变 `.151` 的固定配对。
+复用 `backup_actions` 私有存储版本 5、`maintenance-receipt/intent` 签名域，新增
+`GET /maintenance-action-capabilities` 与只读 `GET /maintenance-action-requests/<id>`。
+动作恰为 `cleanup_dependencies/recover_directories/finalize_directories/acknowledge_archive`。
+公开 `backup_maintenance` 严格九字段为
+`request_id/kind/action/state/status/restore_id/operation_id/event_id/code`：确认归档只用
+event_id，其他动作用 restore_id，只有依赖清理使用目标 operation_id；无关目标为
+null，新请求 ID 不等于任一目标。手机仍仅存原五字段索引，不持久保存版本或现场。
+
+既有维护 POST 显式增加 `record_result: true` 和新 `request_id`，目录/依赖继续要求
+原 `confirm/version`，归档确认不增加其他参数。先预留并绑定全部输入，再进入原
+锁/租约和执行器；同请求只返回独立原结果，GET 不读可变现场或补做维护。
+
+| 动作 | 本次直接证据 | 不能声称的结果 |
+| --- | --- | --- |
+| recover_directories | 实际从 prepared 回滚成功后 `completed/directories_rolled_back`，保留副本和写门禁 | 已有终态的核验不是本次回滚 |
+| finalize_directories | 本次结束未完成归档后 `completed/directory_evidence_finalized`，续办保留原意图和原字节 | 已 finalized 不是新请求结束成功 |
+| cleanup_dependencies | 发布持久意图后 `accepted/dependency_maintenance_requested`；续办已清理资源的归档为 `completed/dependency_evidence_finalized` | 受理不是资源清理完成；续办归档不证明本次清理或原安装成功 |
+| acknowledge_archive | 原锁内实际确认写入返回后 `completed/archive_maintenance_acknowledged` | 已确认或事件缺失不是本次写入成功 |
+
+缺少本次直接效果时为 `unknown/legacy_result_unavailable`；效果后独立结果保存失败
+保留 `unknown/interrupted`，不进入旧执行器异常清理或重放。实际跨进程 owner 消费
+意图后，原 accepted 不改写；原始损坏回执必须按原字节归档。
+
+原生会话对未完成 data 事务的认证仍保护性拒绝；新增测试明确断言零预留，不能因
+维护 API 可用就视为该场景 APP 可用。APP 接入前继续核对可用恢复通路，保留此前
+仅脚本事务的认证例外范围，不读取旁路凭据或放宽验证。该限制、平台 CI、严格
+APP DTO/发送门禁、原生页面、新旧 HTTP、截图与 APK 都仍属于 R3 退出条件。
 
 ## 退出验证
 

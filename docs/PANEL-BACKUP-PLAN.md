@@ -1,20 +1,25 @@
 # 备份恢复原生迁移规格
 
-当前接续 R1 恢复提交、人工确认和目录处理：APP `acca1bf` / `.150+164` 配 FLS
-`a33aa1c` / `20261201.7`（238），Native `46529626646` 已全 21 jobs 成功，Android
-`46529703250` 仍在恢复专项。三条独立原结果及 APP 原生恢复已实现，但完整 CI/APK/24 帧审阅未闭合，
-剩余十条写路径不提前扣减。`.148` 86/22 与 `.149` 54/1 的真实失败、Cookie 门禁
+当前完整配对 APP `0d02e77` / `.151+165` 与 FLS `9434d65` / `20261201.8`（239），
+Android `46541561125` 终态成功：R1/R2 各 108 项专项、全部 2422 项、19 份实际
+HTTP 文件及 APK 通过。新增 48 帧基础检查和 16 张联系图有限实际审阅完成，准确
+产物见[验收清单](APP-RENDERING-ACCEPTANCE.md)。R1/R2 六条自动化闭合，备份
+15 条写入口中 11 条已配对，剩余 R3 四条，其他 M5、全量 M6/M7 和用户手测继续。
+
+历史 `.150` 的 `46529703250` 为 R1 专项 102/6，替换 manager 查询超时已修正。
+`.148` 86/22 与 `.149` 54/1 的真实失败、Cookie 门禁
 修正和目录清理完成窗口回归，见[恢复方案](PANEL-RESTORE-RECOVERY-PLAN.md)。
 FLS EXE 仅打包跟进 `ffad5a1` / `46530448757` 已实际构建/安装成功，正式发布跳过；
-其业务源码与固定端相同。R2/R3、其他 M5、全量 M6/M7 与用户手测继续推进。
+其业务源码与当时固定端相同。
 
 R2 后端 `9434d65` / `.8` 已由 Native `46534626746` 全 21 jobs 和三实际打包
-`46534626742`/`46534626748`/`46534626757` 成功验证，正式发布跳过。APP 工作区
-候选 `.151+165` 已接调度器重载、依赖安装受理和依赖清理的独立八字段原结果，
+`46534626742`/`46534626748`/`46534626757` 成功验证，正式发布跳过。APP
+`.151+165` 已接调度器重载、依赖安装受理和依赖清理的独立八字段原结果，
 手机仍只存五字段；原生页面区分原次结果和明确读取的当前后续处理。19 份当前
 HTTP 测试固定 `.8`，后续旧协议固定 `a33aa1c`。隔离夹具新端八场景/旧端四场景
-自测通过，包含跨进程清理受理后实际完成仍保留原 accepted；Flutter CI/APK 和
-24 帧审阅未完成，不扣减 R2 三条，十条未关闭范围及全量验收门槛不变。
+自测通过，包含跨进程清理受理后实际完成仍保留原 accepted。首轮 `46540613968`
+及中间 `46540992528` 同为 90/18，夹具类型和页面等待修正后最终完整 CI/APK 和
+24 帧有限审阅通过，R2 三条自动化闭合，全量验收门槛不变。
 
 ## M5：预检查上传与取消配对通过
 
@@ -196,17 +201,18 @@ Linux 完整 1255 passed、1 skipped、1222 subtests、2 个既有 warnings；Li
 ### 全部写入口核对
 
 以 `6efd7df` 的 `fls_manager/routes/backup/native_api.py` 实际 POST 注册为准，共 15 条写入口。
-创建、删除、创建作业取消及预检查上传/取消五条已完整自动化配对；以下 10 条仍须补齐 M5。
+创建、删除、创建作业取消及预检查上传/取消五条先行配对；以下十条中 R1/R2 六条
+已由文首 `.151` 完成自动化配对，后四条 R3 仍须补齐 M5。
 表内路径省略 `/api/backup/native`，`id` 为资源身份，不能直接充当每次写入身份。
 
-| 剩余入口 | 当前实现与必须补齐的边界 |
+| 后续入口 | 当前实现与必须保留的边界 |
 | --- | --- |
-| `/restores` | `request_id` 绑定预检查/摘要/范围/依赖确认；复用持久目录事务与 worker，在直接提交/完成处记录，不根据可变 restore 状态回填 |
-| `/restores/<id>/resolve` | `outcome/confirm` 人工核对写原回执；需独立核对 ID，只证明该次人工声明保存，不证明自动恢复成功 |
-| `/restores/<id>/recover-directories` | `confirm` 后执行 `backup_commit.recover/finish` 与可能的启动核对；需独立执行 ID，原事务已不存在不能补算本次执行成功 |
-| `/restores/<id>/scheduler-reload` | `operation_id/confirm_retry` 与 `_claim_restore_followup`；需将当前调度器/可变 operations 与本次 reload 的直接成功/失败证据分开 |
-| `/restores/<id>/dependencies` | 同一 claim helper 启动受监管 worker；受理、命令退出与资源清理结果分开，复用监督器，不能由当前依赖版本或输出猜测 |
-| `/restores/<id>/dependencies/cleanup` | 当前 `operation_id` 标识原安装；清理须独立新 ID，受理与资源实际清理分开，不能将 resources_cleaned 当安装成功 |
+| `/restores` | R1 已配对：绑定预检查/摘要/范围/确认，受理来自本次实际线程启动，不根据可变 restore 状态回填 |
+| `/restores/<id>/resolve` | R1 已配对：独立核对 ID 只证明该次人工声明保存，不证明自动恢复成功 |
+| `/restores/<id>/recover-directories` | R1 已配对：独立执行 ID 绑定直接 recover/finish 证据，事务不存在不补算执行成功 |
+| `/restores/<id>/scheduler-reload` | R2 已配对：本次实际调度器成功/失败与当前可变 operations 分开 |
+| `/restores/<id>/dependencies` | R2 已配对：实际线程受理与命令结果分开，不由当前依赖版本或输出猜测 |
+| `/restores/<id>/dependencies/cleanup` | R2 已配对：独立新请求 ID 保留原安装 operation_id，意图受理与资源清理分开，不将清理当作安装成功 |
 | `/dependency-maintenance/<id>/<operation_id>/cleanup` | 版本确认后 `dependency_maintenance.request_cleanup` 和异步监管/归档；复用持久维护意图，记录本次清理/归档证据，不把旧 finalized 补算成新请求结果 |
 | `/directory-maintenance/<id>/recover` | `confirm/version` 校验后执行持久目录恢复，保留副本；新独立动作 ID，不根据后来目录状态推断本次恢复 |
 | `/directory-maintenance/<id>/finalize` | `directory_evidence.prepare/finalize`，可能继续原归档意图；须将明确继续动作与原完成证据分开，禁止未知时后台重发 |
