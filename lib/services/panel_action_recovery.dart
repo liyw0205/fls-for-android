@@ -6,6 +6,7 @@ import '../models/panel_notify_delivery.dart';
 import '../models/panel_task_save.dart';
 import '../models/panel_script_file_receipt.dart';
 import '../models/panel_script_debug_receipt.dart';
+import '../models/panel_online_source_receipt.dart';
 import '../models/panel_script_rename_receipt.dart';
 import '../models/panel_directory_delete.dart';
 import '../models/panel_script_transfer_receipt.dart';
@@ -50,6 +51,7 @@ class PanelActionReceipt {
     this.control,
     this.time,
     this.scriptDebug,
+    this.onlineSource,
   });
 
   final PanelActionRecord record;
@@ -80,6 +82,7 @@ class PanelActionReceipt {
   final PanelControlResult? control;
   final PanelTimeJob? time;
   final PanelScriptDebugReceipt? scriptDebug;
+  final PanelOnlineSourceReceipt? onlineSource;
   final List<({String targetId, String status})> results;
 
   factory PanelActionReceipt.fromJson(Object? value, PanelActionRecord record) {
@@ -87,6 +90,19 @@ class PanelActionReceipt {
       throw const FormatException('原操作查询响应无效');
     }
     final row = value['receipt'];
+    if (record.kind == 'online_script_source') {
+      final source = PanelOnlineSourceReceipt.fromJson(row, record.requestId);
+      return PanelActionReceipt(
+        record: record,
+        state: source.status == 'unknown' ? 'unknown' : source.state,
+        saved: source.action == 'source_save' && source.status == 'saved'
+            ? true
+            : null,
+        results: const [],
+        action: source.action,
+        onlineSource: source,
+      );
+    }
     if (record.kind == 'script_debug') {
       final debug = PanelScriptDebugReceipt.fromJson(row, record.requestId);
       return PanelActionReceipt(
@@ -510,6 +526,7 @@ class PanelActionRecoveryManager {
           'panel_control',
           'panel_time',
           'script_debug',
+          'online_script_source',
         }.contains(record.kind)
         ? api.captureMutationDispatch()
         : null;
@@ -526,6 +543,8 @@ class PanelActionRecoveryManager {
       'task' => '/api/task/requests/${record.requestId}',
       'script_debug' =>
         '/api/scripts/debug-action-requests/${record.requestId}',
+      'online_script_source' =>
+        '/api/online-scripts/source-action-requests/${record.requestId}',
       'source_job' => '/api/about/native/source-jobs/${record.requestId}',
       'panel_control' =>
         '/api/about/native/control-requests/${record.requestId}',
@@ -564,7 +583,10 @@ class PanelActionRecoveryManager {
     String? installation;
     try {
       installation = await api.fetchInstallationIdentity(
-        beforeAcceptResponse: record.kind == 'script_debug' ? check : null,
+        beforeAcceptResponse:
+            const {'script_debug', 'online_script_source'}.contains(record.kind)
+            ? check
+            : null,
       );
     } on PanelApiException catch (error) {
       check();

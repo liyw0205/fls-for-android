@@ -302,6 +302,16 @@ class PanelApiClient {
 
   String? _actionKind(String method, String path, Object? body) {
     final route = Uri.parse(path).path;
+    if (body is Map &&
+        body['record_result'] == true &&
+        (method == 'PUT' && route == '/api/online-scripts/source' ||
+            method == 'POST' &&
+                (route == '/api/online-scripts/refresh' ||
+                    RegExp(
+                      r'^/api/online-scripts/refresh-(?:retry|confirm|recover)/[a-f0-9]{32}$',
+                    ).hasMatch(route)))) {
+      return 'online_script_source';
+    }
     if ({'POST', 'PUT', 'DELETE'}.contains(method) &&
         route == '/api/scripts/file' &&
         body is Map &&
@@ -449,7 +459,10 @@ class PanelApiClient {
     }
     final installation = await fetchInstallationIdentity(
       recoveryRestoreId: recoveryRestoreId,
-      beforeAcceptResponse: kind == 'script_debug' ? beforePersist : null,
+      beforeAcceptResponse:
+          const {'script_debug', 'online_script_source'}.contains(kind)
+          ? beforePersist
+          : null,
     );
     beforePersist?.call();
     if (installation == null) {
@@ -470,6 +483,7 @@ class PanelApiClient {
         'panel_control',
         'panel_time',
         'script_debug',
+        'online_script_source',
       }.contains(kind)) {
         throw const PanelApiException('无法记录操作的面板身份，未提交操作');
       }
@@ -679,7 +693,18 @@ class PanelApiClient {
     String path,
     Object? body, {
     void Function()? beforeSend,
-  }) => _sendJson('PUT', path, body: body, beforeSend: beforeSend);
+    void Function()? beforeAcceptResponse,
+    void Function()? onDispatch,
+    String? expectedInstallation,
+  }) => _sendJson(
+    'PUT',
+    path,
+    body: body,
+    beforeSend: beforeSend,
+    beforeAcceptResponse: beforeAcceptResponse,
+    onDispatch: onDispatch,
+    expectedInstallation: expectedInstallation,
+  );
 
   Future<Object?> deleteJson(
     String path,
@@ -871,6 +896,9 @@ class PanelApiClient {
           r'^/api/scripts/(?:pull(?:/|$)|repo-pull(?:/|$)|import(?:/|$)|transfer-action-|debug-runs(?:/|$)|debug-requests/|debug-action-)',
         ).hasMatch(Uri.parse(path).path) ||
         RegExp(
+          r'^/api/online-scripts/(?:source(?:$|/)|source-action-|refresh(?:$|[/-]))',
+        ).hasMatch(Uri.parse(path).path) ||
+        RegExp(
           r'^/api/(?:deps/|runtime/status$|install/runtime/)',
         ).hasMatch(Uri.parse(path).path) ||
         RegExp(r'^/api/logs/cleanup(?:/|$)').hasMatch(Uri.parse(path).path) ||
@@ -902,6 +930,7 @@ class PanelApiClient {
           'panel_control',
           'panel_time',
           'script_debug',
+          'online_script_source',
         }.contains(requestedKind) &&
         actionStore == null) {
       throw const PanelApiException('无法保存操作记录，未提交操作');
@@ -930,6 +959,7 @@ class PanelApiClient {
               'panel_control',
               'panel_time',
               'script_debug',
+              'online_script_source',
             }.contains(kind)
             ? () {
                 _checkSessionResponse(sessionGeneration);

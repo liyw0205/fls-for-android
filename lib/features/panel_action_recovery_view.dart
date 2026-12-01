@@ -209,6 +209,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
     'script_directory_delete' => '目录删除',
     'script_transfer' => '脚本拉取、导入与取消',
     'script_debug' => '脚本调试启动与停止',
+    'online_script_source' => '脚本源管理',
     'environment' => '运行环境操作',
     'log_cleanup' => '日志清理与现场核对',
     'backup' => '备份创建、删除与取消',
@@ -377,6 +378,8 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                         Text(
                           receipt == null
                               ? '待核对'
+                              : receipt.onlineSource != null
+                              ? '已读取原源管理回执'
                               : receipt.scriptDebug != null
                               ? '已读取原调试回执'
                               : receipt.time != null
@@ -397,6 +400,15 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                             ),
                           ),
                         if (receipt != null) ...[
+                          if (receipt.onlineSource case final source?) ...[
+                            Text(source.actionLabel),
+                            Text(source.resultLabel),
+                            Text(source.explanation),
+                            if (source.refreshRequestId case final refresh?)
+                              SelectableText('刷新请求：$refresh'),
+                            if (source.originalRequestId case final original?)
+                              SelectableText('关联原刷新：$original'),
+                          ],
                           if (receipt.scriptDebug case final debug?)
                             PanelScriptDebugOriginal(
                               receipt: debug,
@@ -809,6 +821,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                           if (record.kind == 'config_apply')
                             const Text('本次仅应用此前已保存的配置')
                           else if (receipt.saved != null &&
+                              receipt.onlineSource == null &&
                               receipt.scriptFile == null &&
                               receipt.scriptRename == null)
                             Text(receipt.saved! ? '原操作已保存' : '原操作未保存'),
