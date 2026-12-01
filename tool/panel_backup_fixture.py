@@ -3,6 +3,7 @@
 import argparse
 import contextlib
 import hashlib
+import inspect
 import io
 import json
 from pathlib import Path
@@ -124,16 +125,34 @@ def main():
         if hasattr(native, "backup_commit"):
             finish_restore = native.backup_commit.finish
 
-            def finish_with_gate(base_dir, request_id):
+            def wait_restore_cleanup(request_id):
                 with fault_lock:
                     gate = restore_cleanup_gates.get(request_id)
                 if gate is not None and threading.current_thread().name.startswith("backup-native-restore-"):
                     gate["entered"].set()
                     if not gate["release"].wait(15):
                         raise RuntimeError("fixture restore cleanup gate timed out")
-                return finish_restore(base_dir, request_id)
 
-            stack.enter_context(patch.object(native.backup_commit, "finish", finish_with_gate))
+            commit_access = getattr(native, "_native_restore_commit_access", None)
+            if commit_access is not None and "recovery" in inspect.signature(commit_access).parameters:
+                @contextlib.contextmanager
+                def access_with_gate(*, recovery=False):
+                    if recovery:
+                        with native.RESTORE_LOCK:
+                            active = list(native.RESTORE_ACTIVE)
+                        if len(active) != 1:
+                            raise AssertionError("fixture cleanup owner is not unique")
+                        wait_restore_cleanup(active[0])
+                    with commit_access(recovery=recovery):
+                        yield
+
+                stack.enter_context(patch.object(native, "_native_restore_commit_access", access_with_gate))
+            else:
+                def finish_with_gate(base_dir, request_id):
+                    wait_restore_cleanup(request_id)
+                    return finish_restore(base_dir, request_id)
+
+                stack.enter_context(patch.object(native.backup_commit, "finish", finish_with_gate))
 
         dependency_runs = []
         if hasattr(native, "DependencyProcess"):
