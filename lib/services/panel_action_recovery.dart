@@ -563,7 +563,9 @@ class PanelActionRecoveryManager {
     };
     String? installation;
     try {
-      installation = await api.fetchInstallationIdentity();
+      installation = await api.fetchInstallationIdentity(
+        beforeAcceptResponse: record.kind == 'script_debug' ? check : null,
+      );
     } on PanelApiException catch (error) {
       check();
       if (error.statusCode != 503 ||

@@ -241,7 +241,7 @@ class PanelApiClient {
     String? recoveryRestoreId,
     void Function()? beforeAcceptResponse,
   }) {
-    if (recoveryRestoreId != null) {
+    if (recoveryRestoreId != null || beforeAcceptResponse != null) {
       return _fetchInstallationIdentity(
         recoveryRestoreId: recoveryRestoreId,
         beforeAcceptResponse: beforeAcceptResponse,
@@ -449,6 +449,7 @@ class PanelApiClient {
     }
     final installation = await fetchInstallationIdentity(
       recoveryRestoreId: recoveryRestoreId,
+      beforeAcceptResponse: kind == 'script_debug' ? beforePersist : null,
     );
     beforePersist?.call();
     if (installation == null) {

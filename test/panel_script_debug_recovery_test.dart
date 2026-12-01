@@ -13,7 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'panel_action_recovery_test.dart'
     show installationId, installationResponse, requestId;
 import 'panel_control_recovery_test.dart'
-    show recoveryControlApi, controlJson, controlPanel;
+    show recoveryControlApi, controlJson, controlPanel, controlSession;
 import 'panel_time_recovery_test.dart' show TimeGateStore;
 
 const debugTarget = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
@@ -382,6 +382,78 @@ void main() {
         );
       },
     );
+  }
+
+  for (final phase in ['submit', 'original']) {
+    for (final action in ['start', 'stop']) {
+      for (final status in [200, 401]) {
+        test(
+          '$action $phase ignores installation late $status before accepting session fields',
+          () async {
+            if (phase == 'original') {
+              await const SharedPanelActionStore().add(debugRecord());
+            }
+            final response = Completer<http.Response>(),
+                entered = Completer<void>();
+            final calls = <String>[];
+            final api = recoveryControlApi((request) async {
+              calls.add('${request.method} ${request.url.path}');
+              if (request.url.path.endsWith('/debug-action-capabilities')) {
+                return controlJson(debugCapabilities());
+              }
+              expect(request.url.path.endsWith('/installation'), isTrue);
+              entered.complete();
+              return response.future;
+            });
+            addTearDown(api.close);
+            final manager = PanelScriptDebugManager(api);
+            final pending = expectLater(
+              phase == 'submit'
+                  ? submitDebug(manager, action)
+                  : manager.original(requestId),
+              throwsA(
+                isA<PanelApiException>().having(
+                  (e) => e.statusCode,
+                  'ignored response',
+                  isNull,
+                ),
+              ),
+            );
+            await entered.future;
+            manager.invalidate();
+            final body = controlJson({
+              if (status == 200)
+                ...jsonDecode(utf8.decode(installationResponse().bodyBytes))
+                    as Map<String, dynamic>
+              else
+                'ok': false,
+              'csrf_token': 'stale-installation-csrf',
+            }, status).bodyBytes;
+            response.complete(
+              http.Response.bytes(
+                body,
+                status,
+                headers: {
+                  'set-cookie': 'fls_native_session=stale-installation',
+                },
+              ),
+            );
+            await pending;
+            expect(api.sessionCredentials.cookie, controlSession.cookie);
+            expect(api.sessionCredentials.csrfToken, controlSession.csrfToken);
+            expect(calls.where((call) => call.startsWith('POST')), isEmpty);
+            expect(
+              calls.where((call) => call.contains('/debug-action-requests/')),
+              isEmpty,
+            );
+            expect(
+              await const SharedPanelActionStore().load(controlPanel),
+              hasLength(phase == 'original' ? 1 : 0),
+            );
+          },
+        );
+      }
+    }
   }
 
   test(
