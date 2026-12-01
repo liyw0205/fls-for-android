@@ -223,13 +223,10 @@ class PanelOnlineScriptsManager {
     required String jsonText,
     required String cacheRevision,
     void Function()? beforeDispatch,
-  }) => _sourceWrite(
-    'source_save',
-    requestId,
-    '/api/online-scripts/source',
-    {'json_text': jsonText, 'cache_revision': cacheRevision},
-    beforeDispatch: beforeDispatch,
-  );
+  }) => _sourceWrite('source_save', requestId, '/api/online-scripts/source', {
+    'json_text': jsonText,
+    'cache_revision': cacheRevision,
+  }, beforeDispatch: beforeDispatch);
 
   Future<Map<String, dynamic>> fetchRefreshOptions() async {
     const path = '/api/online-scripts/refresh-options';
@@ -240,13 +237,9 @@ class PanelOnlineScriptsManager {
     required String requestId,
     String proxyId = '',
     void Function()? beforeDispatch,
-  }) => _sourceWrite(
-    'refresh',
-    requestId,
-    '/api/online-scripts/refresh',
-    {'proxy_id': proxyId},
-    beforeDispatch: beforeDispatch,
-  );
+  }) => _sourceWrite('refresh', requestId, '/api/online-scripts/refresh', {
+    'proxy_id': proxyId,
+  }, beforeDispatch: beforeDispatch);
 
   Future<Map<String, dynamic>> fetchRefreshState(
     String requestId, {
