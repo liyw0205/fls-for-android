@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:fls_for_android/features/panel_online_script_admin_view.dart';
+import 'package:fls_for_android/features/panel_online_source_operation_view.dart';
 import 'package:fls_for_android/services/panel_api_client.dart';
 import 'package:fls_for_android/services/panel_online_scripts_manager.dart';
 import 'package:fls_for_android/services/panel_action_store.dart';
@@ -229,7 +230,12 @@ void main() {
     await openRefresh(tester, api);
     await tester.tap(find.text('核对结果'));
     await pumpUntilFound(tester, find.text('原源管理操作结果仍未知'));
-    await tester.tap(find.text('查询原操作结果'));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(PanelOnlineSourceOperationView),
+        matching: find.text('查询原操作结果'),
+      ),
+    );
     await pumpUntilFound(tester, find.text('原源管理请求已拒绝'));
     expect(reads, 1);
     expect(writes, 1);
@@ -273,7 +279,12 @@ void main() {
       await tester.tap(find.text('明确重试'));
       await pumpUntilFound(tester, find.text('原源管理操作结果仍未知'));
       expect(childReads, 0);
-      await tester.tap(find.text('查询原操作结果'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(PanelOnlineSourceOperationView),
+          matching: find.text('查询原操作结果'),
+        ),
+      );
       await pumpUntil(tester, () => childReads == 1);
       await pumpUntilFound(tester, find.text('操作：$childId'));
       expect(writes, 1);

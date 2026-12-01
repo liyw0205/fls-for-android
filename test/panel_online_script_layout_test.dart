@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:fls_for_android/features/panel_online_script_admin_view.dart';
 import 'package:fls_for_android/features/panel_online_scripts_view.dart';
+import 'package:fls_for_android/features/panel_online_source_operation_view.dart';
 import 'package:fls_for_android/features/panel_script_debug_view.dart';
 import 'package:fls_for_android/features/panel_script_import_view.dart';
 import 'package:fls_for_android/services/panel_api_client.dart';
@@ -250,7 +251,13 @@ void main() {
         await tapScriptControl(tester, find.text('保存'));
         await pumpUntilFound(tester, find.text('原源管理操作结果仍未知'));
         expect(reads, 1);
-        await tapScriptControl(tester, find.text('查询原操作结果'));
+        await tapScriptControl(
+          tester,
+          find.descendant(
+            of: find.byType(PanelOnlineSourceOperationView),
+            matching: find.text('查询原操作结果'),
+          ),
+        );
         await pumpUntilFound(tester, find.text('原源管理请求已拒绝'));
         await tester.pageBack();
         await tester.pumpAndSettle();
