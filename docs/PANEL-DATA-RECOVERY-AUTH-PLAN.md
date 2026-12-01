@@ -1,9 +1,28 @@
 # 未完成 data 事务的原生认证恢复
 
 本方案接续 [恢复与现场维护](PANEL-RESTORE-RECOVERY-PLAN.md) 的 R3 退出条件。
-当前产品未实现本方案：prepared data 事务仍返回 `panel_storage_busy`，不能把
-scripts-only 的真实 HTTP 成功计为 data 场景成功。两仓仅开发 `develop`；完成本批
-后仍继续其他 M5、全量 M6/M7、固定签名、覆盖升级和用户手测。
+后端 `ed1bd00` / `20261201.11` 已完成提交前授权签发，Native `46565122582`
+终态 22/22 成功，三个实际打包成功。接续受限请求认证已提交并推送
+`6987647f07f02d6894399d9ef29e19294d7f2e38` / `20261201.12`（243）；APP
+产品仍为 `1abae2d` / `.153+167`，当前 20 份实际 HTTP 固定 `17311bb`，尚未接入
+独立恢复导航或与新端配对。不能把 scripts-only 成功计为 data 场景完成。两仓仅
+开发 `develop`；完成本批后仍继续其他 M5、全量 M6/M7、固定签名、覆盖升级和手测。
+
+## 后端实现检查点
+
+`.12` 新增请求级受限认证，明确 10 GET/3 POST 白名单、目标选择请求头、签名
+原结果目标验证、绑定现场的过滤分页和整请求租约。普通认证优先；普通业务嵌套
+访问仍拒绝。登记锁内再次核对授权和现场版本，恢复执行器复用已有租约。
+
+本地扩展回归 153 passed、2 平台 skipped、228 subtests；最终恢复/维护/API
+四文件回归 86 passed、196 subtests，JUnit 已保存。测试集重叠，不能相加。
+[Native 46572395810](https://github.com/liyw0205/fls/actions/runs/46572395810)
+已终态 22/22 成功，准确 SHA 为上述 `6987647`；新增授权专项 Linux 26 passed/76 subtests，Windows
+23 passed/3 skipped/74 subtests，均已成功。三次实际打包均成功，正式发布跳过：
+[Module](https://github.com/liyw0205/fls/actions/runs/46572395797)、
+[Desktop](https://github.com/liyw0205/fls/actions/runs/46572395846)、
+[EXE](https://github.com/liyw0205/fls/actions/runs/46572395789)。这些证据只属于后端，
+不证明现有 APP 能在 data 事务中断后完成恢复导航或操作。
 
 ## 已确认的执行路径
 
@@ -91,6 +110,14 @@ ID，不能拿它直接比较恢复 ID；必须先验证回执协议、签名、
 首次提交的原结果允许读取，是为了让 APP 从五字段索引确定原恢复 ID；不授予再次
 提交恢复或人工声明结果的权限。
 
+无 URL 目标的安装身份、静态能力和列表请求，使用 `X-FLS-Recovery-Restore`
+携带已知原恢复 ID，服务端只做该 ID 的有界授权读取，不扫描授权目录。单项和
+POST 从 URL 取目标；独立原结果从已验证的签名 v3/v5 回执取 `restore_id`，不能
+把动作请求 ID 当成目标。若同时提供该请求头，必须与解析目标完全相同。该 ID
+是现有公开标识，不是凭据，也不增加手机五字段持久索引。仅有动作记录时，APP
+先直接查询该原结果，再以目标 ID 查询安装身份，核对原记录的安装身份后接纳
+结果；这条特定恢复流程不得复用先查安装身份的普通路径或污染普通安装缓存。
+
 APP 的 `PanelBackupView._load` 会并发读取能力、普通备份文件和作业，再读取归档
 维护与恢复历史。不能通过开放 `/files`、`/jobs` 或归档维护来迁就这个页面。统一
 原操作记录页、独立目录现场页应共用已有模型，提供直接进入受限恢复的路径；普通
@@ -106,6 +133,12 @@ manager 能调用 POST，便算 APP 重开后的完整恢复可用。
 也会取同一进程租约，实施时复用同一已持有租约，禁止外层持锁后让内层重复取锁。
 普通请求的既有锁序与兼容协议另做回归；授权失败、owner 活跃或身份变化均不得
 新增独立请求、移动目录或执行结束操作。
+
+受限请求持有恢复进程和独占目录租约直到请求结束，三个执行器复用该租约；GET
+不写 owner 元数据，不将自身租约误报成仍活跃的原作业。请求内部的普通业务读写
+仍被显式拒绝，不能因持独占租约自动获得配置或会话访问权。独立回执登记可能
+等待其他进程，因此还须在登记锁内及发布 prepared 回执前重新核对授权和版本，
+覆盖等待期间过期或对象变化。受限 POST 要求独立回执协议，不能退到无记录旧写入。
 
 提交前签发的具体挂接点是 `backup_commit._commit`：完整 prepared journal 发布
 之后、第一条 `_rename` 之前。身份快照在已验证 HTTP 请求结束前捕获，worker 不
@@ -134,3 +167,24 @@ manager 能调用 POST，便算 APP 重开后的完整恢复可用。
 5. 新增 data HTTP 夹具的正常、丢响应、效果后原结果保存失败、孤立坏回执与旧版
    路径；Linux/Windows 完整后端、APP 全测试/确切 SHA 配对/APK、浅深窄宽大字
    画面实际审阅通过后再关闭 R3 的 data 认证限制。此文档本身不构成完成证据。
+
+## APP 接续实码位置
+
+- `PanelActionRecoveryManager.query` 目前先调用 `fetchInstallationIdentity()`，
+  故仅有 Cookie 和手机索引时仍会在读取原结果前被阻断。为恢复/现场维护记录新增
+  明确受限查询路径：先验证原结果协议与原请求 ID、取得目标，再带目标查询安装
+  身份并核对索引。不得给其他类型恢复记录套用这种顺序。
+- `PanelApiClient.getJson`、`_sendJson` 和安装身份读取需要逐请求的可选恢复 ID；
+  仅传给明确恢复请求，验证 32 位 ID，并继续使用原 Cookie/CSRF、会话 generation、
+  安装绑定和迟到响应检查。禁止通过 API 客户端的全局可变目标影响其他页面。
+- 复用 `PanelBackupOriginalView.restore` 的原结果/明确当前查询与已有目录现场
+  模型；新增独立恢复页面，不调用 `PanelBackupView._load` 的普通文件/作业列表。
+  `PanelActionRecoveryView` 的 restore/followup 两处 `onOpenRestore` 转场均需替换。
+  followup 本身不属于受限查询白名单，正常认证不可用时明确保留未知状态。
+- `PanelBackupRestoreActions.prepare` 和 `PanelBackupMaintenanceActions.prepare`
+  严格检查完整静态协议动作集合；后端继续返回完整协议能力，权限由精确端点和
+  绑定上下文限制。独立页面只呈现当前获准的查询、确认回滚或结束动作。
+- `PanelTasksView` 的管理/原操作记录入口在普通任务 503 后仍须可达，真实 HTTP
+  点击覆盖 APP 重建、原结果到当前现场转场、原回执缺失/损坏、过期/旧端限制、
+  前后台/页面遮盖/会话更换、结果丢失以及禁止自动重发。保持 20 份旧配对基线，
+  新增固定新端的 data 夹具，完整配对通过后才更新当前 pin 与 APP 版本证据。
