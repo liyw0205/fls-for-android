@@ -2,6 +2,41 @@
 
 当前候选和发布剩余事项见[合并发布状态](RELEASE-READINESS.md)。以下各批的工作流、签名和截图证据绑定各自提交。
 
+## 2026-12-03 HTML 文档原生渲染
+
+`.175+189` / `0c71197` 将在线脚本详情中的 HTML 源码显示改为 Flutter 原生
+文档：标题、列表、引用、表格、代码复制，安全 HTTPS 相对链接及显式章节 ID。
+不执行 HTML/JS、不提交表单或自动加载远程图片；输入、DOM 数量和深度有界。
+新增转换语义/资源过滤/边界测试、四项组件流程及浅深色×四视口×双倍字号
+八项真实目录到 HTML 详情流程，产出 24 帧。原 Markdown 流程继续通过。
+[Android 46929877226](https://github.com/liyw0205/fls-for-android/actions/runs/46929877226)
+已终态 success：4487 项完整测试、28 组 221 项统一后端 HTTP 零跳过、格式/analyze、
+APK 与版本日志上传通过。完整日志无 RenderFlex、测试失败或 hit-test 警告。
+
+UI [15636825794](https://github.com/liyw0205/fls-for-android/actions/runs/46929877226/artifacts/15636825794)
+已下载，159,839,899 bytes，ZIP SHA-256
+`726e8ecf8735cf7badb95529d83493ab8522d68c9f924e36196f6bd2c778dfa2`，
+到期 `2026-12-16T17:23:59Z`。digest、CRC、准确 24 帧、尺寸/解码/非空通过。
+8 张联系图全部实际查看，所查标题、表格、代码复制和底部安装按钮无明显重叠。
+320 宽标题自然换行；窄屏代码/表格可横滚，900 横屏纵向滚动取景未包含全部正文，
+1280 联系图经过缩放。该批未点击安装，不证明真实外链、系统键盘或全量 M6 验收。
+
+APK [15635695844](https://github.com/liyw0205/fls-for-android/actions/runs/46929877226/artifacts/15635695844)
+已下载，ZIP 11,978,409 bytes，SHA-256
+`4b77269debef218dd076cc1e267202845af1de025fe670304a5937893df9402a`，
+到期 `2026-12-16T17:27:54Z`。实际 APK SHA-256
+`1b85cbb99be2c70dd3434b490265ba5a4abda7fa806e3de77f106a94a4bf2fd8`。
+aapt 核对 `top.fls.fls_for_android` / `0.1.175` / 189、min24/target35；
+apksigner 校验通过，公开证书仍 Android Debug，SHA-256
+`b1e5ee3fc808af17b23fe939900365b7c9c3743dd79eca50436baa7d0dbe490c`，
+与旧正式版不符，未安装或接触私钥。
+
+[版本日志 15636256538](https://github.com/liyw0205/fls-for-android/actions/runs/46929877226/artifacts/15636256538)
+已下载并核对 ZIP digest
+`23970c2f738ba6bdd4a63b7b6f2ab5578ab1d622a3b0f97ffb9dff8a85c5a73d`，
+到期 `2026-12-16T17:27:56Z`。日志从 `v0.1.30+35` 至 `0c71197`。
+两仓保持 develop；全量 M6/M7、兼容签名、覆盖升级和用户手测未关闭。
+
 ## 2026-12-02 开发包复核
 
 管理入口联动跟进 `6ae0966bc444485008debbdd794323db0a3f4d6e` 的

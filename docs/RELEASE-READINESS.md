@@ -1,6 +1,6 @@
 # 合并发布状态
 
-2026-12-03：可以提供已验证的 `.174` 开发 APK 手测，尚不合并两个 `develop` 到 `main`。
+2026-12-03：可以提供已验证的 `.175` 开发 APK 手测，尚不合并两个 `develop` 到 `main`。
 面板主要业务已有 Flutter 原生入口及前后端自动化配对。剩余工作是最终界面验收、
 正式签名和真机更新链路，不能将单个开发工作流成功等同于正式交付。
 
@@ -12,18 +12,25 @@
 | APP 上一成功包 | `e251a86` / `0.1.173+187` | 七项数据保留/生命周期专项、4422 项完整测试、28 组 221 项真实 HTTP（零跳过）、arm64 APK 成功 |
 | APP 产品实现 | `fb0a6d6` / `0.1.174+188` | 40 项同步布局专项、4462 项完整测试、28 组 221 项真实 HTTP（零跳过）、APK 与版本日志上传全部成功 |
 | APP 最新测试跟进包 | `6ae0966` / `0.1.174+188` | 16 项工作区流程、4470 项完整测试、28 组 221 项真实 HTTP（零跳过）、APK 与版本日志上传全部成功；产品源码不变 |
+| APP 最新产品候选 | `0c71197` / `0.1.175+189` | HTML 文档原生排版；4487 项完整测试、28 组 221 项 HTTP 零跳过、APK/版本日志成功，新增 24 帧已有限实际审阅 |
 
-接续开发 `.175+189` 补在线脚本 HTML 文档原生排版，复用现有 Markdown 的主题、
+`.175+189` 补在线脚本 HTML 文档原生排版，复用现有 Markdown 的主题、
 代码复制和链接/章节导航。此前 HTML 格式直接显示源码；新实现不执行 HTML，
-也不自动加载图片、嵌入或表单。当前本机 analyze 和纯 Dart 转换检查通过，
-新增转换、组件与八布局目录到详情流程仍待精确提交的完整 CI；不替换上表成功候选。
+也不自动加载图片、嵌入或表单。新增转换、组件与八布局目录到详情流程已完整 CI 通过。
 
-[最新完整工作流](https://github.com/liyw0205/fls-for-android/actions/runs/46879965387) ·
-[最新开发 APK](https://github.com/liyw0205/fls-for-android/actions/runs/46879965387/artifacts/15605408072) ·
-[最新版本提交日志](https://github.com/liyw0205/fls-for-android/actions/runs/46879965387/artifacts/15605037256)
+[.175 完整工作流](https://github.com/liyw0205/fls-for-android/actions/runs/46929877226) ·
+[.175 开发 APK](https://github.com/liyw0205/fls-for-android/actions/runs/46929877226/artifacts/15635695844) ·
+[.175 版本提交日志](https://github.com/liyw0205/fls-for-android/actions/runs/46929877226/artifacts/15636256538)
 
-最新 UI 已下载并核对摘要，新增 128 帧/32 张联系图已有限实际审阅。
-该 APK 与版本日志只核对上传元数据，未下载、安装或核对证书；下方公开证书仅对应 `fb0a6d6` 包。
+该批 UI/APK/日志已下载并与 GitHub digest 核对，APK 包名/版本及公开证书已检查，未安装。
+证书仍为 Android Debug，与旧正式版不兼容，准确产物及审阅范围见验收清单。
+
+[.174 测试跟进工作流](https://github.com/liyw0205/fls-for-android/actions/runs/46879965387) ·
+[.174 测试跟进 APK](https://github.com/liyw0205/fls-for-android/actions/runs/46879965387/artifacts/15605408072) ·
+[.174 测试跟进日志](https://github.com/liyw0205/fls-for-android/actions/runs/46879965387/artifacts/15605037256)
+
+该批 UI 已下载并核对摘要，新增 128 帧/32 张联系图已有限实际审阅。
+该批 APK 与日志只核对上传元数据，未下载、安装或核对证书；下方公开证书仅对应 `fb0a6d6` 包。
 
 [.174 完整工作流](https://github.com/liyw0205/fls-for-android/actions/runs/46849755178) ·
 [.174 开发 APK](https://github.com/liyw0205/fls-for-android/actions/runs/46849755178/artifacts/15589693943) ·
@@ -40,6 +47,7 @@
 ## 发布前剩余工作
 
 1. **固定兼容签名。** 目前 release 构建仍用临时 debug 签名。
+   最新 `.175` APK 证书为 `b1e5ee3fc808af17b23fe939900365b7c9c3743dd79eca50436baa7d0dbe490c`。
    已下载核对的 `.174` 开发 APK 证书为
    `a41b89ed46cc38498d2534f5defe9ec21dbf110e667d0be8cce58a484d5e43f9`，
    与旧正式版 `v0.1.30+35` 的公开证书不符。
