@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 import '../models/panel_online_task_receipt.dart';
+import '../models/panel_online_install_receipt.dart';
 import 'panel_credential_store.dart';
 import 'panel_action_store.dart';
 
@@ -329,6 +330,13 @@ class PanelApiClient {
     if (body is Map &&
         body['record_result'] == true &&
         RegExp(
+          r'^/api/online-scripts/(?:install/[^/]+|install-(?:stop|retry|start-retry|task-confirm|task-retry|reload)/[a-f0-9]{32})$',
+        ).hasMatch(route)) {
+      return 'online_script_install';
+    }
+    if (body is Map &&
+        body['record_result'] == true &&
+        RegExp(
           r'^/api/online-scripts/(?:import-tasks(?:-(?:confirm|reload|archive))?/[^/]+|task-link(?:-(?:confirm|archive))?/[^/]+|refresh-task-link/[a-f0-9]{32}/task-link/[^/]+)$',
         ).hasMatch(route)) {
       return 'online_script_task';
@@ -472,6 +480,7 @@ class PanelApiClient {
             'script_debug',
             'online_script_source',
             'online_script_task',
+            'online_script_install',
           }.contains(kind)
           ? beforePersist
           : null,
@@ -497,6 +506,7 @@ class PanelApiClient {
         'script_debug',
         'online_script_source',
         'online_script_task',
+        'online_script_install',
       }.contains(kind)) {
         throw const PanelApiException('无法记录操作的面板身份，未提交操作');
       }
@@ -909,7 +919,7 @@ class PanelApiClient {
           r'^/api/scripts/(?:pull(?:/|$)|repo-pull(?:/|$)|import(?:/|$)|transfer-action-|debug-runs(?:/|$)|debug-requests/|debug-action-)',
         ).hasMatch(Uri.parse(path).path) ||
         RegExp(
-          r'^/api/online-scripts/(?:source(?:$|/)|source-action-|refresh(?:$|[/-])|task-action-|import-tasks(?:/|[/-])|task-link(?:/|[/-]))',
+          r'^/api/online-scripts/(?:source(?:$|/)|source-action-|refresh(?:$|[/-])|task-action-|import-tasks(?:/|[/-])|task-link(?:/|[/-])|install(?:$|[/-])|log/|install-history(?:$|/))',
         ).hasMatch(Uri.parse(path).path) ||
         RegExp(
           r'^/api/(?:deps/|runtime/status$|install/runtime/)',
@@ -945,6 +955,7 @@ class PanelApiClient {
           'script_debug',
           'online_script_source',
           'online_script_task',
+          'online_script_install',
         }.contains(requestedKind) &&
         actionStore == null) {
       throw const PanelApiException('无法保存操作记录，未提交操作');
@@ -975,6 +986,7 @@ class PanelApiClient {
               'script_debug',
               'online_script_source',
               'online_script_task',
+              'online_script_install',
             }.contains(kind)
             ? () {
                 _checkSessionResponse(sessionGeneration);
@@ -1089,6 +1101,11 @@ class PanelApiClient {
             errorRedactValues,
             onlineTaskRequestId:
                 requestedKind == 'online_script_task' &&
+                    !const {401, 403}.contains(response.statusCode)
+                ? (body as Map)['request_id'] as String
+                : null,
+            onlineInstallRequestId:
+                requestedKind == 'online_script_install' &&
                     !const {401, 403}.contains(response.statusCode)
                 ? (body as Map)['request_id'] as String
                 : null,
@@ -1279,6 +1296,7 @@ class PanelApiClient {
     bool includeNotifyDetails = false,
     bool includeTaskConfigDetails = false,
     String? onlineTaskRequestId,
+    String? onlineInstallRequestId,
   }) {
     if (payload is! Map<String, dynamic>) return null;
     Map<String, dynamic>? taskReceipt;
@@ -1287,6 +1305,19 @@ class PanelApiClient {
         PanelOnlineTaskReceipt.fromJson(
           payload['receipt'],
           onlineTaskRequestId,
+        );
+        taskReceipt = Map<String, dynamic>.unmodifiable(
+          payload['receipt'] as Map,
+        );
+      } on FormatException {
+        // Error metadata must not retain unverified server fields.
+      }
+    }
+    if (onlineInstallRequestId != null) {
+      try {
+        PanelOnlineInstallReceipt.fromJson(
+          payload['receipt'],
+          onlineInstallRequestId,
         );
         taskReceipt = Map<String, dynamic>.unmodifiable(
           payload['receipt'] as Map,

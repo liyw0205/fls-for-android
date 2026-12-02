@@ -8,6 +8,7 @@ import '../models/panel_script_file_receipt.dart';
 import '../models/panel_script_debug_receipt.dart';
 import '../models/panel_online_source_receipt.dart';
 import '../models/panel_online_task_receipt.dart';
+import '../models/panel_online_install_receipt.dart';
 import '../models/panel_script_rename_receipt.dart';
 import '../models/panel_directory_delete.dart';
 import '../models/panel_script_transfer_receipt.dart';
@@ -54,6 +55,7 @@ class PanelActionReceipt {
     this.scriptDebug,
     this.onlineSource,
     this.onlineTask,
+    this.onlineInstall,
   });
 
   final PanelActionRecord record;
@@ -86,6 +88,7 @@ class PanelActionReceipt {
   final PanelScriptDebugReceipt? scriptDebug;
   final PanelOnlineSourceReceipt? onlineSource;
   final PanelOnlineTaskReceipt? onlineTask;
+  final PanelOnlineInstallReceipt? onlineInstall;
   final List<({String targetId, String status})> results;
 
   factory PanelActionReceipt.fromJson(Object? value, PanelActionRecord record) {
@@ -93,6 +96,17 @@ class PanelActionReceipt {
       throw const FormatException('原操作查询响应无效');
     }
     final row = value['receipt'];
+    if (record.kind == 'online_script_install') {
+      final install = PanelOnlineInstallReceipt.fromJson(row, record.requestId);
+      return PanelActionReceipt(
+        record: record,
+        state: install.status == 'unknown' ? 'unknown' : install.state,
+        saved: null,
+        results: const [],
+        action: install.action,
+        onlineInstall: install,
+      );
+    }
     if (record.kind == 'online_script_task') {
       final task = PanelOnlineTaskReceipt.fromJson(row, record.requestId);
       return PanelActionReceipt(
@@ -542,6 +556,7 @@ class PanelActionRecoveryManager {
           'script_debug',
           'online_script_source',
           'online_script_task',
+          'online_script_install',
         }.contains(record.kind)
         ? api.captureMutationDispatch()
         : null;
@@ -562,6 +577,8 @@ class PanelActionRecoveryManager {
         '/api/online-scripts/source-action-requests/${record.requestId}',
       'online_script_task' =>
         '/api/online-scripts/task-action-requests/${record.requestId}',
+      'online_script_install' =>
+        '/api/online-scripts/install-action-requests/${record.requestId}',
       'source_job' => '/api/about/native/source-jobs/${record.requestId}',
       'panel_control' =>
         '/api/about/native/control-requests/${record.requestId}',
@@ -605,6 +622,7 @@ class PanelActionRecoveryManager {
               'script_debug',
               'online_script_source',
               'online_script_task',
+              'online_script_install',
             }.contains(record.kind)
             ? check
             : null,

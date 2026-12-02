@@ -270,6 +270,7 @@ class PanelOnlineInstallState {
     required this.reloadSchedulerAvailable,
     required this.retryAvailable,
     required this.startRetryAvailable,
+    this.recoveryScriptId = '',
   });
 
   final String installId;
@@ -289,6 +290,7 @@ class PanelOnlineInstallState {
   final bool reloadSchedulerAvailable;
   final bool retryAvailable;
   final bool startRetryAvailable;
+  final String recoveryScriptId;
 
   factory PanelOnlineInstallState.fromJson(Object? value) {
     if (value is! Map<String, dynamic> || value['ok'] != true) {
@@ -322,6 +324,9 @@ class PanelOnlineInstallState {
       reloadSchedulerAvailable: actionIs('install-reload'),
       retryAvailable: actionIs('install-retry'),
       startRetryAvailable: actionIs('install-start-retry'),
+      recoveryScriptId: recoveryInfo['script_id'] is String
+          ? recoveryInfo['script_id'] as String
+          : '',
     );
   }
 }

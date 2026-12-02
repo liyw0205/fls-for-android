@@ -8,6 +8,7 @@ import '../services/panel_online_scripts_manager.dart';
 import '../widgets/native_markdown_view.dart';
 import 'panel_online_script_admin_view.dart';
 import 'panel_online_task_operation_view.dart';
+import 'panel_online_install_operation_view.dart';
 
 Future<void> _expireNestedPanelSession(
   BuildContext context,
@@ -34,6 +35,125 @@ class PanelOnlineScriptInstallDraft {
   final bool importTasks;
   final bool enableTasks;
   final List<int> taskIndexes;
+}
+
+Future<void> _openNewInstallOperation(
+  NavigatorState navigator,
+  PanelOnlineScriptsManager manager,
+  String scriptId,
+  PanelOnlineScriptInstallDraft draft,
+  Future<void> Function(Object error) onUnauthorized, {
+  bool force = false,
+}) {
+  final id = PanelOnlineScriptsManager.newRequestId();
+  return navigator.push<void>(
+    MaterialPageRoute<void>(
+      builder: (_) => PanelOnlineInstallOperationView(
+        manager: manager,
+        requestId: id,
+        onUnauthorized: onUnauthorized,
+        submit: (check) => manager.startInstall(
+          scriptId: scriptId,
+          requestId: id,
+          proxyId: draft.proxyId,
+          importTasks: draft.importTasks,
+          enableTasks: draft.enableTasks,
+          taskIndexes: draft.taskIndexes,
+          force: force,
+          beforeDispatch: check,
+        ),
+        currentViewBuilder: (_, installId) => PanelOnlineInstallRecordView(
+          manager: manager,
+          installId: installId,
+          onUnauthorized: onUnauthorized,
+        ),
+        overwrite: force
+            ? null
+            : () => _openNewInstallOperation(
+                navigator,
+                manager,
+                scriptId,
+                draft,
+                onUnauthorized,
+                force: true,
+              ),
+      ),
+    ),
+  );
+}
+
+Future<void> _openInstallFollowup(
+  NavigatorState navigator,
+  PanelOnlineScriptsManager manager,
+  String installId,
+  String action,
+  String proxyId,
+  Future<void> Function(Object error) onUnauthorized, {
+  bool force = false,
+}) {
+  final id = PanelOnlineScriptsManager.newRequestId();
+  Future<Map<String, dynamic>> submit(void Function() check) =>
+      switch (action) {
+        'stop' => manager.stopInstall(
+          installId,
+          requestId: id,
+          beforeDispatch: check,
+        ),
+        'retry_start' => manager.retryInstallStart(
+          installId,
+          requestId: id,
+          beforeDispatch: check,
+        ),
+        'confirm_tasks' => manager.confirmImportedTasks(
+          installId,
+          requestId: id,
+          beforeDispatch: check,
+        ),
+        'retry_tasks' => manager.retryImportedTasks(
+          installId,
+          requestId: id,
+          beforeDispatch: check,
+        ),
+        'reload_scheduler' => manager.reloadScheduler(
+          installId,
+          requestId: id,
+          beforeDispatch: check,
+        ),
+        'retry' => manager.retryInstall(
+          installId,
+          requestId: id,
+          proxyId: proxyId,
+          force: force,
+          beforeDispatch: check,
+        ),
+        _ => throw ArgumentError('安装操作无效'),
+      };
+  return navigator.push<void>(
+    MaterialPageRoute<void>(
+      builder: (_) => PanelOnlineInstallOperationView(
+        manager: manager,
+        requestId: id,
+        onUnauthorized: onUnauthorized,
+        submit: submit,
+        currentViewBuilder: (_, currentId) => PanelOnlineInstallRecordView(
+          manager: manager,
+          installId: currentId,
+          onUnauthorized: onUnauthorized,
+        ),
+        overwrite: action != 'retry' || force
+            ? null
+            : () => _openInstallFollowup(
+                navigator,
+                manager,
+                installId,
+                action,
+                proxyId,
+                onUnauthorized,
+                force: true,
+              ),
+      ),
+    ),
+  );
 }
 
 class PanelOnlineScriptsView extends StatefulWidget {
@@ -286,7 +406,8 @@ class _PanelOnlineScriptDetailView extends StatefulWidget {
 }
 
 class _PanelOnlineScriptDetailViewState
-    extends State<_PanelOnlineScriptDetailView> {
+    extends State<_PanelOnlineScriptDetailView>
+    with WidgetsBindingObserver {
   PanelOnlineScript? _script;
   PanelOnlineScriptDocument? _document;
   String? _error;
@@ -294,15 +415,43 @@ class _PanelOnlineScriptDetailViewState
   bool _loading = true;
   bool _starting = false;
   int _request = 0;
+  int _installEpoch = 0;
+  bool _active = true;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_load());
   }
 
   @override
+  void didUpdateWidget(covariant _PanelOnlineScriptDetailView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.manager != widget.manager ||
+        oldWidget.scriptId != widget.scriptId) {
+      _installEpoch++;
+      _request++;
+      _script = null;
+      _document = null;
+      _starting = false;
+      unawaited(_load());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _installEpoch++;
+    setState(() {
+      _active = state == AppLifecycleState.resumed;
+      _starting = false;
+    });
+  }
+
+  @override
   void dispose() {
+    _installEpoch++;
+    WidgetsBinding.instance.removeObserver(this);
     _request++;
     super.dispose();
   }
@@ -360,46 +509,36 @@ class _PanelOnlineScriptDetailViewState
 
   Future<void> _install() async {
     final script = _script;
-    if (script == null || _starting) return;
+    if (script == null ||
+        _starting ||
+        !_active ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    final manager = widget.manager, epoch = _installEpoch;
+    final guard = manager.api.captureMutationDispatch();
     final draft = await Navigator.of(context)
         .push<PanelOnlineScriptInstallDraft>(
           MaterialPageRoute<PanelOnlineScriptInstallDraft>(
             builder: (_) => _PanelOnlineScriptOptionsView(
-              manager: widget.manager,
+              manager: manager,
               script: script,
               onUnauthorized: widget.onUnauthorized,
             ),
           ),
         );
-    if (draft == null || !mounted) return;
+    if (draft == null ||
+        !mounted ||
+        !_active ||
+        epoch != _installEpoch ||
+        !identical(manager, widget.manager) ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
     setState(() => _starting = true);
-    final requestId = PanelOnlineScriptsManager.newRequestId();
     try {
-      var result = await widget.manager.startInstall(
-        scriptId: script.id,
-        requestId: requestId,
-        proxyId: draft.proxyId,
-        importTasks: draft.importTasks,
-        enableTasks: draft.enableTasks,
-        taskIndexes: draft.taskIndexes,
-      );
-      if (result['confirm_required'] == true) {
-        if (!await _confirmOverwrite() || !mounted) return;
-        result = await widget.manager.startInstall(
-          scriptId: script.id,
-          requestId: requestId,
-          proxyId: draft.proxyId,
-          importTasks: draft.importTasks,
-          enableTasks: draft.enableTasks,
-          force: true,
-          taskIndexes: draft.taskIndexes,
-        );
-      }
-      final installId = _safeInstallId(
-        result['install_id'] ?? result['request_id'],
-      );
-      if (installId == null) throw const FormatException('安装响应缺少任务标识');
-      if (mounted) await _openInstall(installId);
+      guard();
+      await _openInstallOperation(manager, script.id, draft);
     } catch (error) {
       if (!mounted) return;
       if (error is PanelApiException && error.statusCode == 401) {
@@ -409,22 +548,6 @@ class _PanelOnlineScriptDetailViewState
           error,
           routesToClose: 1,
         );
-      } else if (error is PanelApiException &&
-          error.data?['confirm_required'] == true) {
-        if (await _confirmOverwrite() && mounted) {
-          await _startForcedInstall(script, draft, requestId);
-        }
-      } else if (error is PanelApiException && error.data?['running'] == true) {
-        final installId = _safeInstallId(error.data?['install_id']);
-        if (installId != null) await _openInstall(installId);
-        _showMessage(error.toString());
-      } else if (error is PanelApiException &&
-          error.data?['accepted'] == true) {
-        final installId = _safeInstallId(
-          error.data?['install_id'] ?? error.data?['request_id'],
-        );
-        if (installId != null) await _openInstall(installId);
-        _showMessage(error.toString());
       } else {
         _showMessage(error.toString());
       }
@@ -603,75 +726,17 @@ class _PanelOnlineScriptDetailViewState
     );
   }
 
-  Future<void> _startForcedInstall(
-    PanelOnlineScript script,
+  Future<void> _openInstallOperation(
+    PanelOnlineScriptsManager manager,
+    String scriptId,
     PanelOnlineScriptInstallDraft draft,
-    String requestId,
-  ) async {
-    try {
-      final result = await widget.manager.startInstall(
-        scriptId: script.id,
-        requestId: requestId,
-        proxyId: draft.proxyId,
-        importTasks: draft.importTasks,
-        enableTasks: draft.enableTasks,
-        force: true,
-        taskIndexes: draft.taskIndexes,
-      );
-      final installId = _safeInstallId(
-        result['install_id'] ?? result['request_id'],
-      );
-      if (installId != null && mounted) await _openInstall(installId);
-    } catch (error) {
-      if (!mounted) return;
-      if (error is PanelApiException && error.statusCode == 401) {
-        await _expireNestedPanelSession(
-          context,
-          widget.onUnauthorized,
-          error,
-          routesToClose: 1,
-        );
-      } else {
-        _showMessage(error.toString());
-      }
-    }
-  }
-
-  String? _safeInstallId(Object? value) {
-    final id = value?.toString() ?? '';
-    return RegExp(r'^[a-f0-9]{32}$').hasMatch(id) ? id : null;
-  }
-
-  Future<bool> _confirmOverwrite() async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('覆盖已有脚本？'),
-          content: const Text('目标文件已存在。继续将由面板脚本安装流程覆盖该文件。'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('覆盖安装'),
-            ),
-          ],
-        ),
-      ) ??
-      false;
-
-  Future<void> _openInstall(String installId) =>
-      Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(
-          builder: (_) => _PanelOnlineInstallView(
-            manager: widget.manager,
-            installId: installId,
-            onUnauthorized: widget.onUnauthorized,
-          ),
-        ),
-      );
+  ) => _openNewInstallOperation(
+    Navigator.of(context),
+    manager,
+    scriptId,
+    draft,
+    widget.onUnauthorized,
+  );
 
   void _showMessage(String message) {
     ScaffoldMessenger.of(
@@ -1109,8 +1174,9 @@ class _PanelOnlineScriptOptionsViewState
   }
 }
 
-class _PanelOnlineInstallView extends StatefulWidget {
-  const _PanelOnlineInstallView({
+class PanelOnlineInstallRecordView extends StatefulWidget {
+  const PanelOnlineInstallRecordView({
+    super.key,
     required this.manager,
     required this.installId,
     required this.onUnauthorized,
@@ -1121,11 +1187,12 @@ class _PanelOnlineInstallView extends StatefulWidget {
   final Future<void> Function(Object error) onUnauthorized;
 
   @override
-  State<_PanelOnlineInstallView> createState() =>
+  State<PanelOnlineInstallRecordView> createState() =>
       _PanelOnlineInstallViewState();
 }
 
-class _PanelOnlineInstallViewState extends State<_PanelOnlineInstallView> {
+class _PanelOnlineInstallViewState extends State<PanelOnlineInstallRecordView>
+    with WidgetsBindingObserver {
   late String _installId;
   PanelOnlineInstallState? _state;
   String _log = '';
@@ -1134,34 +1201,122 @@ class _PanelOnlineInstallViewState extends State<_PanelOnlineInstallView> {
   int _pollCount = 0;
   bool _actionBusy = false;
   bool _reading = true;
+  bool _active = true;
+  int _generation = 0, _identityGeneration = 0;
+  Animation<double>? _coverAnimation;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _installId = widget.installId;
-    unawaited(_poll(readLog: true));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_poll(readLog: true));
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant PanelOnlineInstallRecordView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.manager != widget.manager ||
+        oldWidget.installId != widget.installId) {
+      oldWidget.manager.invalidateInstallOperations();
+      _identityGeneration++;
+      _generation++;
+      _timer?.cancel();
+      _installId = widget.installId;
+      _state = null;
+      _log = '';
+      _error = null;
+      _actionBusy = false;
+      _reading = false;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final animation = ModalRoute.of(context)?.secondaryAnimation;
+    if (animation != _coverAnimation) {
+      _coverAnimation?.removeStatusListener(_covered);
+      _coverAnimation = animation;
+      animation?.addStatusListener(_covered);
+    }
+  }
+
+  void _covered(AnimationStatus status) {
+    if (status == AnimationStatus.forward) {
+      _identityGeneration++;
+      _generation++;
+      _timer?.cancel();
+      setState(() {
+        _actionBusy = false;
+        _reading = false;
+        _state = null;
+        _log = '';
+        _error = null;
+      });
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _generation++;
+    _identityGeneration++;
+    _timer?.cancel();
+    setState(() {
+      _active = state == AppLifecycleState.resumed;
+      _state = null;
+      _log = '';
+      _error = null;
+      _reading = false;
+      _actionBusy = false;
+    });
   }
 
   @override
   void dispose() {
+    _identityGeneration++;
+    _generation++;
     _timer?.cancel();
+    _coverAnimation?.removeStatusListener(_covered);
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   Future<void> _poll({bool readLog = false}) async {
     _timer?.cancel();
+    if (!_active || ModalRoute.of(context)?.isCurrent != true) return;
+    final generation = ++_generation, manager = widget.manager, id = _installId;
+    void check() {
+      if (!mounted ||
+          !_active ||
+          generation != _generation ||
+          !identical(manager, widget.manager) ||
+          id != _installId ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        throw const PanelApiException('当前安装页面已变化，已忽略迟到响应');
+      }
+    }
+
+    setState(() => _reading = true);
     try {
-      final state = await widget.manager.fetchInstallState(_installId);
-      if (!mounted) return;
+      final state = await manager.fetchInstallState(
+        id,
+        beforeAcceptResponse: check,
+      );
+      check();
       var log = _log;
       if (readLog || ++_pollCount % 3 == 0 || !state.running) {
         try {
-          log = await widget.manager.fetchInstallLog(_installId);
+          log = await manager.fetchInstallLog(id, beforeAcceptResponse: check);
+          check();
         } catch (error) {
+          check();
           if (error is PanelApiException && error.statusCode == 401) rethrow;
         }
       }
-      if (!mounted) return;
+      check();
       setState(() {
         _state = state;
         _log = log;
@@ -1172,7 +1327,13 @@ class _PanelOnlineInstallViewState extends State<_PanelOnlineInstallView> {
         _timer = Timer(const Duration(seconds: 2), () => _poll());
       }
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted ||
+          generation != _generation ||
+          !_active ||
+          !identical(manager, widget.manager) ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
       if (error is PanelApiException && error.statusCode == 401) {
         await _expireNestedPanelSession(
           context,
@@ -1191,39 +1352,100 @@ class _PanelOnlineInstallViewState extends State<_PanelOnlineInstallView> {
   }
 
   Future<void> _perform(String action) async {
-    if (_actionBusy) return;
+    if (_actionBusy || !_active || ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    final manager = widget.manager, installId = _installId;
+    final identity = _identityGeneration,
+        scriptId = _state?.recoveryScriptId ?? '';
+    final guard = manager.api.captureMutationDispatch();
     setState(() => _actionBusy = true);
     try {
-      Map<String, dynamic> result;
-      switch (action) {
-        case 'stop':
-          result = await widget.manager.stopInstall(_installId);
-        case 'retry_start':
-          result = await widget.manager.retryInstallStart(_installId);
-        case 'confirm_tasks':
-          result = await widget.manager.confirmImportedTasks(_installId);
-        case 'retry_tasks':
-          result = await widget.manager.retryImportedTasks(_installId);
-        case 'reload_scheduler':
-          result = await widget.manager.reloadScheduler(_installId);
-        case 'retry':
-          try {
-            result = await widget.manager.retryInstall(_installId);
-          } on PanelApiException catch (error) {
-            if (error.data?['confirm_required'] != true) rethrow;
-            if (!await _confirmRetryOverwrite() || !mounted) return;
-            result = await widget.manager.retryInstall(_installId, force: true);
-          }
-        default:
-          return;
+      String proxyId = '';
+      if (action == 'retry') {
+        if (scriptId.isEmpty) throw const PanelApiException('原安装缺少脚本身份，请刷新状态');
+        final options = await manager.fetchInstallOptions(
+          scriptId,
+          beforeAcceptResponse: () {
+            guard();
+            if (!mounted ||
+                !_active ||
+                identity != _identityGeneration ||
+                !identical(manager, widget.manager) ||
+                ModalRoute.of(context)?.isCurrent != true) {
+              throw const PanelApiException('安装页面已变化，未提交重试');
+            }
+          },
+        );
+        if (!mounted) return;
+        final selected = await showDialog<String>(
+          context: context,
+          builder: (context) {
+            var selected = '';
+            return StatefulBuilder(
+              builder: (context, setDialogState) => AlertDialog(
+                title: const Text('重试安装'),
+                content: DropdownButtonFormField<String>(
+                  initialValue: '',
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: '本次重试使用的代理'),
+                  items: [
+                    const DropdownMenuItem(value: '', child: Text('直连，不使用代理')),
+                    ...options.proxies
+                        .where((p) => p.id.isNotEmpty)
+                        .map(
+                          (p) => DropdownMenuItem(
+                            value: p.id,
+                            child: Text(
+                              p.name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                  ],
+                  onChanged: (value) =>
+                      setDialogState(() => selected = value ?? ''),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('取消'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(context, selected),
+                    child: const Text('继续重试'),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+        if (selected == null) return;
+        proxyId = selected;
       }
-      final nextId = _safeInstallId(
-        result['install_id'] ?? result['request_id'],
+      if (!mounted ||
+          !_active ||
+          identity != _identityGeneration ||
+          !identical(manager, widget.manager) ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      guard();
+      await _openInstallFollowup(
+        Navigator.of(context),
+        manager,
+        installId,
+        action,
+        proxyId,
+        widget.onUnauthorized,
       );
-      if (nextId != null) _installId = nextId;
-      await _poll(readLog: true);
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted ||
+          !_active ||
+          identity != _identityGeneration ||
+          !identical(manager, widget.manager)) {
+        return;
+      }
       if (error is PanelApiException && error.statusCode == 401) {
         await _expireNestedPanelSession(
           context,
@@ -1235,34 +1457,11 @@ class _PanelOnlineInstallViewState extends State<_PanelOnlineInstallView> {
         setState(() => _error = error.toString());
       }
     } finally {
-      if (mounted) setState(() => _actionBusy = false);
+      if (mounted && identity == _identityGeneration) {
+        setState(() => _actionBusy = false);
+      }
     }
   }
-
-  String? _safeInstallId(Object? value) {
-    final id = value?.toString() ?? '';
-    return RegExp(r'^[a-f0-9]{32}$').hasMatch(id) ? id : null;
-  }
-
-  Future<bool> _confirmRetryOverwrite() async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('覆盖已有脚本？'),
-          content: const Text('重试将覆盖已存在的脚本文件。'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('覆盖并重试'),
-            ),
-          ],
-        ),
-      ) ??
-      false;
 
   @override
   Widget build(BuildContext context) {
@@ -1279,111 +1478,124 @@ class _PanelOnlineInstallViewState extends State<_PanelOnlineInstallView> {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-        children: [
-          if (_error != null)
-            MaterialBanner(
-              content: Text(_error!),
-              actions: [TextButton(onPressed: _poll, child: const Text('重试'))],
-            ),
-          if (_reading && state == null) const LinearProgressIndicator(),
-          Text(
-            state?.status ?? '读取安装状态',
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          if (state != null) ...[
-            const SizedBox(height: 4),
-            Text('阶段：${state.phase} · ${state.running ? '运行中' : '已停止'}'),
-            const SizedBox(height: 16),
-            LinearProgressIndicator(
-              value: progressKnown ? state.percent! / 100 : null,
-              minHeight: 5,
-            ),
-            const SizedBox(height: 8),
-            Text(_progressLabel(state)),
-            if (state.error.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              Text(
-                PanelOnlineScriptsManager.sanitizeDiagnostic(state.error),
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ],
-            const SizedBox(height: 20),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
+      body: !_active
+          ? const SizedBox.shrink()
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
               children: [
-                if (state.running)
-                  FilledButton.tonalIcon(
-                    onPressed: _actionBusy ? null : () => _perform('stop'),
-                    icon: const Icon(Icons.stop),
-                    label: const Text('停止'),
+                if (_error != null)
+                  MaterialBanner(
+                    content: Text(_error!),
+                    actions: [
+                      TextButton(onPressed: _poll, child: const Text('重试')),
+                    ],
                   ),
-                if (state.startRetryAvailable)
-                  OutlinedButton.icon(
-                    onPressed: _actionBusy
-                        ? null
-                        : () => _perform('retry_start'),
-                    icon: const Icon(Icons.play_arrow),
-                    label: const Text('恢复启动'),
+                if (_reading && state == null) const LinearProgressIndicator(),
+                Text(
+                  state?.status ?? '读取安装状态',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                if (state != null) ...[
+                  const SizedBox(height: 4),
+                  Text('阶段：${state.phase} · ${state.running ? '运行中' : '已停止'}'),
+                  const SizedBox(height: 16),
+                  LinearProgressIndicator(
+                    value: progressKnown ? state.percent! / 100 : null,
+                    minHeight: 5,
                   ),
-                if (state.confirmTasksAvailable)
-                  OutlinedButton.icon(
-                    onPressed: _actionBusy
-                        ? null
-                        : () => _perform('confirm_tasks'),
-                    icon: const Icon(Icons.fact_check_outlined),
-                    label: const Text('确认任务导入'),
+                  const SizedBox(height: 8),
+                  Text(_progressLabel(state)),
+                  if (state.error.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    Text(
+                      PanelOnlineScriptsManager.sanitizeDiagnostic(state.error),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (state.running)
+                        FilledButton.tonalIcon(
+                          onPressed: _actionBusy
+                              ? null
+                              : () => _perform('stop'),
+                          icon: const Icon(Icons.stop),
+                          label: const Text('停止'),
+                        ),
+                      if (state.startRetryAvailable)
+                        OutlinedButton.icon(
+                          onPressed: _actionBusy
+                              ? null
+                              : () => _perform('retry_start'),
+                          icon: const Icon(Icons.play_arrow),
+                          label: const Text('恢复启动'),
+                        ),
+                      if (state.confirmTasksAvailable)
+                        OutlinedButton.icon(
+                          onPressed: _actionBusy
+                              ? null
+                              : () => _perform('confirm_tasks'),
+                          icon: const Icon(Icons.fact_check_outlined),
+                          label: const Text('确认任务导入'),
+                        ),
+                      if (state.retryTasksAvailable)
+                        OutlinedButton.icon(
+                          onPressed: _actionBusy
+                              ? null
+                              : () => _perform('retry_tasks'),
+                          icon: const Icon(Icons.restart_alt),
+                          label: const Text('恢复任务导入'),
+                        ),
+                      if (state.reloadSchedulerAvailable ||
+                          state.schedulerReloadPending)
+                        OutlinedButton.icon(
+                          onPressed: _actionBusy
+                              ? null
+                              : () => _perform('reload_scheduler'),
+                          icon: const Icon(Icons.sync),
+                          label: const Text('重新加载调度器'),
+                        ),
+                      if (state.retryAvailable)
+                        OutlinedButton.icon(
+                          onPressed: _actionBusy
+                              ? null
+                              : () => _perform('retry'),
+                          icon: const Icon(Icons.replay),
+                          label: const Text('重试安装'),
+                        ),
+                    ],
                   ),
-                if (state.retryTasksAvailable)
-                  OutlinedButton.icon(
-                    onPressed: _actionBusy
-                        ? null
-                        : () => _perform('retry_tasks'),
-                    icon: const Icon(Icons.restart_alt),
-                    label: const Text('恢复任务导入'),
+                ],
+                const SizedBox(height: 24),
+                Text('安装日志', style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 8),
+                Container(
+                  constraints: const BoxConstraints(
+                    minHeight: 140,
+                    maxHeight: 420,
                   ),
-                if (state.reloadSchedulerAvailable ||
-                    state.schedulerReloadPending)
-                  OutlinedButton.icon(
-                    onPressed: _actionBusy
-                        ? null
-                        : () => _perform('reload_scheduler'),
-                    icon: const Icon(Icons.sync),
-                    label: const Text('重新加载调度器'),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: Theme.of(context).colorScheme.outlineVariant,
+                    ),
                   ),
-                if (state.retryAvailable)
-                  OutlinedButton.icon(
-                    onPressed: _actionBusy ? null : () => _perform('retry'),
-                    icon: const Icon(Icons.replay),
-                    label: const Text('重试安装'),
+                  child: SingleChildScrollView(
+                    child: SelectableText(
+                      _log.isEmpty ? '暂无日志' : _log,
+                      style: const TextStyle(fontFamily: 'monospace'),
+                    ),
                   ),
+                ),
               ],
             ),
-          ],
-          const SizedBox(height: 24),
-          Text('安装日志', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          Container(
-            constraints: const BoxConstraints(minHeight: 140, maxHeight: 420),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(
-                color: Theme.of(context).colorScheme.outlineVariant,
-              ),
-            ),
-            child: SingleChildScrollView(
-              child: SelectableText(
-                _log.isEmpty ? '暂无日志' : _log,
-                style: const TextStyle(fontFamily: 'monospace'),
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -1822,7 +2034,7 @@ class _PanelOnlineInstallHistoryViewState
     if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(item.installId)) return;
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => _PanelOnlineInstallView(
+        builder: (_) => PanelOnlineInstallRecordView(
           manager: widget.manager,
           installId: item.installId,
           onUnauthorized: widget.onUnauthorized,

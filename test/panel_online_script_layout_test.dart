@@ -21,6 +21,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'panel_test_http.dart';
 import 'script_layout_support.dart';
 import 'panel_online_source_test_support.dart';
+import 'panel_online_install_test_support.dart';
+import 'panel_action_recovery_test.dart' show installationResponse;
 
 const _script = '每日跨区域归档与同步结果核对脚本';
 const _proxy = '用于跨区域脚本下载与任务源同步的开发代理';
@@ -106,6 +108,12 @@ void main() {
         final options = <Uri>[];
         final api = _api((request) async {
           if (request.method == 'GET') {
+            if (request.url.path.endsWith('/installation')) {
+              return installationResponse();
+            }
+            if (request.url.path.endsWith('/install-action-capabilities')) {
+              return _json(installCapabilities());
+            }
             if (request.url.path.contains('/install-options/')) {
               options.add(request.url);
             }
@@ -127,6 +135,17 @@ void main() {
             'confirm_required': true,
             'retry_allowed': true,
             'request_id': body['request_id'],
+            'receipt': installResult(
+              'install',
+              body['request_id'] as String,
+              outcome: (
+                'rejected',
+                'not_attempted',
+                'not_attempted',
+                'not_attempted',
+                'overwrite_confirmation_required',
+              ),
+            ),
             'msg': '目标已存在，请确认覆盖',
           }, 409);
         });
@@ -176,6 +195,8 @@ void main() {
         _hideKeyboard(tester);
         await tester.pumpAndSettle();
         await tapScriptControl(tester, find.text('继续 · 已选 2 个任务'));
+        await pumpUntilFound(tester, find.text('覆盖安装'));
+        await tapScriptControl(tester, find.text('覆盖安装'));
         await pumpUntilFound(tester, find.text('覆盖已有脚本？'));
         await captureScriptLayout(tester, key, '$prefix-overwrite');
         await tapScriptControl(tester, find.text('取消'));

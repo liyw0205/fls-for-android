@@ -11,6 +11,8 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'panel_online_source_test_support.dart';
 import 'panel_online_task_test_support.dart';
+import 'panel_online_install_test_support.dart';
+import 'panel_action_recovery_test.dart' show installationResponse;
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -212,7 +214,14 @@ void main() {
           cookie: 'fls_native_session=script-session',
           csrfToken: 'script-csrf',
         ),
+        actionStore: const SharedPanelActionStore(),
         client: MockClient((request) async {
+          if (request.url.path.endsWith('/installation')) {
+            return installationResponse();
+          }
+          if (request.url.path.endsWith('/install-action-capabilities')) {
+            return utf8Response(jsonEncode(installCapabilities()), 200);
+          }
           if (request.method == 'POST') {
             expect(request.url.path, '/api/online-scripts/install/demo');
             expect(
@@ -222,6 +231,7 @@ void main() {
             expect(request.headers['x-csrf-token'], 'script-csrf');
             expect(jsonDecode(request.body), {
               'request_id': requestId,
+              'record_result': true,
               'proxy_id': 'proxy-1',
               'import_task': true,
               'enable_task': false,
@@ -229,7 +239,10 @@ void main() {
               'task_indexes': ['2'],
             });
             return utf8Response(
-              '{"ok":true,"request_id":"$requestId","install_id":"$requestId","running":true,"status":"下载中","phase":"downloading"}',
+              jsonEncode({
+                'ok': true,
+                'receipt': installResult('install', requestId),
+              }),
               200,
             );
           }

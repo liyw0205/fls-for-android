@@ -29,6 +29,7 @@ class PanelActionRecord {
     'script_debug',
     'online_script_source',
     'online_script_task',
+    'online_script_install',
     'environment',
     'log_cleanup',
     'backup',

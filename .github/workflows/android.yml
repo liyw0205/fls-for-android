@@ -75,6 +75,13 @@ jobs:
           ref: 6f9c86cf636802379ae0799b87fff683b20e4766
           path: .fls-pair-online-task
           persist-credentials: false
+      - name: Check out exact FLS for original online install results
+        uses: actions/checkout@v4
+        with:
+          repository: liyw0205/fls
+          ref: e983b051a0a99e2439b7c1158c5fe10a8ff0549c
+          path: .fls-pair-online-install
+          persist-credentials: false
       - name: Check out FLS with original restore protocol for compatibility
         uses: actions/checkout@v4
         with:
@@ -100,6 +107,13 @@ jobs:
       - run: flutter analyze
       - name: Install CJK font for native UI review
         run: sudo apt-get install -y fonts-noto-cjk fonts-dejavu-core
+      - name: Verify original online install results and production actions
+        run: flutter test test/panel_online_install_recovery_test.dart test/panel_online_install_operation_view_test.dart test/panel_online_install_lifecycle_test.dart test/panel_online_install_pair_test.dart test/panel_online_scripts_view_test.dart test/panel_online_script_layout_test.dart
+        env:
+          FLS_PAIR_ONLINE_INSTALL_ROOT: ${{ github.workspace }}/.fls-pair-online-install
+          FLS_PAIR_ONLINE_INSTALL_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-online-task
+          FLS_UI_FONT: /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
+          FLS_UI_MONO_FONT: /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf
       - name: Verify original online task results and page lifecycle
         run: flutter test test/panel_online_task_recovery_test.dart test/panel_online_task_operation_view_test.dart test/panel_online_task_pair_test.dart
         env:
@@ -207,6 +221,8 @@ jobs:
           FLS_PAIR_FOLLOWUP_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-followup-legacy
       - run: flutter test
         env:
+          FLS_PAIR_ONLINE_INSTALL_ROOT: ${{ github.workspace }}/.fls-pair-online-install
+          FLS_PAIR_ONLINE_INSTALL_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-online-task
           FLS_PAIR_ONLINE_TASK_ROOT: ${{ github.workspace }}/.fls-pair-online-task
           FLS_PAIR_ONLINE_TASK_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-online-source
           FLS_PAIR_ONLINE_SOURCE_ROOT: ${{ github.workspace }}/.fls-pair-online-source

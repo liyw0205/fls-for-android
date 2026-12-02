@@ -1,8 +1,20 @@
 # 在线脚本安装与更新恢复实施规格
 
-本组接续任务导入/同步八条恢复，覆盖安装及其六种后续写操作。当前仅完成实码
-盘点和方案，后端独立原结果与 APP 接入尚未实现。两仓只在 develop 推进，用户
+本组接续任务导入/同步八条恢复，覆盖安装及其六种后续写操作。后端候选
+`e983b051a0a99e2439b7c1158c5fe10a8ff0549c` / `20261202.2`（249）已在 develop
+提交推送，接入独立原结果、七路包装和实际检查点；APP 候选 `0.1.167+181`
+已在工作区接入严格回执、七条生产入口和独立原结果/当前安装页，尚未完成
+Flutter 配对、全套 CI、截图审阅与 APK 验证，不计本组自动化完成。两仓只在 develop 推进，用户
 手动测试 Android，不做 ADB，不替换稳定面板，不读取或上传签名密钥。
+
+候选本机扩展 22 文件 481 项、486 个子用例通过，3 项平台用例跳过；随后新增
+真实命令停止、旧协议 ID 保护和子安装 ID 冲突后的专项为 23 项、71 个子用例
+通过，Termux 不支持硬链接的子用例跳过。七动作均验证登记前失败不执行、终态
+保存失败保持 prepared、重放先于认领、现场变化后只读原结果。Linux/Windows
+Native `46773222043`、Module `46773222121`、Desktop `46773222315`、EXE
+`46773222117` 已确认终态成功：Native 全 22 jobs 成功，三项实际打包成功，
+正式发布跳过。Termux 硬链接跳过不改记为本机通过。后端契约：
+[ONLINE_INSTALL_ACTION_RESULTS.md](https://github.com/liyw0205/fls/blob/e983b051a0a99e2439b7c1158c5fe10a8ff0549c/docs/ONLINE_INSTALL_ACTION_RESULTS.md)。
 
 ## 七条生产路径
 
@@ -19,7 +31,7 @@
 | 调度重载 | /install-reload/&lt;install&gt; | 只应用已确认保存的任务，不重新下载安装 |
 
 APP 实码入口在 `panel_online_scripts_view.dart` 的 `_install`、
-`_startForcedInstall` 和安装页 `_perform`；manager 对应 `startInstall`、
+`_openNewInstallOperation`、`_openInstallFollowup` 和安装页 `_perform`；manager 对应 `startInstall`、
 `stopInstall`、`retryInstall`、`retryInstallStart`、`confirmImportedTasks`、
 `retryImportedTasks`、`reloadScheduler`。当前安装状态/日志/历史为可变现场，
 不能用它们补写原操作结论。
@@ -50,8 +62,46 @@ APP 实码入口在 `panel_online_scripts_view.dart` 的 `_install`、
    取消、切面板、后台或 manager 替换均不得延迟派发。普通重试和沿原安装恢复
    仍采用各自后端语义，手机不自行复制安装或任务。
 
-后端 DTO 字段、合法结果组合及具体观察点在实现前形成单一契约并用测试固定，
-再由 Flutter 严格解析；不预先将本方案描述视为已存在的 API。
+后端 DTO 字段、合法结果组合及具体观察点已在上述单一契约和回归中固定；
+Flutter 必须逐组合严格解析，不能把候选本机通过当作配对或发布验收完成。
+
+## APP 接入顺序
+
+1. `panel_online_install_receipt.dart` 实现严格十一字段 DTO：拒绝额外字段、
+   非法状态组合及动作/原安装/子安装混用。受理、停止保存、任务发布、调度应用
+   各自显示原检查点；未知不提供自动重发。能力接口固定六字段和全部七动作。
+2. `panel_action_store.dart` 增加 `online_script_install`，仍仅保存既有五字段。
+   `panel_api_client.dart` 七路识别动作 kind，并在持久化动作索引后、唯一 POST
+   前复核 installation、session 和页面派发门禁。错误响应中的原回执也须按
+   request/action/install 绑定解析；服务端 child ID 不覆盖手机动作 ID。
+3. `panel_action_recovery.dart`、`panel_action_recovery_view.dart` 接只读原结果
+   路径和种类。`panel_online_scripts_manager.dart` 接独立 generation、attempt/
+   dispatched 集合及原结果缓存；原结果重建只 GET，不读取当前安装或历史。
+4. `panel_online_scripts_view.dart` 的初次安装、覆盖确认及六后续动作均先生成
+   新动作 ID，进入独立原操作结果页后最多派发一次。覆盖弹窗取消零 POST；
+   接受覆盖时使用新 ID 与原选择。新子安装重试和原安装启动恢复显示不同动作。
+5. 原结果页仅在用户点击后打开当前安装：retry 优先展示确切 child 安装，其余
+   展示原 install_id。当前页保留下载字节/总量/百分比和日志的有界轮询；返回、
+   切 tab、后台、切面板或 manager 替换时停止接收并隐藏旧正文。
+6. 七动作实际生产点击各覆盖 normal/lost/unknown/legacy 四模式，共 28 场景；
+   同时覆盖覆盖确认新 ID、已有 child、停止仍运行、任务已写调度失败及只读
+   重建。固定本后端产品 SHA，保留 POST/副作用计数及原回执字节断言，再做
+   全套 CI、新图实际审阅和 APK 构建，不以 DTO/manager 单测替代生产入口。
+
+## APP 候选验证状态
+
+- 严格十一字段与七动作组合、五字段索引、能力/身份/存储派发门禁和错误回执
+  已实现；401/403 不采信回执，原结果重建只 GET，未知不重发。
+- 安装、停止、两种启动重试、任务确认/重试和调度重载都进入独立原结果页。
+  覆盖确认创建新动作 ID 并保留原选择；当前安装明确打开后才读取进度和日志，
+  新子安装使用确切 child ID。后台、遮盖与 manager 更换均拒绝迟到响应。
+- 隔离 loopback 后端夹具 28 场景自测已通过；任务重试保留“发布已写入”和
+  “调度已应用”两个真实观察点。旧端真实 HTML 404 不误当作 JSON 回执。
+  这不是 Flutter 生产点击通过证明，后者仍须由 CI 实际执行。
+- 新增派发前退出、原 GET/当前状态/日志迟到、覆盖取消/失效、实时字节/百分比
+  变化回归，以及独立原结果/恢复管理页/当前进度的浅深色窄屏横屏大字取景。
+  工作流固定安装后端 `e983b05`、旧端 `6f9c86c`；其他域 pin 不整体迁移，
+  尚未达到同一对最终提交的全域配对。
 
 ## 已核对的观察点与兼容约束
 

@@ -6,11 +6,17 @@ import 'package:fls_for_android/features/panel_online_scripts_view.dart';
 import 'package:fls_for_android/services/panel_api_client.dart';
 import 'package:fls_for_android/services/panel_credential_store.dart';
 import 'package:fls_for_android/services/panel_online_scripts_manager.dart';
+import 'package:fls_for_android/services/panel_action_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'panel_online_install_test_support.dart';
+import 'panel_action_recovery_test.dart' show installationResponse;
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   testWidgets('returns from nested script pages when the session expires', (
     tester,
   ) async {
@@ -76,9 +82,14 @@ void main() {
         cookie: 'fls_native_session=script-session',
         csrfToken: 'script-csrf',
       ),
+      actionStore: const SharedPanelActionStore(),
       client: MockClient((request) async {
         expect(request.headers['cookie'], 'fls_native_session=script-session');
         switch (request.url.path) {
+          case '/api/about/native/installation':
+            return installationResponse();
+          case '/api/online-scripts/install-action-capabilities':
+            return utf8Response(jsonEncode(installCapabilities()), 200);
           case '/api/online-scripts/catalog':
             return utf8Response(
               '{"ok":true,"items":[{"id":"demo","name":"演示脚本","type":"raw","link_name":"demo.sh","has_install":true,"has_doc":true,"has_tasks":true,"task_count":1}],"page":1,"pages":1,"total":1}',
@@ -108,20 +119,39 @@ void main() {
             if (installId == null) {
               installId = requestId;
             } else {
-              expect(requestId, installId);
+              expect(requestId, isNot(installId));
+              installId = requestId;
             }
             expect(body['import_task'], isTrue);
             expect(body['task_indexes'], ['1']);
             if (installAttempts == 1) {
               expect(body['force'], isFalse);
               return utf8Response(
-                '{"ok":false,"confirm_required":true,"target_exists":true,"target":"/secret/panel/scripts/demo.sh","request_id":"$requestId","retry_allowed":true,"msg":"目标已存在，请确认覆盖"}',
+                jsonEncode({
+                  'ok': false,
+                  'confirm_required': true,
+                  'target': '/secret/panel/scripts/demo.sh',
+                  'receipt': installResult(
+                    'install',
+                    requestId,
+                    outcome: (
+                      'rejected',
+                      'not_attempted',
+                      'not_attempted',
+                      'not_attempted',
+                      'overwrite_confirmation_required',
+                    ),
+                  ),
+                }),
                 409,
               );
             }
             expect(body['force'], isTrue);
             return utf8Response(
-              '{"ok":true,"request_id":"$requestId","install_id":"$requestId","running":false,"status":"已完成","phase":"completed"}',
+              jsonEncode({
+                'ok': true,
+                'receipt': installResult('install', requestId),
+              }),
               200,
             );
           default:
@@ -163,9 +193,13 @@ void main() {
     await tester.tap(find.text('每日任务'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('继续 · 已选 1 个任务'));
+    await pumpUntilFound(tester, find.text('覆盖安装'));
+    await tester.tap(find.text('覆盖安装'));
     await pumpUntilFound(tester, find.text('覆盖已有脚本？'));
     expect(find.text('/secret/panel/scripts/demo.sh'), findsNothing);
-    await tester.tap(find.text('覆盖安装'));
+    await tester.tap(find.text('确认覆盖'));
+    await pumpUntilFound(tester, find.text('原安装请求已受理'));
+    await tester.tap(find.text('打开当前安装'));
     await pumpUntilFound(tester, find.text('安装完成'));
 
     expect(installAttempts, 2);

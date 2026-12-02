@@ -28,6 +28,7 @@ import 'panel_script_debug_view.dart';
 import 'panel_script_debug_original.dart';
 import '../services/panel_online_scripts_manager.dart';
 import 'panel_online_script_admin_view.dart';
+import 'panel_online_scripts_view.dart';
 
 class PanelActionRecoveryView extends StatefulWidget {
   const PanelActionRecoveryView({
@@ -213,6 +214,7 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
     'script_debug' => '脚本调试启动与停止',
     'online_script_source' => '脚本源管理',
     'online_script_task' => '在线任务导入与同步',
+    'online_script_install' => '在线脚本安装',
     'environment' => '运行环境操作',
     'log_cleanup' => '日志清理与现场核对',
     'backup' => '备份创建、删除与取消',
@@ -381,6 +383,8 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                         Text(
                           receipt == null
                               ? '待核对'
+                              : receipt.onlineInstall != null
+                              ? '已读取原安装回执'
                               : receipt.onlineTask != null
                               ? '已读取原在线任务回执'
                               : receipt.onlineSource != null
@@ -405,6 +409,47 @@ class _PanelActionRecoveryViewState extends State<PanelActionRecoveryView>
                             ),
                           ),
                         if (receipt != null) ...[
+                          if (receipt.onlineInstall case final install?) ...[
+                            Text(install.actionLabel),
+                            Text(install.resultLabel),
+                            Text(install.stopLabel),
+                            Text(install.publicationLabel),
+                            Text(install.schedulerLabel),
+                            Text(install.explanation),
+                            SelectableText('原安装：${install.installId}'),
+                            if (install.childInstallId case final child?)
+                              SelectableText('重试安装：$child'),
+                            TextButton.icon(
+                              icon: const Icon(Icons.open_in_new),
+                              label: const Text('打开当前安装'),
+                              onPressed: _busy != null
+                                  ? null
+                                  : () {
+                                      if (!_active ||
+                                          ModalRoute.of(context)?.isCurrent !=
+                                              true) {
+                                        return;
+                                      }
+                                      Navigator.of(context).push<void>(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) =>
+                                              PanelOnlineInstallRecordView(
+                                                manager:
+                                                    PanelOnlineScriptsManager(
+                                                      widget.manager.api,
+                                                      expectedInstallation:
+                                                          record.installationId,
+                                                    ),
+                                                installId:
+                                                    install.currentInstallId,
+                                                onUnauthorized:
+                                                    widget.onUnauthorized,
+                                              ),
+                                        ),
+                                      );
+                                    },
+                            ),
+                          ],
                           if (receipt.onlineTask case final task?) ...[
                             Text(task.actionLabel),
                             Text(task.resultLabel),
