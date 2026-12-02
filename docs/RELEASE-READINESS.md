@@ -9,29 +9,36 @@
 | 项目 | 提交与版本 | 验证 |
 | --- | --- | --- |
 | FLS 后端 | `88ae33b` / `20261202.4`（251） | Native 回归及 Module、Desktop、Windows EXE 打包全部成功 |
-| APP 已验证包 | `5d53eba` / `0.1.172+186` | 4415 项完整测试、28 组 221 项真实 HTTP（零跳过）、arm64 APK 成功 |
-| APP 最新候选 | `e251a86` / `0.1.173+187` | 七项同步专项、4422 项完整测试、28 组 221 项真实 HTTP（零跳过）、arm64 APK 全部成功 |
+| APP 上一成功包 | `e251a86` / `0.1.173+187` | 七项数据保留/生命周期专项、4422 项完整测试、28 组 221 项真实 HTTP（零跳过）、arm64 APK 成功 |
+| APP 最新已验证包 | `fb0a6d6` / `0.1.174+188` | 40 项同步布局专项、4462 项完整测试、28 组 221 项真实 HTTP（零跳过）、APK 与版本日志上传全部成功 |
 
-[.172 开发 APK](https://github.com/liyw0205/fls-for-android/actions/runs/46834806846/artifacts/15583552315) ·
-[.172 完整工作流](https://github.com/liyw0205/fls-for-android/actions/runs/46834806846) ·
+[.174 完整工作流](https://github.com/liyw0205/fls-for-android/actions/runs/46849755178) ·
+[.174 开发 APK](https://github.com/liyw0205/fls-for-android/actions/runs/46849755178/artifacts/15589693943) ·
+[.174 版本提交日志](https://github.com/liyw0205/fls-for-android/actions/runs/46849755178/artifacts/15591225560)
+
+上一 [.173 开发 APK](https://github.com/liyw0205/fls-for-android/actions/runs/46838447858/artifacts/15585607540) ·
 [.173 工作流](https://github.com/liyw0205/fls-for-android/actions/runs/46838447858)
 
-最新 [.173 开发 APK](https://github.com/liyw0205/fls-for-android/actions/runs/46838447858/artifacts/15585607540) ·
-[版本提交日志](https://github.com/liyw0205/fls-for-android/actions/runs/46838447858/artifacts/15587135103)
+两版现代 HTTP 用例均配对上述 FLS 提交，旧端用例保留历史版本。
+`.174` APK、UI 与版本日志 ZIP 已下载并与 GitHub digest 核对。APK 包名
+`top.fls.fls_for_android`、版本 `0.1.174`/188 和公开证书已检查，未安装。
+产物到期于 2026-12-16；准确摘要、有效期与界面边界见[验收清单](APP-RENDERING-ACCEPTANCE.md)。
 
-两版均配对上述 FLS 提交。界面证据和早期批次见[验收清单](APP-RENDERING-ACCEPTANCE.md)。
 ## 发布前剩余工作
 
 1. **固定兼容签名。** 目前 release 构建仍用临时 debug 签名。
-   已下载核对的 `.171` 开发 APK 证书为
-   `f887fac656027dfea4c3f138aa943fcc2bb63ddf0a8e14760e878be93e9bab78`，
+   已下载核对的 `.174` 开发 APK 证书为
+   `a41b89ed46cc38498d2534f5defe9ec21dbf110e667d0be8cce58a484d5e43f9`，
    与旧正式版 `v0.1.30+35` 的公开证书不符。
    需确认旧签名密钥是否仍可用，并通过项目 CI 配置稳定签名。这里只核对公开证书，
-   没有读取、生成或上传私钥。正式发布步骤已经会拒绝证书不符的 APK。
+   没有读取、生成或上传私钥。正式发布步骤已经会拒绝证书不符的 APK；
+   本次也用 `.174` 实际验证了拒绝路径，不将校验脚本等同稳定签名已经配置。
 2. **完成界面验收。** 远程列表编辑的浅深色、360 竖屏和 900 横屏、双倍字号八帧已实际查看。
    键盘下的重复地址提示与操作按钮可见，横屏其他内容需滚动。其余业务按功能矩阵继续核对
    主要页面、长内容、模态、返回、切后台和面板切换，不以截图数量代替逐项验收。
-   新同步页的登录、旧版兼容、失败、进度和完成态仍需补完整主题及窄屏画面验收。
+   新同步页的 88 帧/24 张联系图已实际查看，覆盖浅深色和四视口。短横屏滚动
+   取景中部分上方标题/图标在视口外；该批不替代系统键盘、完整登录或其他域验收。
+   下一批具体管理域联动路径见[工作区计划](PANEL-WORKSPACE-PLAN.md#下一批管理域联动复核)。
 3. **用户真机手测。** 按下面清单反馈，再以最终候选修复回归；不做 ADB。
 4. **锁定发布配对。** 以最终 APP/FLS 产品提交重跑双方完整工作流，确认旧 APP/Web 兼容，
    核对实际 APK 签名、更新日志、版本号和覆盖升级结果后，整理合并候选。
