@@ -293,7 +293,7 @@ jobs:
           retention-days: 14
       - run: flutter build apk --release --target-platform android-arm64
       - name: Upload develop APK for manual testing
-        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/develop'
         uses: actions/upload-artifact@v4
         with:
           name: fls-for-android-${{ github.sha }}-arm64
@@ -301,7 +301,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Upload version changes for manual testing
-        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/develop'
         uses: actions/upload-artifact@v4
         with:
           name: version-changes-${{ github.sha }}

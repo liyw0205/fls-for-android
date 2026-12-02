@@ -64,3 +64,14 @@ APP推送后多个精确提交未观察到Actions作业，远端SHA和Actions启
 为现有Android CI增加workflow_dispatch入口，便于在develop触发同一完整验证；
 正式发布仍仅main上的push触发，手动运行不会发布。不能将未生成作业计为失败
 或成功，也不重复启动已经在运行的验证。
+
+手动Android `46943926428`已受理，准确SHA为`af329f2`，当前仍运行。
+核对后发现既有开发APK/日志上传仅限push，因此另补workflow_dispatch在develop
+上传这两类产物的条件；正式发布条件不变。该工作区跟进尚未提交，不取消已在
+运行的验证；在其终态后按实际结果一并跟进。
+
+首轮`46943926428`终态失败：下载专项2通过/22失败，完整测试及APK未执行。
+主要根因为临时目录错误地在不存在的子目录上调用createTemp，所有页面在GET前
+失败；现改为缓存根目录的createTemp(prefix)。另将HTTP进程的启动/输出监听/
+就绪等待一起放入runAsync，并按现有真实HTTP测试使用显式IOClient，避免widget
+测试的HTTP替身。保留原断言，跟进验证仍需新的精确CI结果。

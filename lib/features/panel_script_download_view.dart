@@ -134,9 +134,7 @@ class _PanelScriptDownloadViewState extends State<PanelScriptDownloadView>
       if (!_current(generation, manager) || _cancelled) {
         throw const _DownloadCancelled();
       }
-      temporary = await Directory(
-        p.join(root.path, 'fls-script-download-'),
-      ).createTemp();
+      temporary = await root.createTemp('fls-script-download-');
       if (!_current(generation, manager) || _cancelled) {
         throw const _DownloadCancelled();
       }
