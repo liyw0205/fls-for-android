@@ -104,6 +104,11 @@ void main() {
     expect(find.text('同步服务器数据到本机？'), findsOneWidget);
     expect(find.text('同步并覆盖本机 data'), findsOneWidget);
     expect(find.textContaining('本机数据会被覆盖'), findsOneWidget);
+    final confirm = find.widgetWithText(FilledButton, '同步并覆盖本机 data');
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+    await tester.tap(find.text('信任 192.168.1.2:5700 的 HTTP 连接'));
+    await tester.pump();
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
     await tester.tap(find.text('取消'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));

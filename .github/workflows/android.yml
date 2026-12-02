@@ -13,7 +13,7 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     env:
-      FLS_PAIR_CANDIDATE_SHA: a1707f81dcb972a5f67c579972514a3993dd0fdf
+      FLS_PAIR_CANDIDATE_SHA: 88ae33bc30dcbf2e8e4cf97f45b3bcd42efafe2c
     steps:
       - uses: actions/checkout@v4
         with:

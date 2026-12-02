@@ -55,6 +55,7 @@ def main():
         if not args.legacy:
             from fls_manager import backup_actions
             (base / 'scripts' / 'example.py').write_bytes(b"print('fixture only')\n")
+            (base / 'data' / 'native-sync.txt').write_bytes(b'native sync marker')
             for name in ('fixture.tar.gz', 'unknown.tar.gz'):
                 path = backup.backup_dir() / name
                 path.write_bytes(b'fixture deletion target')
@@ -79,7 +80,11 @@ def main():
                     print('Real disposable archive failed: ' + str(current.get('error')), file=sys.stderr, flush=True)
                     raise AssertionError('Real disposable archive failed: ' + str(current.get('error')))
                 with tarfile.open(backup.BACKUP_DIR / current['filename']) as archive:
-                    assert archive.extractfile('scripts/example.py').read() == b"print('fixture only')\n"
+                    if items == ['data']:
+                        assert archive.extractfile('data/native-sync.txt').read() == b'native sync marker'
+                        assert not any(name.startswith('scripts/') for name in archive.getnames())
+                    else:
+                        assert archive.extractfile('scripts/example.py').read() == b"print('fixture only')\n"
                 archive_verified = True
                 return result
 
@@ -98,7 +103,8 @@ def main():
 
         @app.before_request
         def record():
-            calls.append(dict(method=request.method, path=request.path))
+            calls.append(dict(method=request.method, path=request.path,
+                              version=request.args.get('version'), installation=request.headers.get('X-FLS-Installation')))
 
         @app.after_request
         def lose_response(response):

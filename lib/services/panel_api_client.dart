@@ -605,13 +605,21 @@ class PanelApiClient {
     String path, {
     required String destinationPath,
     required void Function(int receivedBytes, int? totalBytes) onProgress,
+    String? expectedInstallation,
   }) async {
     final uri = _apiUri(path);
     final request = http.Request('GET', uri)
+      ..followRedirects = false
       ..headers.addAll({
         'Accept': 'application/octet-stream, application/json',
         'X-Requested-With': 'FLS-APP',
       });
+    if (expectedInstallation != null) {
+      if (!PanelActionRecord.validId(expectedInstallation)) {
+        throw const PanelApiException('下载记录的面板身份无效');
+      }
+      request.headers['X-FLS-Installation'] = expectedInstallation;
+    }
     final cookie = _sessionCookie;
     if (cookie != null) request.headers['Cookie'] = cookie;
 

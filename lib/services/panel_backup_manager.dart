@@ -1618,6 +1618,7 @@ class PanelBackupManager {
     required PanelBackupFile file,
     required String destinationPath,
     required void Function(int receivedBytes, int? totalBytes) onProgress,
+    String? expectedInstallation,
   }) {
     final query = Uri(queryParameters: {'version': file.version});
     final path =
@@ -1626,6 +1627,7 @@ class PanelBackupManager {
       path,
       destinationPath: destinationPath,
       onProgress: onProgress,
+      expectedInstallation: expectedInstallation,
     );
   }
 

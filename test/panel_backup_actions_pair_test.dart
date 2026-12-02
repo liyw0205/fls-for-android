@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:fls_for_android/models/panel_backup.dart';
+import 'package:fls_for_android/services/native_data_sync.dart';
+import 'package:fls_for_android/services/operation_cancellation.dart';
 import 'package:fls_for_android/services/panel_action_recovery.dart';
 import 'package:fls_for_android/services/panel_action_store.dart';
 import 'package:fls_for_android/services/panel_api_client.dart';
@@ -18,11 +20,13 @@ const _revision = String.fromEnvironment(
 const _legacyRevision = 'ec318d8659fad6c9fd75b97e18fe6978c735e8a1';
 
 void main() {
-  for (final legacy in [false, true]) {
+  for (final (legacy, sync) in [(false, false), (true, false), (false, true)]) {
     final backend =
         Platform.environment[legacy ? 'FLS_PAIR_LEGACY_ROOT' : 'FLS_PAIR_ROOT'];
     test(
-      'exact ${legacy ? 'old' : 'new'} backup original HTTP recovery',
+      sync
+          ? 'exact native data sync capability and lost create acknowledgement'
+          : 'exact ${legacy ? 'old' : 'new'} backup original HTTP recovery',
       () async {
         SharedPreferences.setMockInitialValues({});
         final process = await Process.start('python3', [
@@ -84,6 +88,84 @@ void main() {
             true,
           );
           final manager = PanelBackupManager(api);
+          if (sync) {
+            final folder = await Directory.systemTemp.createTemp(
+              'fls-sync-test-',
+            );
+            try {
+              final operation = NativeDataSync();
+              final received = <int>[];
+              Future<File> download() => operation.download(
+                manager: PanelBackupManager(api!),
+                destination: folder,
+                cancellation: OperationCancellation(),
+                onStatus: (_) {},
+                onProgress: (bytes, _) => received.add(bytes),
+              );
+              final supported =
+                  (await manager.fetchCapabilities()).jobFileVersionEnabled;
+              if (const bool.hasEnvironment('FLS_PAIR_CANDIDATE_SHA')) {
+                expect(supported, true);
+              }
+              if (supported) {
+                await expectLater(
+                  download(),
+                  throwsA(isA<PanelApiException>()),
+                );
+                expect(operation.submitted, true);
+                final file = await download();
+                final unpacked = await Process.run('tar', [
+                  '-xOzf',
+                  file.path,
+                  'data/native-sync.txt',
+                ]);
+                expect(unpacked.exitCode, 0);
+                expect(unpacked.stdout, 'native sync marker');
+                expect(received.last, await file.length());
+              } else {
+                await expectLater(
+                  download(),
+                  throwsA(isA<NativeDataSyncUnsupported>()),
+                );
+              }
+              final proof =
+                  jsonDecode(
+                        (await control.get(Uri.parse('$origin/evidence'))).body,
+                      )
+                      as Map;
+              expect(proof['creations'], supported ? 1 : 0);
+              final calls = (proof['calls'] as List).cast<Map>();
+              expect(
+                calls.where(
+                  (row) =>
+                      row['method'] == 'POST' &&
+                      row['path'] == '/api/backup/native/jobs',
+                ),
+                hasLength(supported ? 1 : 0),
+              );
+              if (supported) {
+                final download = calls.singleWhere(
+                  (row) => row['path'].toString().endsWith('/download'),
+                );
+                expect(download['version'], matches(RegExp(r'^[a-f0-9]{64}$')));
+                expect(
+                  download['installation'],
+                  (await store.load(api.panelId)).single.installationId,
+                );
+              }
+              expect(
+                calls.where(
+                  (row) =>
+                      row['path'] == '/backup' ||
+                      row['path'] == '/api/backup/create',
+                ),
+                isEmpty,
+              );
+            } finally {
+              await folder.delete(recursive: true);
+            }
+            return;
+          }
           if (legacy) {
             expect(await manager.prepareAction('1' * 32), false);
             expect(await store.load(api.panelId), isEmpty);

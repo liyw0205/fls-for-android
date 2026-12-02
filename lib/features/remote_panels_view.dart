@@ -193,29 +193,51 @@ class _RemotePanelsViewState extends State<RemotePanelsView> {
   }
 
   Future<void> _syncPanel(PanelServer server) async {
+    final http = Uri.parse(server.url).scheme == 'http';
+    var trustHttp = false;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('同步服务器数据到本机？'),
-        content: Text(
-          '将下载“${server.name}”的 data 并完整替换本机 data。任务、账号、配置和变量等本机数据会被覆盖；服务器数据不变。本机 scripts、日志和 data/backups 会保留。',
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('同步服务器数据到本机？'),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '将在“${server.name}”创建 data 备份，并完整替换本机 data。任务、账号、配置和变量等本机数据会被覆盖。本机 scripts、日志和 data/backups 会保留。',
+              ),
+              if (http)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: trustHttp,
+                  title: Text(
+                    '信任 ${Uri.parse(server.url).authority} 的 HTTP 连接',
+                  ),
+                  onChanged: (value) => update(() => trustHttp = value == true),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('取消'),
+            ),
+            FilledButton.tonal(
+              onPressed: http && !trustHttp
+                  ? null
+                  : () => Navigator.pop(dialogContext, true),
+              child: const Text('同步并覆盖本机 data'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('取消'),
-          ),
-          FilledButton.tonal(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('同步并覆盖本机 data'),
-          ),
-        ],
       ),
     );
     if (confirmed != true || !mounted) return;
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => RemoteDataSyncView(server: server),
+        builder: (_) =>
+            RemoteDataSyncView(server: server, trustHttp: trustHttp),
       ),
     );
   }

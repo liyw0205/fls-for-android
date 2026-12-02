@@ -14,6 +14,7 @@ class PanelBackupCapabilities {
     this.directoryMaintenanceEnabled = false,
     this.directoryFinalizationEnabled = false,
     this.dependencyMaintenanceEnabled = false,
+    this.jobFileVersionEnabled = false,
   });
 
   final List<String> items;
@@ -28,6 +29,7 @@ class PanelBackupCapabilities {
   final bool directoryMaintenanceEnabled;
   final bool directoryFinalizationEnabled;
   final bool dependencyMaintenanceEnabled;
+  final bool jobFileVersionEnabled;
 
   factory PanelBackupCapabilities.fromJson(Object? value) {
     if (value is! Map<String, dynamic> ||
@@ -49,6 +51,7 @@ class PanelBackupCapabilities {
       throw const FormatException('依赖现场维护能力无效');
     }
     return PanelBackupCapabilities(
+      jobFileVersionEnabled: value['job_file_version_enabled'] == true,
       items: (value['items'] as List).whereType<String>().toList(),
       formats: (value['formats'] as List).whereType<String>().toList(),
       uploadLimitBytes: _integer(value['upload_limit_bytes']),
@@ -634,6 +637,7 @@ class PanelBackupJob {
     required this.createdAt,
     required this.updatedAt,
     required this.cleanupRequired,
+    this.fileVersion,
   });
 
   final String id;
@@ -647,6 +651,17 @@ class PanelBackupJob {
   final String createdAt;
   final String updatedAt;
   final bool cleanupRequired;
+  final String? fileVersion;
+
+  PanelBackupFile? get publishedArchive {
+    if (status != 'succeeded' || active || fileVersion == null) return null;
+    return PanelBackupFile.fromJson({
+      'name': filename,
+      'version': fileVersion,
+      'size_bytes': sizeBytes,
+      'modified_at': updatedAt,
+    });
+  }
 
   factory PanelBackupJob.fromJson(Object? value) {
     if (value is! Map<String, dynamic> ||
@@ -660,6 +675,7 @@ class PanelBackupJob {
       throw const FormatException('备份作业标识无效');
     }
     return PanelBackupJob(
+      fileVersion: value['file_version'] as String?,
       id: id,
       items: (value['items'] as List).whereType<String>().toList(),
       status: value['status'] as String,

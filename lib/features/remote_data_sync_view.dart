@@ -6,20 +6,36 @@ import '../models/panel_server.dart';
 import '../services/local_install_manager.dart';
 import '../services/local_panel_host.dart';
 import '../services/operation_cancellation.dart';
+import '../services/native_data_sync.dart';
+import '../services/panel_action_store.dart';
+import '../services/panel_api_client.dart';
+import '../services/panel_backup_manager.dart';
+import '../services/panel_credential_store.dart';
 import '../services/remote_data_sync_manager.dart';
 import 'remote_web_view.dart';
+import 'panel_tasks_view.dart';
 
 class RemoteDataSyncView extends StatefulWidget {
-  const RemoteDataSyncView({super.key, required this.server});
+  const RemoteDataSyncView({
+    super.key,
+    required this.server,
+    this.trustHttp = false,
+  });
 
   final PanelServer server;
+  final bool trustHttp;
 
   @override
   State<RemoteDataSyncView> createState() => _RemoteDataSyncViewState();
 }
 
-class _RemoteDataSyncViewState extends State<RemoteDataSyncView> {
+class _RemoteDataSyncViewState extends State<RemoteDataSyncView>
+    with WidgetsBindingObserver {
   final _localManager = LocalInstallManager();
+  final _native = NativeDataSync();
+  PanelApiClient? _api;
+  bool _legacy = false;
+  bool _unsupported = false;
   OperationCancellation? _cancellation;
   bool _busy = false;
   bool _complete = false;
@@ -35,12 +51,22 @@ class _RemoteDataSyncViewState extends State<RemoteDataSyncView> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _runSync());
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _runSync();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed && _busy) _cancel();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _cancellation?.cancel();
+    _api?.close();
     super.dispose();
   }
 
@@ -53,6 +79,7 @@ class _RemoteDataSyncViewState extends State<RemoteDataSyncView> {
       _complete = false;
       _cancelled = false;
       _requiresLogin = false;
+      _unsupported = false;
       _error = null;
       _stage = '检查本机容器';
       _progress = null;
@@ -60,7 +87,7 @@ class _RemoteDataSyncViewState extends State<RemoteDataSyncView> {
       _totalBytes = 0;
     });
 
-    final remote = RemoteDataSyncManager();
+    RemoteDataSyncManager? legacy;
     File? archive;
     var localServiceStopped = false;
     var dataApplied = false;
@@ -72,34 +99,66 @@ class _RemoteDataSyncViewState extends State<RemoteDataSyncView> {
       }
       cancellation.throwIfCancelled();
 
-      final status = await LocalPanelHost.status();
-      _wasRunning =
-          status.state == LocalPanelState.running ||
-          status.state == LocalPanelState.starting ||
-          status.state == LocalPanelState.retrying;
+      void statusChanged(String status) {
+        if (mounted) setState(() => _stage = status);
+      }
 
-      archive = await remote.downloadDataArchive(
-        server: widget.server,
-        destination: await _localManager.root,
-        cancellation: cancellation,
-        onStatus: (status) {
-          if (mounted) setState(() => _stage = status);
-        },
-        onProgress: (received, total) {
-          if (!mounted) return;
-          setState(() {
-            _receivedBytes = received;
-            _totalBytes = total;
-            _progress = total > 0 ? received / total : null;
-          });
-        },
-      );
+      void progressChanged(int received, int total) {
+        if (!mounted) return;
+        setState(() {
+          _receivedBytes = received;
+          _totalBytes = total;
+          _progress = total > 0 ? received / total : null;
+        });
+      }
+
+      final root = await _localManager.root;
+      if (_legacy) {
+        legacy = RemoteDataSyncManager();
+        archive = await legacy.downloadDataArchive(
+          server: widget.server,
+          destination: root,
+          cancellation: cancellation,
+          onStatus: statusChanged,
+          onProgress: progressChanged,
+        );
+      } else {
+        final credentials = await const SecurePanelCredentialStore().read(
+          widget.server.url,
+        );
+        cancellation.throwIfCancelled();
+        if (credentials == null) {
+          throw const RemoteDataSyncException('请先登录原生面板', requiresLogin: true);
+        }
+        final api = _api = PanelApiClient(
+          baseUrl: widget.server.url,
+          credentials: credentials,
+          allowInsecureHttp: widget.trustHttp,
+          actionStore: const SharedPanelActionStore(),
+        );
+        archive = await _native.download(
+          manager: PanelBackupManager(api),
+          destination: root,
+          cancellation: cancellation,
+          onStatus: statusChanged,
+          onProgress: progressChanged,
+        );
+      }
       cancellation.throwIfCancelled();
-
+      final status = await LocalPanelHost.status();
+      cancellation.throwIfCancelled();
+      _wasRunning = const {
+        LocalPanelState.running,
+        LocalPanelState.starting,
+        LocalPanelState.retrying,
+      }.contains(status.state);
       if (_wasRunning) {
         setState(() => _stage = '暂停本机 FLS 以替换 data');
-        localServiceStopped = true;
         await LocalPanelHost.stop();
+        localServiceStopped = true;
+      } else if (status.state != LocalPanelState.stopped ||
+          await LocalPanelHost.isRunning()) {
+        throw StateError('请确认本机面板已停止后再同步数据');
       }
       cancellation.throwIfCancelled();
 
@@ -117,6 +176,12 @@ class _RemoteDataSyncViewState extends State<RemoteDataSyncView> {
       dataApplied = true;
     } on OperationCancelled {
       _cancelled = true;
+    } on NativeDataSyncUnsupported catch (error) {
+      _unsupported = true;
+      _error = error.toString();
+    } on PanelApiException catch (error) {
+      _requiresLogin = error.statusCode == 401;
+      _error = error.message;
     } on RemoteDataSyncException catch (error) {
       _requiresLogin = error.requiresLogin;
       _error = error.message;
@@ -131,10 +196,16 @@ class _RemoteDataSyncViewState extends State<RemoteDataSyncView> {
           restartError = error.toString();
         }
       }
-      if (archive != null && await archive.exists()) {
-        await archive.delete();
+      legacy?.close();
+      _api?.close();
+      _api = null;
+      if (archive != null) {
+        try {
+          if (await archive.exists()) await archive.delete();
+        } on FileSystemException {
+          _error = [?_error, '本机临时归档清理失败'].join('。');
+        }
       }
-      remote.close();
       if (mounted) {
         setState(() {
           _busy = false;
@@ -165,7 +236,12 @@ class _RemoteDataSyncViewState extends State<RemoteDataSyncView> {
   Future<void> _openLogin() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => RemoteWebView(server: widget.server),
+        builder: (_) => _legacy
+            ? RemoteWebView(server: widget.server)
+            : PanelTasksView(
+                server: widget.server,
+                allowInsecureHttp: widget.trustHttp,
+              ),
       ),
     );
   }
@@ -246,10 +322,12 @@ class _RemoteDataSyncViewState extends State<RemoteDataSyncView> {
                     if (_busy) ...[
                       const SizedBox(height: 16),
                       LinearProgressIndicator(value: _progress),
-                      if (_totalBytes > 0) ...[
+                      if (_totalBytes > 0 || _receivedBytes > 0) ...[
                         const SizedBox(height: 8),
                         Text(
-                          '${_formatBytes(_receivedBytes)} / ${_formatBytes(_totalBytes)}',
+                          _totalBytes > 0
+                              ? '${_formatBytes(_receivedBytes)} / ${_formatBytes(_totalBytes)}  ${(100 * _receivedBytes / _totalBytes).round()}%'
+                              : '${_formatBytes(_receivedBytes)} / 总量未知',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
@@ -266,6 +344,22 @@ class _RemoteDataSyncViewState extends State<RemoteDataSyncView> {
                         label: const Text('登录远程面板'),
                       ),
                     ],
+                    if (!_legacy &&
+                        !_busy &&
+                        !_native.submitted &&
+                        (_unsupported || _requiresLogin))
+                      TextButton(
+                        onPressed: () async {
+                          setState(() {
+                            _legacy = true;
+                            _requiresLogin = true;
+                            _error = null;
+                            _stage = '旧版 Web 兼容同步';
+                          });
+                          await _openLogin();
+                        },
+                        child: const Text('使用旧版 Web 登录'),
+                      ),
                   ],
                 ),
               ),
@@ -286,7 +380,7 @@ class _RemoteDataSyncViewState extends State<RemoteDataSyncView> {
                 child: FilledButton.icon(
                   onPressed: _runSync,
                   icon: const Icon(Icons.refresh),
-                  label: const Text('重新同步'),
+                  label: Text(_native.submitted && !_legacy ? '继续原同步' : '重新同步'),
                 ),
               )
             else
