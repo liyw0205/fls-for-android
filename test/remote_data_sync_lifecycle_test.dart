@@ -103,6 +103,19 @@ void main() {
         expect(find.text('5 B / 10 B  50%'), findsOneWidget);
         if (!duringDownload) {
           download.archive.complete(_TestFile());
+          for (
+            var frame = 0;
+            local.importToken == null && frame < 20;
+            frame++
+          ) {
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          expect(
+            local.importToken,
+            isNotNull,
+            reason:
+                'Host calls: $calls. UI: ${tester.widgetList<Text>(find.byType(Text)).map((t) => t.data).toList()}',
+          );
           await tester.pump();
           expect(find.text('正在替换本机 data'), findsOneWidget);
           expect(find.text('取消同步'), findsNothing);
