@@ -12,7 +12,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'panel_action_recovery_test.dart'
+    show actionRecord, actionReceiptResponse, requestId;
+import 'panel_control_test.dart' show controlInfo;
+import 'panel_notify_test.dart' show notifyPageFixture, notifySchemaFixture;
+import 'panel_proxy_manager_test.dart' show proxyFixture, proxyPageFixture;
 import 'panel_test_http.dart';
+import 'panel_time_test.dart' show timeHistory, timeSnapshot;
 import 'script_layout_support.dart';
 
 const _session = PanelSessionCredentials(
@@ -211,9 +217,279 @@ void main() {
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       });
+
+      testWidgets('$prefix returns from all native management routes', (
+        tester,
+      ) async {
+        const panel = 'https://workspace.example';
+        const store = SharedPanelActionStore();
+        final record = actionRecord(panel: panel);
+        await tester.runAsync(() => store.add(record));
+        final credentials = _FlowCredentials();
+        final requests = <http.Request>[];
+        final client = panelMockClient((request) async {
+          requests.add(request);
+          expect(request.method, 'GET');
+          expect(request.headers['cookie'], _session.cookie);
+          expect(request.headers['x-token'], isNull);
+          expect(request.url.queryParameters.containsKey('reveal'), isFalse);
+          return _managementResponse(request);
+        });
+        addTearDown(client.close);
+        final key = await mountScriptLayout(
+          tester,
+          size,
+          brightness,
+          PanelTasksView(
+            server: const PanelServer(name: 'Workspace FLS', url: panel),
+            credentialStore: credentials,
+            client: client,
+          ),
+        );
+        int reads(String path) =>
+            requests.where((request) => request.url.path == path).length;
+        Future<void> capture(String name) =>
+            captureScriptLayout(tester, key, '$prefix-management-$name');
+        Future<void> loaded(String path, {int count = 1}) => pumpUntil(
+          tester,
+          () =>
+              reads(path) == count &&
+              find.byType(LinearProgressIndicator).evaluate().isEmpty &&
+              find.byType(CircularProgressIndicator).evaluate().isEmpty,
+        );
+        Future<double> open(String label) async {
+          await _revealSectionControl(
+            tester,
+            find.byType(PanelManagementView),
+            find.text(label),
+          );
+          await revealScriptControl(tester, find.text(label));
+          final offset = _managementPosition(tester);
+          await tapScriptControl(tester, find.text(label));
+          await tester.pump(const Duration(milliseconds: 350));
+          return offset;
+        }
+
+        Future<void> close(double offset) async {
+          await _back(tester);
+          await pumpUntilFound(tester, find.byType(PanelManagementView));
+          expect(_managementPosition(tester), closeTo(offset, 0.1));
+          expect(find.text('workspace.example'), findsOneWidget);
+        }
+
+        await pumpUntilFound(tester, find.text('workspace-time'));
+        await _select(tester, size, PanelDestination.tasks);
+        await loaded('/api/tasks');
+        await tester.enterText(
+          find.descendant(
+            of: find.byKey(const ValueKey('task-sections')),
+            matching: find.byType(TextField),
+          ),
+          '管理返回后保留搜索',
+        );
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+        await _select(tester, size, PanelDestination.manage);
+
+        var offset = await open('全局变量');
+        await loaded('/api/env/variables');
+        await revealScriptControl(tester, find.text('WORKSPACE_ENDPOINT'));
+        await revealScriptControl(tester, _field('搜索变量名'), delta: -100);
+        await tester.enterText(_field('搜索变量名'), '未提交变量筛选');
+        FocusManager.instance.primaryFocus?.unfocus();
+        await capture('environment');
+        await close(offset);
+
+        offset = await open('应用配置');
+        await loaded('/api/config/settings');
+        await revealScriptControl(tester, _field('面板端口'));
+        await tester.enterText(_field('面板端口'), '5701');
+        await revealScriptControl(tester, _field('新登录 Token'));
+        expect(
+          tester.widget<TextField>(_field('新登录 Token')).obscureText,
+          isTrue,
+        );
+        await tester.enterText(_field('新登录 Token'), 'workspace-draft-token');
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tapScriptControl(tester, find.text('保存配置'));
+        await pumpUntilFound(tester, find.text('确认保存配置'));
+        await capture('config-cancel');
+        await tapScriptControl(tester, find.text('取消'));
+        await tester.pumpAndSettle();
+        await revealScriptControl(tester, _field('面板端口'), delta: -100);
+        expect(
+          tester.widget<TextField>(_field('面板端口')).controller!.text,
+          '5701',
+        );
+        await close(offset);
+        offset = await open('应用配置');
+        await loaded('/api/config/settings', count: 2);
+        expect(
+          tester.widget<TextField>(_field('面板端口')).controller!.text,
+          '5700',
+        );
+        await revealScriptControl(tester, _field('新登录 Token'));
+        expect(
+          tester.widget<TextField>(_field('新登录 Token')).controller!.text,
+          '',
+        );
+        expect(
+          tester.widget<TextField>(_field('新登录 Token')).obscureText,
+          isTrue,
+        );
+        await capture('config-reopened');
+        await close(offset);
+
+        offset = await open('依赖与运行器');
+        await loaded('/api/deps/packages');
+        await revealScriptControl(tester, find.text('workspace-adapter'));
+        await capture('dependencies');
+        expect(reads('/api/runtime/status'), 0);
+        await revealScriptControl(tester, find.text('运行器'), delta: -100);
+        await tapScriptControl(tester, find.text('运行器'));
+        await loaded('/api/runtime/status');
+        await revealScriptControl(tester, find.text('Python'));
+        await capture('runtimes');
+        await close(offset);
+
+        offset = await open('代理管理');
+        await loaded('/api/proxy/settings');
+        await revealScriptControl(tester, find.text('Workspace proxy'));
+        await capture('proxies');
+        expect(reads('/api/proxy/checks'), 0);
+        await tapScriptControl(tester, find.byTooltip('检测历史'));
+        await pumpUntilFound(tester, find.text('暂无检测记录'));
+        await capture('proxy-history');
+        await _back(tester);
+        await pumpUntilFound(tester, find.text('Workspace proxy'));
+        await close(offset);
+
+        offset = await open('通知渠道');
+        await loaded('/api/notify/settings');
+        await revealScriptControl(tester, find.text('Alpha'));
+        await capture('notifications');
+        expect(reads('/api/notify/deliveries'), 0);
+        await tapScriptControl(tester, find.byTooltip('通知投递历史'));
+        await pumpUntilFound(tester, find.text('暂无投递记录'));
+        await revealScriptControl(tester, find.text('暂无投递记录'));
+        await capture('notify-history');
+        await _back(tester);
+        await pumpUntilFound(tester, find.text('Alpha'));
+        await close(offset);
+
+        offset = await open('备份恢复');
+        await pumpUntil(
+          tester,
+          () =>
+              reads('/api/backup/native/restores') == 1 &&
+              find.byType(LinearProgressIndicator).evaluate().isEmpty,
+        );
+        await revealScriptControl(tester, find.text('workspace-backup.zip'));
+        await capture('backup');
+        expect(reads('/api/status'), 1);
+        await close(offset);
+        await pumpUntil(tester, () => reads('/api/status') == 2);
+
+        offset = await open('服务端维护');
+        await pumpUntilFound(tester, find.text('启动时版本'));
+        await capture('maintenance');
+        await tapScriptControl(tester, find.text('面板控制'));
+        await pumpUntilFound(tester, find.text('暂无控制请求'));
+        await revealScriptControl(tester, find.text('暂无控制请求'));
+        await capture('control');
+        await _back(tester);
+        await tapScriptControl(tester, find.text('面板时间'));
+        await pumpUntilFound(tester, find.text('系统 UTC'));
+        await revealScriptControl(tester, find.text('系统 UTC'));
+        await capture('time');
+        await _back(tester);
+        await close(offset);
+
+        offset = await open('原操作记录');
+        await pumpUntilFound(tester, find.text('待核对'));
+        expect(reads('/api/task/requests/$requestId'), 0);
+        await capture('recovery-pending');
+        await tapScriptControl(tester, find.byTooltip('查询原请求'));
+        await pumpUntilFound(tester, find.text('已读取最终回执'));
+        await revealScriptControl(tester, find.text('task-a · 已完成'));
+        await capture('recovery');
+        await close(offset);
+        await capture('returned');
+
+        await _select(tester, size, PanelDestination.tasks);
+        expect(find.text('管理返回后保留搜索'), findsOneWidget);
+        final counts = <String, int>{};
+        for (final request in requests) {
+          counts.update(
+            request.url.path,
+            (value) => value + 1,
+            ifAbsent: () => 1,
+          );
+        }
+        expect(counts, {
+          '/api/status': 2,
+          '/api/dashboard/runtime': 1,
+          '/api/scheduler/status': 1,
+          '/api/scheduler/jobs': 1,
+          '/api/tasks': 1,
+          '/api/env/variables': 1,
+          '/api/config/settings': 2,
+          '/api/deps/packages': 1,
+          '/api/runtime/status': 1,
+          '/api/proxy/settings': 1,
+          '/api/proxy/checks': 1,
+          '/api/notify/settings/schema': 1,
+          '/api/notify/settings': 1,
+          '/api/notify/deliveries': 1,
+          '/api/backup/native/capabilities': 1,
+          '/api/backup/native/files': 1,
+          '/api/backup/native/jobs': 1,
+          '/api/backup/native/restore-maintenance': 1,
+          '/api/backup/native/restores': 1,
+          '/api/about/native/info': 3,
+          '/api/about/native/time': 1,
+          '/api/about/native/time-requests': 1,
+          '/api/about/native/installation': 1,
+          '/api/task/requests/$requestId': 1,
+        });
+        expect(
+          requests
+              .where(
+                (request) => const {
+                  '/api/tasks',
+                  '/api/env/variables',
+                }.contains(request.url.path),
+              )
+              .map((request) => request.url.queryParameters['q']),
+          everyElement(''),
+        );
+        final records = (await tester.runAsync(() => store.load(panel)))!;
+        expect(records, hasLength(1));
+        expect(records.single.toJson(), record.toJson());
+        expect(credentials.value, same(_session));
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
     }
   }
 }
+
+Finder _field(String label) => find.byWidgetPredicate(
+  (widget) =>
+      widget is TextField &&
+      (widget.decoration?.labelText == label ||
+          widget.key == ValueKey('config-field-$label')),
+);
+
+double _managementPosition(WidgetTester tester) => tester
+    .state<ScrollableState>(
+      find.descendant(
+        of: find.byKey(const ValueKey('panel-management-list')),
+        matching: find.byType(Scrollable),
+      ),
+    )
+    .position
+    .pixels;
 
 Future<void> _back(WidgetTester tester) async {
   final back = find.byType(BackButton).hitTestable();
@@ -268,6 +544,102 @@ Future<void> _select(
     );
   }
   await tapScriptControl(tester, target);
+}
+
+http.Response _managementResponse(http.Request request) {
+  if (request.url.path == '/api/task/requests/$requestId') {
+    expect(request.headers['x-fls-installation'], '1' * 32);
+    return actionReceiptResponse();
+  }
+  final info = controlInfo();
+  info['capabilities']['virtual_time'] = true;
+  final payload = switch (request.url.path) {
+    '/api/env/variables' => {
+      ..._page([
+        {'key': 'WORKSPACE_ENDPOINT', 'version': 'a' * 64},
+      ]),
+      'version': 'a' * 64,
+    },
+    '/api/config/settings' => {
+      'ok': true,
+      'settings': {
+        'theme': 'deepseek',
+        'port': 5700,
+        'online_script_source': 'https://scripts.example.invalid/index.json',
+        'online_script_source_requires_reveal': false,
+        'log_cleanup_minutes': 30,
+        'log_max_size_mb': 10,
+        'log_keep_per_task': 10,
+        'task_timeout_seconds': 1800,
+        'random_delay_seconds': 0,
+        'task_types': {'py': true, 'sh': true, 'js': false},
+      },
+      'revision': 'a' * 64,
+      'schema': <String, Object?>{},
+      'credentials': {
+        'token_configured': true,
+        'token_managed_by_environment': false,
+        'totp_configured': false,
+        'security_verify_enabled': false,
+        'security_verify_type': 'code',
+      },
+      'apply': {'status': 'succeeded', 'message': '', 'error_count': 0},
+    },
+    '/api/deps/packages' => _page([
+      {'name': 'workspace-adapter', 'version': '1.0.0'},
+    ]),
+    '/api/runtime/status' => {
+      'ok': true,
+      'items': [
+        {
+          'key': 'python',
+          'name': 'Python',
+          'suffix': '.py',
+          'status': 'available',
+          'version': 'Python 3.12.11',
+          'installable': false,
+        },
+      ],
+    },
+    '/api/proxy/settings' => proxyPageFixture(
+      proxyFixture(name: 'Workspace proxy'),
+    ),
+    '/api/proxy/checks' => _page([]),
+    '/api/notify/settings/schema' => notifySchemaFixture(),
+    '/api/notify/settings' => notifyPageFixture(),
+    '/api/notify/deliveries' => _page([]),
+    '/api/backup/native/capabilities' => {
+      'ok': true,
+      'items': ['data', 'scripts'],
+      'formats': ['zip'],
+      'upload_limit_bytes': 10,
+      'extracted_limit_bytes': 20,
+      'entry_limit': 30,
+      'preflight_enabled': true,
+      'restore_enabled': true,
+    },
+    '/api/backup/native/files' => _page([
+      {
+        'name': 'workspace-backup.zip',
+        'version': 'f' * 64,
+        'size_bytes': 2048,
+        'modified_at': '2026-12-02 18:00:00',
+      },
+    ]),
+    '/api/backup/native/jobs' => _page([]),
+    '/api/backup/native/restore-maintenance' => {
+      'ok': true,
+      'maintenance': null,
+    },
+    '/api/backup/native/restores' => timeHistory(),
+    '/api/about/native/info' => info,
+    '/api/about/native/time' => timeSnapshot(),
+    '/api/about/native/time-requests' => timeHistory(),
+    _ => null,
+  };
+  return payload == null
+      ? _response(request)
+      : utf8Response(jsonEncode(payload), 200);
 }
 
 http.Response _response(http.Request request) {
