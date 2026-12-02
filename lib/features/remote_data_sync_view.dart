@@ -20,10 +20,14 @@ class RemoteDataSyncView extends StatefulWidget {
     super.key,
     required this.server,
     this.trustHttp = false,
+    this.localManager,
+    this.nativeSync,
   });
 
   final PanelServer server;
   final bool trustHttp;
+  final LocalInstallManager? localManager;
+  final NativeDataSync? nativeSync;
 
   @override
   State<RemoteDataSyncView> createState() => _RemoteDataSyncViewState();
@@ -31,13 +35,16 @@ class RemoteDataSyncView extends StatefulWidget {
 
 class _RemoteDataSyncViewState extends State<RemoteDataSyncView>
     with WidgetsBindingObserver {
-  final _localManager = LocalInstallManager();
-  final _native = NativeDataSync();
+  late final _localManager = widget.localManager ?? LocalInstallManager();
+  late final _native = widget.nativeSync ?? NativeDataSync();
   PanelApiClient? _api;
   bool _legacy = false;
   bool _unsupported = false;
   OperationCancellation? _cancellation;
   bool _busy = false;
+  bool _finishing = false;
+  bool get _canCancel =>
+      _busy && !_finishing && _cancellation?.isCancelled == false;
   bool _complete = false;
   bool _cancelled = false;
   bool _requiresLogin = false;
@@ -59,13 +66,13 @@ class _RemoteDataSyncViewState extends State<RemoteDataSyncView>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed && _busy) _cancel();
+    if (state != AppLifecycleState.resumed) _cancel();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _cancellation?.cancel();
+    if (_canCancel) _cancellation?.cancel();
     _api?.close();
     super.dispose();
   }
@@ -76,6 +83,7 @@ class _RemoteDataSyncViewState extends State<RemoteDataSyncView>
     _cancellation = cancellation;
     setState(() {
       _busy = true;
+      _finishing = false;
       _complete = false;
       _cancelled = false;
       _requiresLogin = false;
@@ -163,12 +171,21 @@ class _RemoteDataSyncViewState extends State<RemoteDataSyncView>
       cancellation.throwIfCancelled();
 
       setState(() {
-        _stage = '解包并替换本机 data';
+        _stage = '解包并保留本机备份';
         _progress = null;
+        _receivedBytes = 0;
+        _totalBytes = 0;
       });
       await _localManager.importServerDataArchive(
         archive,
         cancellation: cancellation,
+        onReplacing: () {
+          if (!mounted) return;
+          setState(() {
+            _finishing = true;
+            _stage = '正在替换本机 data';
+          });
+        },
         onProgress: (progress) {
           if (mounted) setState(() => _progress = progress);
         },
@@ -188,6 +205,7 @@ class _RemoteDataSyncViewState extends State<RemoteDataSyncView>
     } catch (error) {
       _error = error.toString();
     } finally {
+      _finishing = true;
       if (localServiceStopped && _wasRunning) {
         if (mounted) setState(() => _stage = '恢复本机 FLS');
         try {
@@ -227,9 +245,8 @@ class _RemoteDataSyncViewState extends State<RemoteDataSyncView>
   }
 
   void _cancel() {
-    final cancellation = _cancellation;
-    if (cancellation == null || cancellation.isCancelled) return;
-    cancellation.cancel();
+    if (!_canCancel) return;
+    _cancellation!.cancel();
     setState(() => _stage = '正在取消同步');
   }
 
@@ -271,9 +288,11 @@ class _RemoteDataSyncViewState extends State<RemoteDataSyncView>
             overflow: TextOverflow.ellipsis,
           ),
           leading: IconButton(
-            tooltip: _busy ? '取消同步' : '返回',
-            onPressed: _busy ? _cancel : () => Navigator.pop(context),
-            icon: Icon(_busy ? Icons.close : Icons.arrow_back),
+            tooltip: _canCancel ? '取消同步' : '返回',
+            onPressed: _busy
+                ? (_canCancel ? _cancel : null)
+                : () => Navigator.pop(context),
+            icon: Icon(_canCancel ? Icons.close : Icons.arrow_back),
           ),
         ),
         body: ListView(
@@ -365,7 +384,7 @@ class _RemoteDataSyncViewState extends State<RemoteDataSyncView>
               ),
             ),
             const SizedBox(height: 12),
-            if (_busy)
+            if (_canCancel)
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton.icon(
@@ -374,7 +393,7 @@ class _RemoteDataSyncViewState extends State<RemoteDataSyncView>
                   label: const Text('取消同步'),
                 ),
               )
-            else if (!_complete && !_cancelled)
+            else if (!_busy && !_complete && !_cancelled)
               Align(
                 alignment: Alignment.centerRight,
                 child: FilledButton.icon(
@@ -383,7 +402,7 @@ class _RemoteDataSyncViewState extends State<RemoteDataSyncView>
                   label: Text(_native.submitted && !_legacy ? '继续原同步' : '重新同步'),
                 ),
               )
-            else
+            else if (!_busy)
               Align(
                 alignment: Alignment.centerRight,
                 child: FilledButton.icon(

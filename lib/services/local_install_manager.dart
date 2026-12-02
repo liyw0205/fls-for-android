@@ -222,6 +222,7 @@ class LocalInstallManager {
     'https://api.github.com/repos/liyw0205/fls',
   );
   static const _mirrorKey = 'github_mirror_v1';
+  static final _activeDataImports = <String>{};
   final http.Client _client;
 
   Future<Directory> get root async {
@@ -690,13 +691,18 @@ class LocalInstallManager {
     File archive, {
     required OperationCancellation cancellation,
     required ValueChanged<double> onProgress,
+    VoidCallback? onReplacing,
   }) async {
     final base = await root;
-    final staging = Directory(p.join(base.path, '.data-sync-staging'));
     await base.create(recursive: true);
-    if (await staging.exists()) await staging.delete(recursive: true);
+    cancellation.throwIfCancelled();
+    final staging = Directory(p.join(base.path, '.data-sync-staging'));
+    if (!_activeDataImports.add(base.path)) {
+      throw StateError('本机正在同步 data');
+    }
     try {
-      await staging.create(recursive: true);
+      if (await staging.exists()) await staging.delete(recursive: true);
+      await staging.create();
       await _validateDataArchive(archive, cancellation);
       onProgress(0.1);
       await _extractTarGz(archive, staging, cancellation: cancellation);
@@ -708,19 +714,58 @@ class LocalInstallManager {
         throw const FormatException('远程备份中没有有效的 data 目录');
       }
       final stagedBackups = Directory(p.join(serverData.path, 'backups'));
-      if (await stagedBackups.exists()) {
+      final stagedType = await FileSystemEntity.type(
+        stagedBackups.path,
+        followLinks: false,
+      );
+      if (stagedType == FileSystemEntityType.directory) {
         await stagedBackups.delete(recursive: true);
+      } else if (stagedType != FileSystemEntityType.notFound) {
+        throw const FormatException('远程备份中的 backups 不是目录');
       }
-      final localBackups = Directory(p.join((await data).path, 'backups'));
-      if (await localBackups.exists()) {
+      final target = await data;
+      final previous = Directory('${target.path}.previous');
+      final previousType = await FileSystemEntity.type(
+        previous.path,
+        followLinks: false,
+      );
+      final targetType = await FileSystemEntity.type(
+        target.path,
+        followLinks: false,
+      );
+      if (targetType != FileSystemEntityType.directory &&
+          targetType != FileSystemEntityType.notFound) {
+        throw const FormatException('本机 data 不是目录');
+      }
+      if (previousType != FileSystemEntityType.notFound) {
+        if (previousType != FileSystemEntityType.directory ||
+            targetType != FileSystemEntityType.notFound) {
+          throw StateError('本机留有 data.previous，请先核对并保留上次的数据');
+        }
+        // Recover the old tree before copying its backups into the new one.
+        await previous.rename(target.path);
+      }
+      final localBackups = Directory(p.join(target.path, 'backups'));
+      final backupType = await FileSystemEntity.type(
+        localBackups.path,
+        followLinks: false,
+      );
+      if (backupType == FileSystemEntityType.directory) {
         await _copyDirectory(localBackups, stagedBackups, cancellation);
+      } else if (backupType != FileSystemEntityType.notFound) {
+        throw const FormatException('本机 backups 不是目录');
       }
       onProgress(0.9);
       cancellation.throwIfCancelled();
-      await replaceDirectoryWithBackup(serverData, await data);
+      onReplacing?.call();
+      await replaceDirectoryWithBackup(serverData, target);
       onProgress(1);
     } finally {
-      if (await staging.exists()) await staging.delete(recursive: true);
+      try {
+        if (await staging.exists()) await staging.delete(recursive: true);
+      } finally {
+        _activeDataImports.remove(base.path);
+      }
     }
   }
 
@@ -728,11 +773,7 @@ class LocalInstallManager {
     File archive,
     OperationCancellation cancellation,
   ) async {
-    final process = await Process.start('/system/bin/toybox', [
-      'tar',
-      '-tzf',
-      archive.path,
-    ]);
+    final process = await _startTar(['-tzf', archive.path]);
     cancellation.whenCancelled.then((_) => process.kill());
     final stderr = process.stderr.transform(utf8.decoder).join();
     var entries = 0;
@@ -767,11 +808,7 @@ class LocalInstallManager {
       throw FormatException('远程 data 备份无法读取：$errorText');
     }
 
-    final typeProcess = await Process.start('/system/bin/toybox', [
-      'tar',
-      '-tvzf',
-      archive.path,
-    ]);
+    final typeProcess = await _startTar(['-tvzf', archive.path]);
     cancellation.whenCancelled.then((_) => typeProcess.kill());
     final typeStderr = typeProcess.stderr.transform(utf8.decoder).join();
     var typeEntries = 0;
@@ -1098,8 +1135,7 @@ class LocalInstallManager {
     OperationCancellation? cancellation,
   }) async {
     cancellation?.throwIfCancelled();
-    final process = await Process.start('/system/bin/toybox', [
-      'tar',
+    final process = await _startTar([
       '-xzf',
       archive.path,
       '-C',
@@ -1128,6 +1164,10 @@ class LocalInstallManager {
       throw StateError('解压失败：$errorText');
     }
   }
+
+  Future<Process> _startTar(List<String> arguments) => Platform.isAndroid
+      ? Process.start('/system/bin/toybox', ['tar', ...arguments])
+      : Process.start('tar', arguments);
 
   Future<RuntimeProfile> _activateRuntimeArchive(
     File archive,
