@@ -86,11 +86,24 @@ void main() {
         await captureScriptLayout(tester, key, '$prefix-overview');
 
         await _select(tester, size, PanelDestination.tasks);
-        await pumpUntilFound(tester, find.text('导航任务'));
-        await tester.enterText(find.byType(TextField), '保留未提交搜索');
+        await pumpUntil(
+          tester,
+          () =>
+              reads('/api/tasks') == 1 &&
+              find.byType(LinearProgressIndicator).evaluate().isEmpty,
+        );
+        final taskSection = find.byKey(const ValueKey('task-sections'));
+        await tester.enterText(
+          find.descendant(of: taskSection, matching: find.byType(TextField)),
+          '保留未提交搜索',
+        );
+        await tester.pumpAndSettle();
         final taskReadsBeforeDetail = reads('/api/tasks');
         expect(taskReadsBeforeDetail, 1);
-        await tapScriptControl(tester, find.text('导航任务'));
+        await _revealSectionControl(tester, taskSection, find.text('导航任务'));
+        expect(find.text('导航任务').hitTestable(), findsOneWidget);
+        await tester.tap(find.text('导航任务'));
+        await tester.pump();
         await pumpUntilFound(tester, find.text('任务状态'));
         await revealScriptControl(tester, find.text('python /scripts/demo.py'));
         await captureScriptLayout(tester, key, '$prefix-task-detail');
@@ -153,14 +166,14 @@ void main() {
         );
         await _revealSectionControl(
           tester,
-          PanelRecordsView,
+          find.byType(PanelRecordsView),
           find.text('工作区任务记录'),
         );
         await captureScriptLayout(tester, key, '$prefix-records');
         await _select(tester, size, PanelDestination.manage);
         await _revealSectionControl(
           tester,
-          PanelManagementView,
+          find.byType(PanelManagementView),
           find.text('原操作记录'),
         );
         await tapScriptControl(tester, find.text('原操作记录'));
@@ -196,22 +209,29 @@ void main() {
 }
 
 Future<void> _back(WidgetTester tester) async {
-  await tester.pageBack();
+  final back = find.byType(BackButton).hitTestable();
+  await pumpUntil(tester, () {
+    if (back.evaluate().length != 1) return false;
+    final route = ModalRoute.of(tester.element(back));
+    return route?.isCurrent == true && (route?.animation?.isCompleted ?? true);
+  });
+  expect(back, findsOneWidget);
+  await tester.tap(back);
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 350));
 }
 
 Future<void> _revealSectionControl(
   WidgetTester tester,
-  Type section,
+  Finder section,
   Finder target,
 ) async {
   await tester.scrollUntilVisible(
-    target,
+    target.hitTestable(),
     120,
     scrollable: find
         .descendant(
-          of: find.byType(section),
+          of: section,
           matching: find.byWidgetPredicate(
             (widget) =>
                 widget is Scrollable &&
