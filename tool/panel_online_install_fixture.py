@@ -74,6 +74,7 @@ def main():
         overrides.callback(stop_source)
         item = {"id": "demo", "name": "Private script", "type": "raw",
             "link": f"http://127.0.0.1:{script_server.server_port}/demo.sh", "link_name": "demo.sh",
+            "install": "true",
             "task_cron": [{"name": "Daily", "command": "echo fixture", "cron": ""}]}
         source.save_online_script_cache([item])
         item = install.get_online_script("demo")
@@ -243,6 +244,11 @@ def main():
                         payload = payload.decode("utf-8")
                     return response.status, payload
 
+            if args.action == "install":
+                status, catalog = send("/install-pair/api/online-scripts/catalog")
+                assert status == 200 and catalog["items"][0]["has_install"] is True, catalog
+                status, detail = send("/install-pair/api/online-scripts/detail/demo")
+                assert status == 200 and detail["item"]["has_install"] is True, detail
             status, _ = send("/install-pair/api/online-scripts/install-action-capabilities")
             if args.case == "legacy":
                 assert status == 404

@@ -94,14 +94,19 @@ void main() {
           final body = jsonDecode(request.body) as Map;
           expect(body['request_id'], requestId);
           expect(body['record_result'], true);
-          expect(
-            body.length,
-            action == 'install'
-                ? 8
-                : action == 'install_retry'
-                ? 4
-                : 2,
-          );
+          expect(body, {
+            'request_id': requestId,
+            'record_result': true,
+            if (action == 'install' || action == 'install_retry') ...{
+              'proxy_id': 'private-proxy',
+              'force': false,
+            },
+            if (action == 'install') ...{
+              'import_task': true,
+              'enable_task': false,
+              'task_indexes': ['2'],
+            },
+          });
           writes++;
           throw http.ClientException('lost after installation action');
         });

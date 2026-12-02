@@ -72,7 +72,7 @@ Map<String, dynamic> _current({
   'status': '当前安装检查点',
   'phase': 'downloading',
   'log': '当前安装日志\n下载检查点已读取',
-  'download_progress': {
+  'download_progress': <String, dynamic>{
     'state': 'downloading',
     'kind': progress == 'git' ? 'git' : 'raw',
     'downloaded_bytes': 4194304,
@@ -355,7 +355,7 @@ void main() {
         states++;
         final state = _current(running: true);
         if (states > 1) {
-          (state['download_progress'] as Map).addAll({
+          (state['download_progress'] as Map<String, dynamic>).addAll({
             'downloaded_bytes': 6291456,
             'percent': 75,
           });
@@ -372,9 +372,9 @@ void main() {
           ),
         ),
       );
-      await pumpUntilFound(tester, find.text('4 MB / 8 MB · 50%'));
+      await pumpUntilFound(tester, find.text('4.0 MB / 8.0 MB · 50%'));
       await tester.pump(const Duration(seconds: 2));
-      await pumpUntilFound(tester, find.text('6 MB / 8 MB · 75%'));
+      await pumpUntilFound(tester, find.text('6.0 MB / 8.0 MB · 75%'));
       expect(states, 2);
       expect(logs, 1);
       expect(tester.takeException(), isNull);
@@ -481,8 +481,8 @@ void main() {
           );
           await pumpUntilFound(tester, find.text('当前安装检查点'));
           final label = switch (progress) {
-            'known' => '4 MB / 8 MB · 50%',
-            'unknown' => '已接收 4 MB · 总量未知',
+            'known' => '4.0 MB / 8.0 MB · 50%',
+            'unknown' => '已接收 4.0 MB · 总量未知',
             _ => 'Git 操作进行中，进度不可预估',
           };
           expect(find.text(label), findsOneWidget);

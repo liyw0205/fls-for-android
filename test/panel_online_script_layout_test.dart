@@ -148,7 +148,7 @@ void main() {
             ),
             'msg': '目标已存在，请确认覆盖',
           }, 409);
-        });
+        }, actionStore: const SharedPanelActionStore());
         addTearDown(api.close);
         final key = await mountScriptLayout(
           tester,
