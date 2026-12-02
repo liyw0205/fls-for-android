@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:fls_for_android/features/panel_config_view.dart';
 import 'package:fls_for_android/features/panel_management_view.dart';
 import 'package:fls_for_android/features/panel_records_view.dart';
 import 'package:fls_for_android/features/panel_tasks_view.dart';
@@ -302,9 +303,9 @@ void main() {
 
         offset = await open('应用配置');
         await loaded('/api/config/settings');
-        await revealScriptControl(tester, _field('面板端口'));
+        await _revealConfigField(tester, '面板端口');
         await tester.enterText(_field('面板端口'), '5701');
-        await revealScriptControl(tester, _field('新登录 Token'));
+        await _revealConfigField(tester, '新登录 Token');
         expect(
           tester.widget<TextField>(_field('新登录 Token')).obscureText,
           isTrue,
@@ -316,7 +317,7 @@ void main() {
         await capture('config-cancel');
         await tapScriptControl(tester, find.text('取消'));
         await tester.pumpAndSettle();
-        await revealScriptControl(tester, _field('面板端口'), delta: -100);
+        await _revealConfigField(tester, '面板端口', delta: -200);
         expect(
           tester.widget<TextField>(_field('面板端口')).controller!.text,
           '5701',
@@ -328,7 +329,7 @@ void main() {
           tester.widget<TextField>(_field('面板端口')).controller!.text,
           '5700',
         );
-        await revealScriptControl(tester, _field('新登录 Token'));
+        await _revealConfigField(tester, '新登录 Token');
         expect(
           tester.widget<TextField>(_field('新登录 Token')).controller!.text,
           '',
@@ -384,7 +385,7 @@ void main() {
               reads('/api/backup/native/restores') == 1 &&
               find.byType(LinearProgressIndicator).evaluate().isEmpty,
         );
-        await revealScriptControl(tester, find.text('workspace-backup.zip'));
+        await revealScriptControl(tester, find.text('workspace-backup.tar.gz'));
         await capture('backup');
         expect(reads('/api/status'), 1);
         await close(offset);
@@ -492,6 +493,30 @@ double _managementPosition(WidgetTester tester) => tester
     )
     .position
     .pixels;
+
+Future<void> _revealConfigField(
+  WidgetTester tester,
+  String label, {
+  double delta = 200,
+}) async {
+  final target = _field(label);
+  await tester.scrollUntilVisible(
+    target,
+    delta,
+    maxScrolls: 100,
+    scrollable: find
+        .descendant(
+          of: find.byType(PanelConfigView),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
+          ),
+        )
+        .first,
+  );
+  await revealScriptControl(tester, target);
+}
 
 Future<void> _back(WidgetTester tester) async {
   final back = find.byType(BackButton).hitTestable();
@@ -622,7 +647,7 @@ http.Response _managementResponse(http.Request request) {
     },
     '/api/backup/native/files' => _page([
       {
-        'name': 'workspace-backup.zip',
+        'name': 'workspace-backup.tar.gz',
         'version': 'f' * 64,
         'size_bytes': 2048,
         'modified_at': '2026-12-02 18:00:00',
