@@ -398,11 +398,13 @@ void main() {
         await revealScriptControl(tester, find.text('暂无控制请求'));
         await capture('control');
         await _back(tester);
+        await loaded('/api/about/native/info', count: 3);
         await tapScriptControl(tester, find.text('面板时间'));
-        await pumpUntilFound(tester, find.text('系统 UTC'));
+        await loaded('/api/about/native/time-requests');
         await revealScriptControl(tester, find.text('系统 UTC'));
         await capture('time');
         await _back(tester);
+        await loaded('/api/about/native/info', count: 5);
         await close(offset);
 
         offset = await open('原操作记录');
@@ -446,7 +448,7 @@ void main() {
           '/api/backup/native/jobs': 1,
           '/api/backup/native/restore-maintenance': 1,
           '/api/backup/native/restores': 1,
-          '/api/about/native/info': 3,
+          '/api/about/native/info': 5,
           '/api/about/native/time': 1,
           '/api/about/native/time-requests': 1,
           '/api/about/native/installation': 1,
