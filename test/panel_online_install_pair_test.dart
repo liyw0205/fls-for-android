@@ -195,8 +195,15 @@ void main() {
               await tapScriptControl(tester, find.text('Private script'));
               await pumpUntilFound(tester, find.text('安装 / 更新'));
               await tapScriptControl(tester, find.text('安装 / 更新'));
-              await pumpUntilFound(tester, find.text('继续安装'));
-              await tapScriptControl(tester, find.text('继续安装'));
+              final continueInstall = find.widgetWithText(FilledButton, '继续安装');
+              await pumpUntil(
+                tester,
+                () =>
+                    continueInstall.evaluate().length == 1 &&
+                    tester.widget<FilledButton>(continueInstall).onPressed !=
+                        null,
+              );
+              await tapScriptControl(tester, continueInstall);
             } else {
               final label = switch (action) {
                 'install_stop' => '停止',

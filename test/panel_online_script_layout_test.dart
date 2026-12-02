@@ -195,7 +195,7 @@ void main() {
         _hideKeyboard(tester);
         await tester.pumpAndSettle();
         await tapScriptControl(tester, find.text('继续 · 已选 2 个任务'));
-        await pumpUntilFound(tester, find.text('覆盖安装'));
+        await pumpUntilFound(tester, find.text('原请求需要确认覆盖，尚未执行'));
         await tapScriptControl(tester, find.text('覆盖安装'));
         await pumpUntilFound(tester, find.text('覆盖已有脚本？'));
         await captureScriptLayout(tester, key, '$prefix-overwrite');
