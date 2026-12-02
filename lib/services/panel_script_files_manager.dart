@@ -264,6 +264,23 @@ class PanelScriptFilesManager {
     }
   }
 
+  Future<int> downloadFile({
+    required String path,
+    required String destinationPath,
+    required void Function(int receivedBytes, int? totalBytes) onProgress,
+  }) {
+    _requireRelativePath(path);
+    final uri = Uri(
+      path: '/api/scripts/download',
+      queryParameters: {'path': path},
+    );
+    return _api.downloadFile(
+      uri.toString(),
+      destinationPath: destinationPath,
+      onProgress: onProgress,
+    );
+  }
+
   Future<PanelScriptFileSnapshot> saveFile({
     required String path,
     required String content,

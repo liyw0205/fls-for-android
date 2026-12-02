@@ -11,6 +11,7 @@ import '../services/panel_script_import_manager.dart';
 import '../services/panel_script_pull_manager.dart';
 import '../services/panel_script_debug_manager.dart';
 import 'panel_script_debug_view.dart';
+import 'panel_script_download_view.dart';
 import 'panel_script_import_view.dart';
 import 'panel_script_pull_view.dart';
 import 'panel_script_rename_recovery_view.dart';
@@ -206,6 +207,23 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView>
       ),
     );
     if (completed == true && mounted) await _load(page: _data?.page ?? 1);
+  }
+
+  Future<void> _downloadFile(PanelScriptFileItem item) async {
+    if (!_canWrite || item.isDirectory) return;
+    final manager = widget.manager;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => PanelScriptDownloadView(
+          manager: manager,
+          file: item,
+          isCurrent: () =>
+              mounted && _foreground && identical(widget.manager, manager),
+          onUnauthorized: (error) =>
+              _handleUnauthorized(error, routesToClose: 2),
+        ),
+      ),
+    );
   }
 
   Future<void> _openImport() async {
@@ -797,6 +815,7 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView>
                         enabled: _canWrite,
                         tooltip: '文件操作',
                         onSelected: (action) {
+                          if (action == 'download') _downloadFile(item);
                           if (action == 'rename') _rename(item);
                           if (action == 'delete') _delete(item);
                           if (action == 'delete_directory') {
@@ -804,6 +823,15 @@ class PanelScriptFilesViewState extends State<PanelScriptFilesView>
                           }
                         },
                         itemBuilder: (_) => [
+                          if (!item.isDirectory)
+                            const PopupMenuItem(
+                              value: 'download',
+                              child: ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                leading: Icon(Icons.file_download_outlined),
+                                title: Text('下载文件'),
+                              ),
+                            ),
                           const PopupMenuItem(
                             value: 'rename',
                             child: Text('重命名'),

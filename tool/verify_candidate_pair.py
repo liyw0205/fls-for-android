@@ -21,6 +21,7 @@ def verify():
             "FLS_PAIR_ROOT", "FLS_PAIR_DATA_ROOT", "FLS_PAIR_SOURCE_ROOT",
             "FLS_PAIR_DEBUG_ROOT", "FLS_PAIR_ONLINE_SOURCE_ROOT",
             "FLS_PAIR_ONLINE_TASK_ROOT", "FLS_PAIR_ONLINE_INSTALL_ROOT",
+            "FLS_PAIR_DOWNLOAD_ROOT",
         )
     }
     for key, path in {
