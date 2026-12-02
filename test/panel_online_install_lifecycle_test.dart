@@ -382,6 +382,116 @@ void main() {
     },
   );
 
+  for (final sample in [
+    (
+      phase: 'prepared',
+      running: true,
+      download: 'pending',
+      phaseLabel: '准备安装',
+      label: '等待 Git 下载开始',
+      animated: true,
+    ),
+    (
+      phase: 'downloading',
+      running: true,
+      download: 'indeterminate',
+      phaseLabel: '下载脚本',
+      label: 'Git 操作进行中，进度不可预估',
+      animated: true,
+    ),
+    (
+      phase: 'running_command',
+      running: true,
+      download: 'complete',
+      phaseLabel: '执行安装命令',
+      label: 'Git 下载已完成',
+      animated: false,
+    ),
+    (
+      phase: 'stopped',
+      running: false,
+      download: 'cancelled',
+      phaseLabel: '安装已停止',
+      label: 'Git 下载已停止',
+      animated: false,
+    ),
+    (
+      phase: 'failed',
+      running: false,
+      download: 'failed',
+      phaseLabel: '安装失败',
+      label: 'Git 下载失败',
+      animated: false,
+    ),
+    (
+      phase: 'scheduler_reload_pending',
+      running: false,
+      download: 'complete',
+      phaseLabel: '等待重新加载调度器',
+      label: 'Git 下载已完成',
+      animated: false,
+    ),
+    (
+      phase: 'future_phase',
+      running: true,
+      download: 'unknown',
+      phaseLabel: '阶段未知',
+      label: 'Git 下载进度不可预估',
+      animated: false,
+    ),
+  ]) {
+    testWidgets(
+      'current Git ${sample.phase}/${sample.download} preserves independent install and download states',
+      (tester) async {
+        var reads = 0;
+        final api = recoveryControlApi((request) async {
+          expect(request.method, 'GET');
+          expect(
+            request.url.path,
+            '/prefix/api/online-scripts/log/$installParent',
+          );
+          reads++;
+          final state = _current(progress: 'git', running: sample.running);
+          state['phase'] = sample.phase;
+          (state['download_progress'] as Map<String, dynamic>)['state'] =
+              sample.download;
+          return controlJson(state);
+        });
+        addTearDown(api.close);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: PanelOnlineInstallRecordView(
+              manager: PanelOnlineScriptsManager(api),
+              installId: installParent,
+              onUnauthorized: (_) async => fail('Unexpected logout'),
+            ),
+          ),
+        );
+        await pumpUntilFound(tester, find.text(sample.label));
+        expect(
+          find.text(
+            '阶段：${sample.phaseLabel} · ${sample.running ? '运行中' : '未运行'}',
+          ),
+          findsOneWidget,
+        );
+        final indicators = tester.widgetList<LinearProgressIndicator>(
+          find.byType(LinearProgressIndicator),
+        );
+        if (sample.animated) {
+          expect(indicators, hasLength(1));
+          expect(indicators.single.value, isNull);
+        } else {
+          expect(indicators, isEmpty);
+        }
+        expect(find.text('安装完成'), findsNothing);
+        expect(find.textContaining('future_phase'), findsNothing);
+        expect(reads, 2);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
   for (final action in ['install', 'install_retry']) {
     for (final exit in ['cancel', 'background', 'replace']) {
       testWidgets(
@@ -483,9 +593,15 @@ void main() {
           final label = switch (progress) {
             'known' => '4.0 MB / 8.0 MB · 50%',
             'unknown' => '已接收 4.0 MB · 总量未知',
-            _ => 'Git 操作进行中，进度不可预估',
+            _ => 'Git 下载进度不可预估',
           };
           expect(find.text(label), findsOneWidget);
+          expect(find.text('阶段：下载脚本 · 未运行'), findsOneWidget);
+          expect(find.textContaining('downloading'), findsNothing);
+          expect(
+            find.byType(LinearProgressIndicator),
+            progress == 'known' ? findsOneWidget : findsNothing,
+          );
           await revealScriptControl(tester, find.text(label));
           await captureScriptLayout(tester, key, name);
           expect(reads, 2);

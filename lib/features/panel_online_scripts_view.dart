@@ -1467,6 +1467,14 @@ class _PanelOnlineInstallViewState extends State<PanelOnlineInstallRecordView>
   Widget build(BuildContext context) {
     final state = _state;
     final progressKnown = state?.percent != null;
+    final downloadActive =
+        state != null &&
+        state.running &&
+        const {
+          'pending',
+          'downloading',
+          'indeterminate',
+        }.contains(state.downloadState);
     return Scaffold(
       appBar: AppBar(
         title: const Text('脚本安装'),
@@ -1497,13 +1505,17 @@ class _PanelOnlineInstallViewState extends State<PanelOnlineInstallRecordView>
                 ),
                 if (state != null) ...[
                   const SizedBox(height: 4),
-                  Text('阶段：${state.phase} · ${state.running ? '运行中' : '已停止'}'),
-                  const SizedBox(height: 16),
-                  LinearProgressIndicator(
-                    value: progressKnown ? state.percent! / 100 : null,
-                    minHeight: 5,
+                  Text(
+                    '阶段：${_phaseLabel(state.phase)} · ${state.running ? '运行中' : '未运行'}',
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 16),
+                  if (progressKnown || downloadActive) ...[
+                    LinearProgressIndicator(
+                      value: progressKnown ? state.percent! / 100 : null,
+                      minHeight: 5,
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   Text(_progressLabel(state)),
                   if (state.error.isNotEmpty) ...[
                     const SizedBox(height: 16),
@@ -1599,14 +1611,45 @@ class _PanelOnlineInstallViewState extends State<PanelOnlineInstallRecordView>
     );
   }
 
+  String _phaseLabel(String phase) => switch (phase) {
+    'prepared' => '准备安装',
+    'starting' => '启动安装',
+    'running' => '执行安装',
+    'validating_tasks' => '校验任务',
+    'downloading' || 'fetching' => '下载脚本',
+    'importing_tasks' => '导入任务',
+    'running_command' => '执行安装命令',
+    'scheduler_reload_pending' => '等待重新加载调度器',
+    'task_import_confirmation_pending' => '等待确认任务导入',
+    'startup_receipt_failed' => '启动记录保存失败',
+    'startup_failed' => '启动失败',
+    'completed' => '安装完成',
+    'failed' => '安装失败',
+    'timeout' => '安装超时',
+    'stopped' => '安装已停止',
+    _ => '阶段未知',
+  };
+
   String _progressLabel(PanelOnlineInstallState state) {
     if (state.downloadKind == 'git') {
-      return 'Git 操作进行中，进度不可预估';
+      return switch (state.downloadState) {
+        'complete' => 'Git 下载已完成',
+        'cancelled' => 'Git 下载已停止',
+        'failed' => 'Git 下载失败',
+        'pending' => state.running ? '等待 Git 下载开始' : 'Git 下载尚未开始',
+        'downloading' ||
+        'indeterminate' when state.running => 'Git 操作进行中，进度不可预估',
+        _ => 'Git 下载进度不可预估',
+      };
     }
     final downloaded = state.downloadedBytes;
     final total = state.totalBytes;
     if (downloaded == null) {
-      return state.downloadState == 'pending' ? '等待下载开始' : '下载进度暂不可用';
+      return state.downloadState == 'pending'
+          ? state.running
+                ? '等待下载开始'
+                : '下载尚未开始'
+          : '下载进度暂不可用';
     }
     if (state.percent != null && total != null) {
       return '${_formatBytes(downloaded)} / ${_formatBytes(total)} · ${state.percent}%';

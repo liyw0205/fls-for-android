@@ -106,6 +106,13 @@ void main() {
         await tester.pump();
         await pumpUntilFound(tester, find.text('任务状态'));
         await revealScriptControl(tester, find.text('python /scripts/demo.py'));
+        await pumpUntil(
+          tester,
+          () =>
+              reads('/api/task/daily/log') == 1 &&
+              find.byType(CircularProgressIndicator).evaluate().isEmpty,
+        );
+        expect(find.text('正在读取日志'), findsNothing);
         await captureScriptLayout(tester, key, '$prefix-task-detail');
         await _back(tester);
         await pumpUntil(
