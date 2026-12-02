@@ -358,8 +358,9 @@ void main() {
     final api = _api(
       DownloadClient((_) async {
         requests++;
-        if (requests == 1)
+        if (requests == 1) {
           return downloadJson({'ok': false, 'msg': 'Unavailable'}, 500);
+        }
         return http.StreamedResponse(
           Stream.value([42, 255]),
           200,
