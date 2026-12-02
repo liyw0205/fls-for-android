@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../models/panel_online_script.dart';
 import '../services/panel_api_client.dart';
 import '../services/panel_online_scripts_manager.dart';
+import '../widgets/native_html_view.dart';
 import '../widgets/native_markdown_view.dart';
 import 'panel_online_script_admin_view.dart';
 import 'panel_online_task_operation_view.dart';
@@ -884,8 +885,12 @@ class _PanelOnlineScriptDetailViewState
       case 'markdown':
         return NativeMarkdownView(data: document.content);
       case 'text':
-      case 'html':
         return SelectableText(document.content);
+      case 'html':
+        return NativeHtmlView(
+          data: document.content,
+          sourceUrl: document.sourceUrl,
+        );
       default:
         return const Text('此文档格式暂不支持原生显示');
     }

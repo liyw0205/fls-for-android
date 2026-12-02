@@ -46,6 +46,66 @@ void main() {
     ]) {
       final prefix = 'online-${brightness.name}-${size.width.toInt()}';
 
+      testWidgets('$prefix HTML document uses native reading controls', (
+        tester,
+      ) async {
+        final reads = <Uri>[];
+        const document = '''
+<h1 id="guide">归档安装说明</h1><p>每日归档结果。</p>
+<ul><li>保留本机配置</li><li>核对归档结果</li></ul>
+<blockquote>请保留原始数据。</blockquote>
+<table><tr><th>运行环境</th><th>模式</th></tr>
+<tr><td>本机归档</td><td>Full</td></tr></table>
+<pre><code>python scripts/archive.py --region=all\n# 核对结果</code></pre>
+<p><img src="https://tracking.example/image.png" alt="归档目录示意"></p>
+<script>SECRET SCRIPT</script><iframe>SECRET FRAME</iframe>
+''';
+        final api = _api((request) async {
+          expect(request.method, 'GET');
+          reads.add(request.url);
+          if (request.url.path == '/api/online-scripts/doc/demo') {
+            return _json({
+              'ok': true,
+              'format': 'html',
+              'content': document,
+              'source_url': 'https://docs.example/scripts/readme.html',
+              'size_bytes': utf8.encode(document).length,
+            });
+          }
+          return _browseResponse(request);
+        });
+        addTearDown(api.close);
+        final key = await mountScriptLayout(
+          tester,
+          size,
+          brightness,
+          _catalog(api),
+        );
+        await _loaded(tester);
+        await tapScriptControl(tester, find.text(_script));
+        await _loaded(tester);
+        await revealScriptControl(tester, find.text('文档'));
+        await pumpUntilFound(tester, find.text('每日归档结果。'));
+        await revealScriptControl(tester, find.text('归档安装说明'));
+        await captureScriptLayout(tester, key, '$prefix-html-heading');
+        await revealScriptControl(tester, find.text('本机归档'));
+        await captureScriptLayout(tester, key, '$prefix-html-table');
+        await revealScriptControl(tester, find.byTooltip('复制代码'));
+        await captureScriptLayout(tester, key, '$prefix-html-code');
+        expect(find.byType(Image), findsNothing);
+        expect(find.textContaining('SECRET'), findsNothing);
+        expect(find.textContaining('<h1'), findsNothing);
+        expect(
+          reads.where((uri) => uri.path == '/api/online-scripts/doc/demo'),
+          hasLength(1),
+        );
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(find.text(_script), findsOneWidget);
+        expect(reads.any((uri) => uri.host != 'panel.example'), isFalse);
+        expect(tester.takeException(), isNull);
+      });
+
       testWidgets('$prefix catalog, document and install history', (
         tester,
       ) async {

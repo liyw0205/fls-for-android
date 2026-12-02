@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
@@ -8,10 +9,12 @@ class NativeMarkdownView extends StatefulWidget {
   const NativeMarkdownView({
     super.key,
     required this.data,
+    this.headingIds,
     this.onOpenExternalLink,
   });
 
   final String data;
+  final List<String?>? headingIds;
   final Future<void> Function(Uri uri)? onOpenExternalLink;
 
   @override
@@ -20,6 +23,7 @@ class NativeMarkdownView extends StatefulWidget {
 
 class _NativeMarkdownViewState extends State<NativeMarkdownView> {
   Map<String, GlobalKey> _headingKeys = {};
+  List<String?> _resolvedHeadingIds = [];
 
   @override
   void initState() {
@@ -30,7 +34,10 @@ class _NativeMarkdownViewState extends State<NativeMarkdownView> {
   @override
   void didUpdateWidget(covariant NativeMarkdownView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.data != widget.data) _rebuildHeadingKeys();
+    if (oldWidget.data != widget.data ||
+        !listEquals(oldWidget.headingIds, widget.headingIds)) {
+      _rebuildHeadingKeys();
+    }
   }
 
   void _rebuildHeadingKeys() {
@@ -38,11 +45,19 @@ class _NativeMarkdownViewState extends State<NativeMarkdownView> {
     final nodes = document.parse(widget.data);
     final keys = <String, GlobalKey>{};
     final occurrences = <String, int>{};
+    final resolvedIds = <String?>[];
 
     void visit(md.Node node) {
       if (node is! md.Element) return;
       if (RegExp(r'^h[1-6]$').hasMatch(node.tag)) {
-        final baseId = node.attributes['id'] ?? node.generatedId;
+        final index = resolvedIds.length;
+        final supplied = widget.headingIds;
+        final explicitId = supplied != null && index < supplied.length
+            ? supplied[index]
+            : null;
+        final baseId = explicitId?.isNotEmpty == true
+            ? explicitId
+            : node.attributes['id'] ?? node.generatedId;
         if (baseId != null && baseId.isNotEmpty) {
           final occurrence = occurrences.update(
             baseId,
@@ -51,6 +66,9 @@ class _NativeMarkdownViewState extends State<NativeMarkdownView> {
           );
           final id = occurrence == 0 ? baseId : '$baseId-$occurrence';
           keys.putIfAbsent(id, () => GlobalKey(debugLabel: 'markdown-$id'));
+          resolvedIds.add(id);
+        } else {
+          resolvedIds.add(null);
         }
       }
       for (final child in node.children ?? const <md.Node>[]) {
@@ -62,6 +80,7 @@ class _NativeMarkdownViewState extends State<NativeMarkdownView> {
       visit(node);
     }
     _headingKeys = keys;
+    _resolvedHeadingIds = resolvedIds;
   }
 
   Future<void> _handleLink(String? href) async {
@@ -117,7 +136,7 @@ class _NativeMarkdownViewState extends State<NativeMarkdownView> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final headings = _MarkdownHeadingBuilder(_headingKeys);
+    final headings = _MarkdownHeadingBuilder(_headingKeys, _resolvedHeadingIds);
     final styleSheet = MarkdownStyleSheet.fromTheme(theme).copyWith(
       a: theme.textTheme.bodyMedium?.copyWith(
         color: colors.primary,
@@ -187,10 +206,11 @@ class _NativeMarkdownViewState extends State<NativeMarkdownView> {
 }
 
 class _MarkdownHeadingBuilder extends MarkdownElementBuilder {
-  _MarkdownHeadingBuilder(this.keys);
+  _MarkdownHeadingBuilder(this.keys, this.ids);
 
   final Map<String, GlobalKey> keys;
-  final Map<String, int> _occurrences = {};
+  final List<String?> ids;
+  int _index = 0;
 
   @override
   bool isBlockElement() => true;
@@ -202,18 +222,12 @@ class _MarkdownHeadingBuilder extends MarkdownElementBuilder {
     TextStyle? preferredStyle,
     TextStyle? parentStyle,
   ) {
-    final id = element.attributes['id'] ?? element.generatedId;
+    final id = _index < ids.length ? ids[_index++] : null;
     final style = preferredStyle ?? Theme.of(context).textTheme.titleMedium;
     if (id == null || id.isEmpty) {
       return SelectableText(element.textContent, style: style);
     }
-    final occurrence = _occurrences.update(
-      id,
-      (count) => count + 1,
-      ifAbsent: () => 0,
-    );
-    final uniqueId = occurrence == 0 ? id : '$id-$occurrence';
-    final key = keys[uniqueId];
+    final key = keys[id];
     return Padding(
       key: key,
       padding: EdgeInsets.only(top: element.tag == 'h1' ? 12 : 8, bottom: 4),
