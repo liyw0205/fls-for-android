@@ -40,22 +40,34 @@ class _RemotePanelsViewState extends State<RemotePanelsView> {
   }
 
   Future<void> _editServer([PanelServer? existing]) async {
-    final nameController = TextEditingController();
-    final urlController = TextEditingController();
-    nameController.text = existing?.name ?? '';
-    urlController.text = existing?.url ?? '';
+    var name = existing?.name ?? '';
+    var address = existing?.url ?? '';
     final formKey = GlobalKey<FormState>();
+    void submit(BuildContext dialogContext) {
+      if (formKey.currentState?.validate() != true) return;
+      Navigator.pop(
+        dialogContext,
+        PanelServer(
+          name: name.trim(),
+          url: normalizePanelUrl(address)!,
+          isFavorite: existing?.isFavorite ?? false,
+        ),
+      );
+    }
+
     final server = await showDialog<PanelServer>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(existing == null ? '添加面板' : '编辑面板'),
+        scrollable: true,
         content: Form(
           key: formKey,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextFormField(
-                controller: nameController,
+                initialValue: name,
+                onChanged: (value) => name = value,
                 autofocus: true,
                 textCapitalization: TextCapitalization.sentences,
                 decoration: const InputDecoration(
@@ -67,28 +79,25 @@ class _RemotePanelsViewState extends State<RemotePanelsView> {
               ),
               const SizedBox(height: 12),
               TextFormField(
-                controller: urlController,
+                initialValue: address,
+                onChanged: (value) => address = value,
                 keyboardType: TextInputType.url,
                 autocorrect: false,
                 decoration: const InputDecoration(
                   labelText: '面板地址',
                   hintText: 'https://fls.example.com 或 192.168.1.2:5700',
                 ),
-                validator: (value) => normalizePanelUrl(value ?? '') == null
-                    ? '请输入有效的 HTTP 或 HTTPS 地址'
-                    : null,
-                onFieldSubmitted: (_) {
-                  if (formKey.currentState?.validate() == true) {
-                    Navigator.pop(
-                      dialogContext,
-                      PanelServer(
-                        name: nameController.text.trim(),
-                        url: normalizePanelUrl(urlController.text)!,
-                        isFavorite: existing?.isFavorite ?? false,
-                      ),
-                    );
+                validator: (value) {
+                  final url = normalizePanelUrl(value ?? '');
+                  if (url == null) return '请输入有效的 HTTP 或 HTTPS 地址';
+                  if (_servers.any(
+                    (item) => item.url == url && item.url != existing?.url,
+                  )) {
+                    return '此面板地址已保存';
                   }
+                  return null;
                 },
+                onFieldSubmitted: (_) => submit(dialogContext),
               ),
             ],
           ),
@@ -99,42 +108,25 @@ class _RemotePanelsViewState extends State<RemotePanelsView> {
             child: const Text('取消'),
           ),
           FilledButton(
-            onPressed: () {
-              if (formKey.currentState?.validate() != true) return;
-              Navigator.pop(
-                dialogContext,
-                PanelServer(
-                  name: nameController.text.trim(),
-                  url: normalizePanelUrl(urlController.text)!,
-                  isFavorite: existing?.isFavorite ?? false,
-                ),
-              );
-            },
+            onPressed: () => submit(dialogContext),
             child: Text(existing == null ? '连接' : '保存'),
           ),
         ],
       ),
     );
-    nameController.dispose();
-    urlController.dispose();
     if (server == null || !mounted) return;
     final next = existing == null
-        ? [server, ..._servers.where((item) => item.url != server.url)]
+        ? [server, ..._servers]
         : [
-            ..._servers.where(
-              (item) => item.url != existing.url && item.url != server.url,
-            ),
+            for (final item in _servers)
+              item.url == existing.url ? server : item,
           ];
-    if (existing != null) {
-      final oldIndex = _servers.indexWhere((item) => item.url == existing.url);
-      next.insert(oldIndex.clamp(0, next.length), server);
-    }
     setState(() => _servers = next);
     await _store.save(next);
     if (existing != null && existing.url != server.url) {
       await _credentialStore.delete(existing.url);
     }
-    if (existing == null) _openNativePanel(server);
+    if (existing == null && mounted) _openNativePanel(server);
   }
 
   Future<void> _addServer() => _editServer();
