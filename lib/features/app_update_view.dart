@@ -19,6 +19,10 @@ class _AppUpdateViewState extends State<AppUpdateView> {
   bool _loading = true;
   String? _error;
   AppUpdateInfo? _info;
+  final List<AppReleaseCommit> _commits = [];
+  int? _nextPage;
+  bool _loadingPage = false;
+  bool _pageFailed = false;
 
   @override
   void initState() {
@@ -37,12 +41,19 @@ class _AppUpdateViewState extends State<AppUpdateView> {
     setState(() {
       _loading = true;
       _error = null;
+      _info = null;
+      _commits.clear();
+      _nextPage = null;
+      _loadingPage = false;
+      _pageFailed = false;
     });
     try {
       final result = await _manager.checkForUpdates();
       if (!mounted) return;
       setState(() {
         _info = result;
+        _commits.addAll(result.latest.commits);
+        _nextPage = result.nextCommitPage;
         _loading = false;
       });
     } catch (error) {
@@ -54,12 +65,46 @@ class _AppUpdateViewState extends State<AppUpdateView> {
     }
   }
 
+  Future<void> _loadMore() async {
+    final info = _info;
+    final page = _nextPage;
+    if (info == null || page == null || _loadingPage) return;
+    setState(() {
+      _loadingPage = true;
+      _pageFailed = false;
+    });
+    try {
+      final changes = await _manager.fetchCommitPage(
+        info.currentVersion,
+        info.latest.tagName,
+        page,
+      );
+      if (!mounted || !identical(_info, info)) return;
+      setState(() {
+        final seen = _commits.map((item) => item.sha).toSet();
+        _commits.addAll(changes.commits.where((item) => seen.add(item.sha)));
+        _nextPage = changes.nextPage;
+        _loadingPage = false;
+      });
+    } catch (_) {
+      if (!mounted || !identical(_info, info)) return;
+      setState(() {
+        _pageFailed = true;
+        _loadingPage = false;
+      });
+    }
+  }
+
   Future<void> _download() async {
     final info = _info;
     if (info == null) return;
     final uri = info.latest.apkUrl ?? info.latest.url;
-    if (!await launchUrl(uri, mode: LaunchMode.externalApplication) &&
-        mounted) {
+    try {
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // Android can also report a missing handler via PlatformException.
+    }
+    if (mounted) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('无法打开版本下载地址')));
@@ -122,7 +167,7 @@ class _AppUpdateViewState extends State<AppUpdateView> {
   Widget _buildRelease(BuildContext context, AppUpdateInfo info) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final hasCommits = info.latest.commits.isNotEmpty;
+    final hasCommits = _commits.isNotEmpty || _nextPage != null;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
@@ -163,7 +208,7 @@ class _AppUpdateViewState extends State<AppUpdateView> {
         if (hasCommits) ...[
           Text('版本间变更', style: theme.textTheme.titleMedium),
           const SizedBox(height: 8),
-          for (final commit in info.latest.commits)
+          for (final commit in _commits)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Row(
@@ -192,6 +237,18 @@ class _AppUpdateViewState extends State<AppUpdateView> {
                     ),
                   ),
                 ],
+              ),
+            ),
+          if (_nextPage != null)
+            TextButton.icon(
+              onPressed: _loadingPage ? null : _loadMore,
+              icon: Icon(_pageFailed ? Icons.refresh : Icons.expand_more),
+              label: Text(
+                _loadingPage
+                    ? '正在加载'
+                    : _pageFailed
+                    ? '重试加载更多提交'
+                    : '加载更多提交',
               ),
             ),
         ] else if (info.latest.body.isNotEmpty) ...[

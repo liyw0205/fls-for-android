@@ -16,6 +16,10 @@ jobs:
       FLS_PAIR_CANDIDATE_SHA: a1707f81dcb972a5f67c579972514a3993dd0fdf
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Generate version changes from release history
+        run: bash tool/release_notes.sh "$GITHUB_SHA" > "$RUNNER_TEMP/release-notes.md"
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -275,6 +279,14 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
+      - name: Upload version changes for manual testing
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        uses: actions/upload-artifact@v4
+        with:
+          name: version-changes-${{ github.sha }}
+          path: ${{ runner.temp }}/release-notes.md
+          if-no-files-found: error
+          retention-days: 14
       - name: Read app version
         id: version
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -291,9 +303,12 @@ jobs:
       - name: Prepare release APK
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: bash
+        env:
+          APK_VERSION: ${{ steps.version.outputs.version_full }}
         run: |
-          cp build/app/outputs/flutter-apk/app-release.apk \
-            "build/app/outputs/flutter-apk/fls-for-android-${{ steps.version.outputs.version_full }}-arm64.apk"
+          apk="build/app/outputs/flutter-apk/fls-for-android-${APK_VERSION}-arm64.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "$apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner" bash tool/verify_release_signer.sh "$apk"
       - name: Publish GitHub release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
@@ -301,6 +316,6 @@ jobs:
           tag_name: "v${{ steps.version.outputs.version_full }}"
           name: "FLS for Android v${{ steps.version.outputs.version_name }}"
           target_commitish: ${{ github.sha }}
-          generate_release_notes: true
+          body_path: ${{ runner.temp }}/release-notes.md
           make_latest: true
           files: "build/app/outputs/flutter-apk/fls-for-android-${{ steps.version.outputs.version_full }}-arm64.apk"

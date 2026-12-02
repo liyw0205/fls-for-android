@@ -38,13 +38,16 @@ class AppUpdateInfo {
     required this.currentVersion,
     required this.latest,
     required this.updateAvailable,
+    this.nextCommitPage,
   });
 
   final String currentVersion;
   final AppReleaseInfo latest;
   final bool updateAvailable;
+  final int? nextCommitPage;
 }
 
+typedef AppCommitPage = ({List<AppReleaseCommit> commits, int? nextPage});
 typedef AppVersionLoader = Future<String> Function();
 
 class AppUpdateManager {
@@ -81,10 +84,10 @@ class AppUpdateManager {
       currentVersion,
       _versionFromTag(latest.tagName),
     );
-    var commits = const <AppReleaseCommit>[];
+    AppCommitPage changes = (commits: const [], nextPage: null);
     if (comparison < 0) {
       try {
-        commits = await _fetchCommits(currentVersion, latest.tagName);
+        changes = await fetchCommitPage(currentVersion, latest.tagName, 1);
       } catch (_) {
         // The release still provides the update and its own release notes.
       }
@@ -97,34 +100,37 @@ class AppUpdateManager {
         body: latest.body,
         url: latest.url,
         apkUrl: latest.apkUrl,
-        commits: commits,
+        commits: changes.commits,
       ),
       updateAvailable: comparison < 0,
+      nextCommitPage: changes.nextPage,
     );
   }
 
-  Future<List<AppReleaseCommit>> _fetchCommits(
+  Future<AppCommitPage> fetchCommitPage(
     String currentVersion,
     String latestTag,
+    int page,
   ) async {
     final fromTag = 'v$currentVersion';
-    if (!_validTag(fromTag) || !_validTag(latestTag)) return const [];
+    if (!_validTag(fromTag) || !_validTag(latestTag) || page < 1) {
+      throw const FormatException('版本对比参数无效');
+    }
+    const pageSize = 100;
     final uri = Uri.parse(
       'https://api.github.com/repos/liyw0205/fls-for-android/compare/'
-      '${Uri.encodeComponent(fromTag)}...${Uri.encodeComponent(latestTag)}?per_page=100',
+      '${Uri.encodeComponent(fromTag)}...${Uri.encodeComponent(latestTag)}'
+      '?per_page=$pageSize&page=$page',
     );
     final response = await _client
         .get(uri, headers: const {'Accept': 'application/vnd.github+json'})
         .timeout(const Duration(seconds: 30));
-    if (response.statusCode == 404 || response.statusCode == 422) {
-      return const [];
-    }
     if (response.statusCode != 200) {
       throw StateError('读取版本间提交记录失败：HTTP ${response.statusCode}');
     }
     final value = jsonDecode(response.body);
     final items = value is Map<String, dynamic> ? value['commits'] : null;
-    if (items is! List) return const [];
+    if (items is! List) throw const FormatException('版本间提交记录格式无效');
     final commits = <AppReleaseCommit>[];
     for (final item in items) {
       if (item is! Map<String, dynamic>) continue;
@@ -134,7 +140,14 @@ class AppUpdateManager {
         continue;
       }
     }
-    return commits;
+    final total = value['total_commits'];
+    final hasNext =
+        response.headers['link']?.contains('rel="next"') ??
+        (total is int ? page * pageSize < total : items.length == pageSize);
+    return (
+      commits: commits,
+      nextPage: hasNext && items.isNotEmpty ? page + 1 : null,
+    );
   }
 
   AppReleaseInfo _releaseFromJson(Map<String, dynamic> json) {
