@@ -122,6 +122,11 @@ jobs:
       - run: flutter analyze
       - name: Install CJK font for native UI review
         run: sudo apt-get install -y fonts-noto-cjk fonts-dejavu-core
+      - name: Verify native data sync states and responsive layouts
+        run: flutter test test/remote_data_sync_layout_test.dart
+        env:
+          FLS_UI_ARTIFACT_DIR: .ui-review
+          FLS_UI_FONT: /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
       - name: Verify remote panel address editing with the keyboard
         run: flutter test test/remote_panels_layout_test.dart
         env:
