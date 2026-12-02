@@ -395,7 +395,7 @@ void main() {
         await pumpUntilFound(tester, find.text('启动时版本'));
         await capture('maintenance');
         await tapScriptControl(tester, find.text('面板控制'));
-        await pumpUntilFound(tester, find.text('暂无控制请求'));
+        await loaded('/api/about/native/info', count: 2);
         await revealScriptControl(tester, find.text('暂无控制请求'));
         await capture('control');
         await _back(tester);
@@ -441,7 +441,7 @@ void main() {
           '/api/runtime/status': 1,
           '/api/proxy/settings': 1,
           '/api/proxy/checks': 1,
-          '/api/notify/settings/schema': 1,
+          '/api/notify/settings/schema': 2,
           '/api/notify/settings': 1,
           '/api/notify/deliveries': 1,
           '/api/backup/native/capabilities': 1,
