@@ -256,12 +256,15 @@ void main() {
             find.text('正在下载').evaluate().isEmpty &&
             find.text('正在取消').evaluate().isEmpty,
       );
-      await tester.runAsync(() async {
-        for (var i = 0; i < 100 && await cache.list().isEmpty == false; i++) {
-          await Future<void>.delayed(const Duration(milliseconds: 10));
-        }
-        expect(await cache.list().toList(), isEmpty);
-      });
+      for (var i = 0; i < 100; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        final empty = await tester.runAsync(() => cache.list().isEmpty);
+        if (empty == true) break;
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+      }
+      expect(await tester.runAsync(() => cache.list().toList()), isEmpty);
       expect(saves, 0);
       expect(expired, 0);
       expect(requests, 1);

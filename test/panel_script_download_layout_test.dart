@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:fls_for_android/features/panel_script_files_view.dart';
+import 'package:fls_for_android/features/panel_script_download_view.dart';
 import 'package:fls_for_android/services/panel_api_client.dart';
 import 'package:fls_for_android/services/panel_credential_store.dart';
 import 'package:fls_for_android/services/panel_script_files_manager.dart';
@@ -94,7 +95,14 @@ void main() {
         stream.add(first);
         await pumpUntilFound(tester, find.text('4.0 MB / 8.0 MB · 50%'));
         expect(saves, 0);
-        expectScriptTextUnclipped(tester, find.text(downloadFile.name));
+        await tester.pump(const Duration(milliseconds: 350));
+        final filename = find.descendant(
+          of: find.byType(PanelScriptDownloadView),
+          matching: find.text(downloadFile.name),
+        );
+        expect(filename, findsOneWidget);
+        expect(tester.widget<Text>(filename).maxLines, isNull);
+        expectScriptTextUnclipped(tester, filename);
         await revealScriptControl(tester, find.text('取消下载'));
         await captureScriptLayout(tester, key, '$prefix-progress');
         stream.add(List.filled(4 * 1024 * 1024, 99));
