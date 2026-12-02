@@ -2025,7 +2025,7 @@ class _PanelTasksViewState extends State<PanelTasksView>
   };
 
   Widget _buildSignInPrompt(BuildContext context) => Center(
-    child: Padding(
+    child: SingleChildScrollView(
       padding: const EdgeInsets.all(28),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),

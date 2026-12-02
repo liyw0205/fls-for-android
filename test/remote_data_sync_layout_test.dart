@@ -146,6 +146,13 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(PanelTasksView), findsOneWidget);
         expect(find.text('连接面板'), findsOneWidget);
+        await revealScriptControl(tester, find.text('连接面板'));
+        await captureScriptLayout(tester, key, '$prefix-native-login');
+        await tapScriptControl(tester, find.text('连接面板'));
+        await tester.pumpAndSettle();
+        expect(find.text('连接 FLS 面板'), findsOneWidget);
+        await tapScriptControl(tester, find.text('取消'));
+        await tester.pumpAndSettle();
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(find.byType(PanelTasksView), findsNothing);
