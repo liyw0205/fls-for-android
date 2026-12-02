@@ -341,4 +341,54 @@ void main() {
       },
     );
   }
+
+  testWidgets('failed download retries only after explicit click', (
+    tester,
+  ) async {
+    var requests = 0;
+    var saves = 0;
+    await prepareDownloadCache(
+      tester,
+      save: (path, _) async {
+        saves++;
+        expect(await File(path).readAsBytes(), [42, 255]);
+        return true;
+      },
+    );
+    final api = _api(
+      DownloadClient((_) async {
+        requests++;
+        if (requests == 1)
+          return downloadJson({'ok': false, 'msg': 'Unavailable'}, 500);
+        return http.StreamedResponse(
+          Stream.value([42, 255]),
+          200,
+          contentLength: 2,
+        );
+      }),
+    );
+    addTearDown(api.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PanelScriptDownloadView(
+          manager: PanelScriptFilesManager(api),
+          file: downloadFile,
+          onUnauthorized: (_) async => fail('Unexpected expiration'),
+        ),
+      ),
+    );
+    await pumpUntilFound(tester, find.text('重新下载'));
+    expect(requests, 1);
+    expect(saves, 0);
+    await tester.tap(find.text('重新下载'));
+    await pumpUntilFound(tester, find.text('下载完成'));
+    expect(requests, 2);
+    expect(saves, 0);
+    expect(find.text('Unavailable'), findsNothing);
+    await tester.tap(find.text('保存到设备'));
+    await pumpUntilFound(tester, find.text('文件已保存'));
+    expect(saves, 1);
+    expect(requests, 2);
+    expect(tester.takeException(), isNull);
+  });
 }
