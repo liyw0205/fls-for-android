@@ -13,7 +13,7 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     env:
-      FLS_PAIR_CANDIDATE_SHA: e983b051a0a99e2439b7c1158c5fe10a8ff0549c
+      FLS_PAIR_CANDIDATE_SHA: a1707f81dcb972a5f67c579972514a3993dd0fdf
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
