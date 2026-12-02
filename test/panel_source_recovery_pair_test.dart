@@ -13,10 +13,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/io_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'panel_pair_backend.dart';
 import 'panel_test_http.dart';
 import 'script_layout_support.dart' show tapScriptControl;
 
-const _revision = '0fb046fadffa7974871d7438fb224980df20c490';
+const _revision = String.fromEnvironment(
+  'FLS_PAIR_CANDIDATE_SHA',
+  defaultValue: '0fb046fadffa7974871d7438fb224980df20c490',
+);
 const _legacyRevision = '17311bb4e70aa79345ae3aa209fe9b457c57396a';
 
 class _RealHttp extends HttpOverrides {}
@@ -148,7 +152,7 @@ void main() {
       'legacy',
     ]) {
       final root = mode == 'legacy'
-          ? Platform.environment['FLS_PAIR_ROOT']
+          ? Platform.environment[previousBaseRoot]
           : backend;
       testWidgets(
         'exact source HTTP $action $mode rebuilds five-field navigation without Git or replay',

@@ -18,7 +18,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'panel_test_http.dart';
 import 'script_layout_support.dart' show tapScriptControl;
 
-const _revision = 'e983b051a0a99e2439b7c1158c5fe10a8ff0549c';
+const _revision = String.fromEnvironment(
+  'FLS_PAIR_CANDIDATE_SHA',
+  defaultValue: 'e983b051a0a99e2439b7c1158c5fe10a8ff0549c',
+);
 const _legacyRevision = '6f9c86cf636802379ae0799b87fff683b20e4766';
 
 class _RealInstallHttp extends HttpOverrides {}

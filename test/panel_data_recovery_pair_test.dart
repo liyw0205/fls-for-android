@@ -14,10 +14,14 @@ import 'package:http/io_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'panel_backup_original_view_test.dart' show waitForBackupQuery;
+import 'panel_pair_backend.dart';
 import 'panel_test_http.dart';
 import 'script_layout_support.dart' show tapScriptControl;
 
-const _revision = '6987647f07f02d6894399d9ef29e19294d7f2e38';
+const _revision = String.fromEnvironment(
+  'FLS_PAIR_CANDIDATE_SHA',
+  defaultValue: '6987647f07f02d6894399d9ef29e19294d7f2e38',
+);
 const _previous = '17311bb4e70aa79345ae3aa209fe9b457c57396a';
 
 class _RealHttp extends HttpOverrides {}
@@ -171,8 +175,10 @@ void main() {
     'expired',
     'legacy',
   ]) {
-    final backend = Platform
-        .environment[mode == 'legacy' ? 'FLS_PAIR_ROOT' : 'FLS_PAIR_DATA_ROOT'];
+    final backend =
+        Platform.environment[mode == 'legacy'
+            ? previousBaseRoot
+            : 'FLS_PAIR_DATA_ROOT'];
     final revision = mode == 'legacy' ? _previous : _revision;
     testWidgets(
       'exact data HTTP rebuilt app clicks $mode with original Cookie and CSRF',

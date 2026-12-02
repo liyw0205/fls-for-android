@@ -17,7 +17,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'panel_test_http.dart';
 import 'script_layout_support.dart' show tapScriptControl;
 
-const _revision = '17311bb4e70aa79345ae3aa209fe9b457c57396a';
+const _revision = String.fromEnvironment(
+  'FLS_PAIR_CANDIDATE_SHA',
+  defaultValue: '17311bb4e70aa79345ae3aa209fe9b457c57396a',
+);
 const _legacy = 'ec318d8659fad6c9fd75b97e18fe6978c735e8a1';
 
 class _RealHttp extends HttpOverrides {}

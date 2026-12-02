@@ -20,7 +20,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'panel_test_http.dart';
 import 'script_layout_support.dart' show tapScriptControl;
 
-const _revision = '6f9c86cf636802379ae0799b87fff683b20e4766';
+const _revision = String.fromEnvironment(
+  'FLS_PAIR_CANDIDATE_SHA',
+  defaultValue: '6f9c86cf636802379ae0799b87fff683b20e4766',
+);
 const _legacyRevision = '0308d13c55259d07d21e971bd540bace7493a1fb';
 const _id = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 

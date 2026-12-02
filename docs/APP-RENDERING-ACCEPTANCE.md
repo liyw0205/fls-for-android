@@ -2,6 +2,22 @@
 
 ## 2026-12-02 开发包复核
 
+APP `a74399d` / `0.1.169+183` 的 [Android 工作流](https://github.com/liyw0205/fls-for-android/actions/runs/46809039459)
+通过全量 4408 项、环境作业专项 155 项和 arm64 打包。[开发 APK](https://github.com/liyw0205/fls-for-android/actions/runs/46809039459/artifacts/15571292301)
+的包名为 `top.fls.fls_for_android`。已下载 UI 包 `15571197388` 并校验 SHA-256
+`7790ccdcfc28381f5e937ec618993d2c950a9e91e68d92fb5af2f3a5d4d51f0a`。
+已查看八帧浅深色截图。320 宽度下代理冲突按钮完整，环境作业显示“结果未知”。
+900×360 横屏、双倍文字和模拟键盘下，新增与整表替换均显示影响说明、取消和确认按钮。
+
+`apksigner verify --print-certs` 核验了同包名的两个 APK。正式版 `0.1.30+35`
+证书 SHA-256 为 `cd44b4ce544e5390e56240892955410c2aac2e3092bdfc044989114fe7e70347`，
+`.169` 为 `ab6c484c9f2717ac2cabac5ed33fa899546621304ccf833f776ea5a38afd4479`。
+当前开发包适用于独立设备手测。正式版用户的原地升级需要可兼容的签名，并验证数据保留。
+
+同一对提交的 HTTP 验证入口为 `tool/verify_candidate_pair.py`。Android 工作流提供
+固定 FLS SHA 和开发检出目录，原生端各域的现代用例使用同一后端，兼容用例使用各自旧版；
+验证器核对每个测试文件均执行且零跳过。与旧 APP、Web 的兼容及 Android 手测单独验收。
+
 APP `465f870` / `0.1.168+182` 的 [Android 工作流](https://github.com/liyw0205/fls-for-android/actions/runs/46794933809)
 通过 4407 项完整测试、601 项安装专项、8 项跨页测试和 arm64 打包。
 FLS `e983b05` / `20261202.2` 的 Native 回归和三项打包通过。

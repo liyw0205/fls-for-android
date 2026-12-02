@@ -15,10 +15,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/io_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'panel_pair_backend.dart';
 import 'panel_test_http.dart';
 import 'script_layout_support.dart' show tapScriptControl;
 
-const _revision = '0308d13c55259d07d21e971bd540bace7493a1fb';
+const _revision = String.fromEnvironment(
+  'FLS_PAIR_CANDIDATE_SHA',
+  defaultValue: '0308d13c55259d07d21e971bd540bace7493a1fb',
+);
 const _legacyRevision = '17311bb4e70aa79345ae3aa209fe9b457c57396a';
 const _id = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const _parent = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
@@ -179,7 +183,7 @@ void main() {
     for (final mode in ['normal', 'lost', 'legacy']) {
       final root =
           Platform.environment[mode == 'legacy'
-              ? 'FLS_PAIR_ROOT'
+              ? previousBaseRoot
               : 'FLS_PAIR_ONLINE_SOURCE_ROOT'];
       testWidgets(
         'production source HTTP click $action $mode and reconstruct original',
@@ -332,7 +336,7 @@ void main() {
     ]) {
       final root =
           Platform.environment[mode == 'legacy'
-              ? 'FLS_PAIR_ROOT'
+              ? previousBaseRoot
               : 'FLS_PAIR_ONLINE_SOURCE_ROOT'];
       testWidgets(
         'exact source HTTP $action $mode rebuilds original GET without mutable state',

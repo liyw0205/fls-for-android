@@ -13,10 +13,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/io_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'panel_pair_backend.dart';
 import 'panel_test_http.dart';
 import 'script_layout_support.dart' show tapScriptControl;
 
-const _revision = '6d8a6bcec60bf349bf7185ef352f4b45374e5118';
+const _revision = String.fromEnvironment(
+  'FLS_PAIR_CANDIDATE_SHA',
+  defaultValue: '6d8a6bcec60bf349bf7185ef352f4b45374e5118',
+);
 const _legacyRevision = '17311bb4e70aa79345ae3aa209fe9b457c57396a';
 
 class _RealHttp extends HttpOverrides {}
@@ -161,7 +165,7 @@ void main() {
     ]) {
       final root =
           Platform.environment[mode == 'legacy'
-              ? 'FLS_PAIR_ROOT'
+              ? previousBaseRoot
               : 'FLS_PAIR_DEBUG_ROOT'];
       testWidgets(
         'exact debug HTTP $action $mode rebuilds only original GET without processes',

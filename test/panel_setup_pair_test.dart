@@ -6,7 +6,10 @@ import 'package:fls_for_android/services/panel_api_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
-const _revision = '17311bb4e70aa79345ae3aa209fe9b457c57396a';
+const _revision = String.fromEnvironment(
+  'FLS_PAIR_CANDIDATE_SHA',
+  defaultValue: '17311bb4e70aa79345ae3aa209fe9b457c57396a',
+);
 
 class _DropSetupResponse extends http.BaseClient {
   final _inner = http.Client();
