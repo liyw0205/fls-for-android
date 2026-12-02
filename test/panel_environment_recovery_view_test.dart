@@ -120,6 +120,8 @@ void main() {
             await pumpUntilFound(tester, find.text('当前作业日志，不能证明原安装成功'));
             expect(current, 1);
             expect(originals, 1);
+            expect(find.text('结果未知'), findsOneWidget);
+            expect(find.text('unknown'), findsNothing);
             expect(result, findsOneWidget);
             await revealScriptControl(tester, find.text('当前作业日志，不能证明原安装成功'));
             await captureScriptLayout(

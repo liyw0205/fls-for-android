@@ -920,17 +920,17 @@ class _ProxyEditViewState extends State<_ProxyEditView>
             icon: const Icon(Icons.arrow_back),
           ),
         ),
-        body: Column(
-          children: [
-            if (_busy) const LinearProgressIndicator(),
-            if (_error != null ||
-                _notice != null ||
-                _conflict ||
-                widget.recovery.requestId != null)
-              Flexible(
-                flex: 0,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 200),
+        body: LayoutBuilder(
+          builder: (context, constraints) => Column(
+            children: [
+              if (_busy) const LinearProgressIndicator(),
+              if (_error != null ||
+                  _notice != null ||
+                  widget.recovery.requestId != null)
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: (constraints.maxHeight * .4).clamp(0.0, 200.0),
+                  ),
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(16),
                     child: Column(
@@ -938,11 +938,6 @@ class _ProxyEditViewState extends State<_ProxyEditView>
                       children: [
                         if (_error != null) SelectableText(_error!),
                         if (_notice != null) Text(_notice!),
-                        if (_conflict)
-                          TextButton(
-                            onPressed: _busy ? null : _resolveConflict,
-                            child: const Text('核对当前代理'),
-                          ),
                         if (widget.recovery.requestId != null)
                           Wrap(
                             spacing: 8,
@@ -963,129 +958,135 @@ class _ProxyEditViewState extends State<_ProxyEditView>
                     ),
                   ),
                 ),
-              ),
-            Expanded(
-              child: !_ready
-                  ? Center(
-                      child: TextButton(
-                        onPressed: _busy ? null : _load,
-                        child: const Text('重新读取代理'),
-                      ),
-                    )
-                  : ListView(
-                      padding: const EdgeInsets.all(16),
-                      children: [
-                        _field('name', '代理名称'),
-                        DropdownButtonFormField<String>(
-                          key: ValueKey('type-$_type'),
-                          initialValue: _type,
-                          isExpanded: true,
-                          isDense: false,
-                          decoration: const InputDecoration(labelText: '代理类型'),
-                          items: [
-                            for (final type in panelProxyTypes)
-                              DropdownMenuItem(
-                                value: type,
-                                child: Text(_typeLabel(type)),
-                              ),
-                          ],
-                          onChanged: blocked
-                              ? null
-                              : (value) => setState(() {
-                                  _type = value!;
-                                  _dirty = true;
-                                }),
+              Expanded(
+                child: !_ready
+                    ? Center(
+                        child: TextButton(
+                          onPressed: _busy ? null : _load,
+                          child: const Text('重新读取代理'),
                         ),
-                        const SizedBox(height: 16),
-                        if (_type == 'github')
-                          _field('url', 'GitHub 代理地址', limit: 4096)
-                        else ...[
-                          _field('host', '代理 Host', limit: 255),
-                          _field('port', '代理端口', limit: 5),
-                        ],
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('启用代理'),
-                          value: _enabled,
-                          onChanged: blocked
-                              ? null
-                              : (value) => setState(() {
-                                  _enabled = value;
-                                  _dirty = true;
-                                }),
-                        ),
-                        if (_baseline != null)
-                          Text('关联任务：${_baseline!.referenceCount}'),
-                        for (final key in _credentials.keys) ...[
-                          const SizedBox(height: 16),
+                      )
+                    : ListView(
+                        padding: const EdgeInsets.all(16),
+                        children: [
+                          _field('name', '代理名称'),
                           DropdownButtonFormField<String>(
-                            key: ValueKey('$key-${_credentials[key]}'),
-                            initialValue: _credentials[key],
+                            key: ValueKey('type-$_type'),
+                            initialValue: _type,
                             isExpanded: true,
-                            decoration: InputDecoration(
-                              labelText: key == 'username' ? '用户名' : '密码',
+                            isDense: false,
+                            decoration: const InputDecoration(
+                              labelText: '代理类型',
                             ),
-                            items: const [
-                              DropdownMenuItem(
-                                value: 'keep',
-                                child: Text('保持不变'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'replace',
-                                child: Text('替换'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'clear',
-                                child: Text('清空'),
-                              ),
+                            items: [
+                              for (final type in panelProxyTypes)
+                                DropdownMenuItem(
+                                  value: type,
+                                  child: Text(_typeLabel(type)),
+                                ),
                             ],
                             onChanged: blocked
                                 ? null
                                 : (value) => setState(() {
-                                    _credentials[key] = value!;
-                                    _fields[key]!.clear();
+                                    _type = value!;
+                                    _dirty = true;
+                                  }),
+                          ),
+                          const SizedBox(height: 16),
+                          if (_type == 'github')
+                            _field('url', 'GitHub 代理地址', limit: 4096)
+                          else ...[
+                            _field('host', '代理 Host', limit: 255),
+                            _field('port', '代理端口', limit: 5),
+                          ],
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('启用代理'),
+                            value: _enabled,
+                            onChanged: blocked
+                                ? null
+                                : (value) => setState(() {
+                                    _enabled = value;
                                     _dirty = true;
                                   }),
                           ),
                           if (_baseline != null)
-                            Text(
-                              (key == 'username'
-                                      ? _baseline!.usernameConfigured
-                                      : _baseline!.passwordConfigured)
-                                  ? '已配置'
-                                  : '未配置',
+                            Text('关联任务：${_baseline!.referenceCount}'),
+                          for (final key in _credentials.keys) ...[
+                            const SizedBox(height: 16),
+                            DropdownButtonFormField<String>(
+                              key: ValueKey('$key-${_credentials[key]}'),
+                              initialValue: _credentials[key],
+                              isExpanded: true,
+                              decoration: InputDecoration(
+                                labelText: key == 'username' ? '用户名' : '密码',
+                              ),
+                              items: const [
+                                DropdownMenuItem(
+                                  value: 'keep',
+                                  child: Text('保持不变'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'replace',
+                                  child: Text('替换'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'clear',
+                                  child: Text('清空'),
+                                ),
+                              ],
+                              onChanged: blocked
+                                  ? null
+                                  : (value) => setState(() {
+                                      _credentials[key] = value!;
+                                      _fields[key]!.clear();
+                                      _dirty = true;
+                                    }),
                             ),
-                          if (_credentials[key] == 'replace') ...[
-                            const SizedBox(height: 12),
-                            if (_foreground)
-                              _field(
-                                key,
-                                key == 'username' ? '新用户名' : '新密码',
-                                limit: 4096,
-                                secret: true,
-                              )
-                            else
-                              const Text('内容已隐藏'),
+                            if (_baseline != null)
+                              Text(
+                                (key == 'username'
+                                        ? _baseline!.usernameConfigured
+                                        : _baseline!.passwordConfigured)
+                                    ? '已配置'
+                                    : '未配置',
+                              ),
+                            if (_credentials[key] == 'replace') ...[
+                              const SizedBox(height: 12),
+                              if (_foreground)
+                                _field(
+                                  key,
+                                  key == 'username' ? '新用户名' : '新密码',
+                                  limit: 4096,
+                                  secret: true,
+                                )
+                              else
+                                const Text('内容已隐藏'),
+                            ],
                           ],
                         ],
-                      ],
+                      ),
+              ),
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: _conflict
+                          ? (_busy ? null : _resolveConflict)
+                          : (!_ready || blocked ? null : _save),
+                      icon: Icon(
+                        _conflict ? Icons.compare_arrows : Icons.save_outlined,
+                      ),
+                      label: Text(_conflict ? '核对当前代理' : '保存代理'),
                     ),
-            ),
-            SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: !_ready || blocked ? null : _save,
-                    icon: const Icon(Icons.save_outlined),
-                    label: const Text('保存代理'),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

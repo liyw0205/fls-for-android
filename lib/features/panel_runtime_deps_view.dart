@@ -1459,7 +1459,7 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView>
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const SizedBox(height: 6),
-                Text('${job.statusLabel} · ${job.status}'),
+                Text(job.statusLabel),
                 if (job.returnCode != null) Text('退出码 ${job.returnCode}'),
                 if (job.cancelStatusLabel.isNotEmpty)
                   Text(job.cancelStatusLabel),

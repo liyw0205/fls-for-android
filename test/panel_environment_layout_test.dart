@@ -161,7 +161,7 @@ void main() {
         expectScriptTextUnclipped(tester, detail);
         await tapScriptControl(tester, find.byTooltip('安装Node.js'));
         await pumpUntilFound(tester, find.text('运行器安装'));
-        await _jobReady(tester, '已完成 · succeeded');
+        await _jobReady(tester, '已完成');
         await revealScriptControl(tester, find.text(_log));
         await captureScriptLayout(tester, key, '$prefix-runtime-job');
         expect(installs, 1);
@@ -206,7 +206,7 @@ void main() {
         await pumpUntilFound(tester, find.textContaining('依赖安装 ·'));
         expect(kinds, ['', 'runtime', 'dependency']);
         await tapScriptControl(tester, find.textContaining('依赖安装 ·'));
-        await _jobReady(tester, '已完成 · succeeded');
+        await _jobReady(tester, '已完成');
         await revealScriptControl(tester, find.text(_log));
         await captureScriptLayout(tester, key, '$prefix-history-log');
         expect(tester.takeException(), isNull);
@@ -240,7 +240,7 @@ void main() {
         });
         addTearDown(api.close);
         final key = await _mount(tester, size, brightness, api, job: true);
-        await _jobReady(tester, '安装中 · running');
+        await _jobReady(tester, '安装中');
         await revealScriptControl(tester, find.text('取消作业'));
         await captureScriptLayout(tester, key, '$prefix-running');
         await tapScriptControl(tester, find.text('取消作业'));
@@ -260,7 +260,7 @@ void main() {
         expect(cancels, 1);
         expect(queries, 0);
         await tapScriptControl(tester, find.text('核对旧版取消请求'));
-        await _jobReady(tester, '已取消 · cancelled');
+        await _jobReady(tester, '已取消');
         expect(cancels, 1);
         expect(queries, 1);
         expect(tester.takeException(), isNull);
@@ -308,7 +308,7 @@ void main() {
         });
         addTearDown(api.close);
         final key = await _mount(tester, size, brightness, api, job: true);
-        await _jobReady(tester, '结果未知 · unknown');
+        await _jobReady(tester, '结果未知');
         await tapScriptControl(tester, find.text('确认进程已停止'));
         await tester.pumpAndSettle();
         await captureScriptLayout(tester, key, '$prefix-safety-confirm');
@@ -319,7 +319,7 @@ void main() {
         await tapScriptControl(tester, find.text('确认进程已停止'));
         await tester.pumpAndSettle();
         await tapScriptControl(tester, find.text('我已确认进程停止'));
-        await _jobReady(tester, '安装失败 · failed');
+        await _jobReady(tester, '安装失败');
         await tapScriptControl(tester, find.text('明确重试'));
         await tester.pumpAndSettle();
         await captureScriptLayout(tester, key, '$prefix-retry-confirm');
@@ -330,7 +330,7 @@ void main() {
         await tapScriptControl(tester, find.text('明确重试'));
         await tester.pumpAndSettle();
         await tapScriptControl(tester, find.text('确认重试'));
-        await _jobReady(tester, '已完成 · succeeded');
+        await _jobReady(tester, '已完成');
         expect(confirmations, 1);
         expect(retries, 1);
         expect(tester.takeException(), isNull);

@@ -880,19 +880,41 @@ Future<bool> _confirm(
 ) async =>
     await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: SingleChildScrollView(child: Text(message)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(label),
-          ),
-        ],
-      ),
+      builder: (context) {
+        final availableHeight =
+            MediaQuery.sizeOf(context).height -
+            MediaQuery.viewInsetsOf(context).bottom;
+        final compact = availableHeight < 480;
+        return AlertDialog(
+          scrollable: true,
+          insetPadding: compact
+              ? const EdgeInsets.symmetric(horizontal: 16, vertical: 8)
+              : null,
+          titlePadding: compact
+              ? const EdgeInsets.fromLTRB(16, 8, 16, 0)
+              : null,
+          titleTextStyle: compact
+              ? Theme.of(context).textTheme.titleMedium
+              : null,
+          contentPadding: compact
+              ? const EdgeInsets.fromLTRB(16, 4, 16, 8)
+              : null,
+          actionsPadding: compact
+              ? const EdgeInsets.fromLTRB(8, 0, 8, 4)
+              : null,
+          title: Text(title),
+          content: Text(message),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(label),
+            ),
+          ],
+        );
+      },
     ) ==
     true;

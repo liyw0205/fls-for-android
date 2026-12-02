@@ -190,6 +190,21 @@ class PanelInstallJob {
     final kind = value['kind']?.toString() ?? 'dependency';
     final operation = value['operation']?.toString() ?? 'install';
     final status = value['status']?.toString() ?? 'unknown';
+    final uninstall = operation == 'uninstall';
+    final fallbackLabel = switch (status) {
+      'prepared' => uninstall ? '准备卸载' : '准备中',
+      'running' => uninstall ? '卸载中' : '安装中',
+      'succeeded' => uninstall ? '卸载成功' : '安装成功',
+      'failed' => uninstall ? '卸载失败' : '安装失败',
+      'unknown' => '结果未知',
+      'cancelled' => '已取消',
+      'missing' => '无法追踪',
+      'start_failed' => '启动失败',
+      'unreadable' => '记录不可读',
+      'original_running' => '原作业仍在运行',
+      'not_started' => '尚未启动',
+      _ => null,
+    };
     final running =
         value['running'] == true ||
         const {'prepared', 'running'}.contains(status);
@@ -200,19 +215,7 @@ class PanelInstallJob {
         !const {'dependency', 'runtime'}.contains(kind) ||
         !const {'install', 'uninstall'}.contains(operation) ||
         (kind == 'runtime' && operation != 'install') ||
-        !const {
-          'prepared',
-          'running',
-          'succeeded',
-          'failed',
-          'unknown',
-          'cancelled',
-          'missing',
-          'start_failed',
-          'unreadable',
-          'original_running',
-          'not_started',
-        }.contains(status) ||
+        fallbackLabel == null ||
         (value['running'] != null && value['running'] is! bool) ||
         (value['returncode'] != null && value['returncode'] is! int)) {
       throw const FormatException('安装作业字段无效');
@@ -221,13 +224,14 @@ class PanelInstallJob {
     if (log.length > 1024 * 1024) {
       throw const FormatException('安装日志超过大小限制');
     }
+    final label = value['status_label']?.toString().trim() ?? '';
     return PanelInstallJob(
       id: id,
       kind: kind,
       operation: operation,
       package: value['package']?.toString() ?? '',
       status: status,
-      statusLabel: value['status_label']?.toString() ?? status,
+      statusLabel: label.isEmpty ? fallbackLabel : label,
       running: running,
       returnCode: value['returncode'] as int?,
       error:

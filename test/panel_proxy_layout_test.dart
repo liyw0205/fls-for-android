@@ -198,8 +198,18 @@ void main() {
           await _save(tester);
           await _loaded(tester);
           expect(saves, 1);
+          final review = find.widgetWithText(FilledButton, '核对当前代理');
+          expect(
+            review.hitTestable(at: const Alignment(0, -.9)),
+            findsOneWidget,
+          );
+          expect(
+            review.hitTestable(at: const Alignment(0, .9)),
+            findsOneWidget,
+          );
+          expect(tester.getSize(review).height, greaterThanOrEqualTo(48));
           await captureScriptLayout(tester, key, '$prefix-conflict-banner');
-          await tapScriptControl(tester, find.text('核对当前代理'));
+          await tester.tap(review);
           await pumpUntilFound(tester, find.byType(AlertDialog));
           await tester.pump(const Duration(milliseconds: 350));
           await captureScriptLayout(tester, key, '$prefix-conflict-current');

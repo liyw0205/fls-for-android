@@ -75,6 +75,7 @@ void main() {
           await captureScriptLayout(tester, key, '$prefix-new-keyboard');
           await tapScriptControl(tester, find.text('保存变量'));
           await tester.pumpAndSettle();
+          _expectImpactVisible(tester, '保存后将影响后续任务');
           await captureScriptLayout(tester, key, '$prefix-new-confirm');
           await tapScriptControl(tester, find.text('取消'));
           await tester.pumpAndSettle();
@@ -265,11 +266,15 @@ void main() {
           await captureScriptLayout(tester, key, '$prefix-replace-keyboard');
           await tapScriptControl(tester, find.text('保存变量'));
           await tester.pumpAndSettle();
-          await revealScriptControl(tester, find.textContaining('未包含的变量会被删除'));
+          _expectImpactVisible(tester, '未包含的变量会被删除');
           await captureScriptLayout(tester, key, '$prefix-replace-confirm');
           await tapScriptControl(tester, find.text('取消'));
           await tester.pumpAndSettle();
           expect(snapshots, 1);
+          expect(
+            tester.widget<TextField>(_field('全部变量文本')).controller!.text,
+            'ARCHIVE_ENDPOINT=$_draft\nARCHIVE_MODE=verify',
+          );
           expect(tester.takeException(), isNull);
         },
       );
@@ -416,6 +421,13 @@ Future<void> _loaded(WidgetTester tester) async {
     () => find.byType(LinearProgressIndicator).evaluate().isEmpty,
   );
   await tester.pump(const Duration(milliseconds: 350));
+}
+
+void _expectImpactVisible(WidgetTester tester, String warning) {
+  final text = find.textContaining(warning);
+  for (final y in [-.95, .95]) {
+    expect(text.hitTestable(at: Alignment(0, y)), findsOneWidget);
+  }
 }
 
 Future<void> _keyboard(WidgetTester tester, Size size) async {

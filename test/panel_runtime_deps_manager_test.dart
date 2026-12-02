@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:fls_for_android/models/panel_environment.dart';
 import 'package:fls_for_android/services/panel_api_client.dart';
 import 'package:fls_for_android/services/panel_credential_store.dart';
 import 'package:fls_for_android/services/panel_runtime_deps_manager.dart';
@@ -12,6 +13,41 @@ void main() {
     cookie: 'fls_native_session=deps-session',
     csrfToken: 'deps-csrf',
   );
+
+  test('job labels preserve protocol states and panel descriptions', () {
+    PanelInstallJob job(
+      String status, {
+      String? label,
+      String operation = 'install',
+    }) => PanelInstallJob.fromJson(<String, dynamic>{
+      'id': 'fixture',
+      'status': status,
+      'operation': operation,
+      'status_label': ?label,
+    });
+    for (final entry in {
+      'prepared': '准备中',
+      'running': '安装中',
+      'succeeded': '安装成功',
+      'failed': '安装失败',
+      'unknown': '结果未知',
+      'cancelled': '已取消',
+      'missing': '无法追踪',
+      'start_failed': '启动失败',
+      'unreadable': '记录不可读',
+      'original_running': '原作业仍在运行',
+      'not_started': '尚未启动',
+    }.entries) {
+      expect(job(entry.key).status, entry.key);
+      expect(job(entry.key).statusLabel, entry.value);
+    }
+    expect(
+      job('failed', label: ' ', operation: 'uninstall').statusLabel,
+      '卸载失败',
+    );
+    expect(job('running', label: '正在下载运行时').statusLabel, '正在下载运行时');
+    expect(() => job('unrecognized'), throwsFormatException);
+  });
 
   test(
     'uses package, runtime, checks, install, and history contracts',
