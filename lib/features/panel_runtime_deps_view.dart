@@ -1470,7 +1470,6 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView>
           const LinearProgressIndicator(minHeight: 2),
         Expanded(
           child: ListView(
-            primary: false,
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
             children: [
               if (_error != null)
