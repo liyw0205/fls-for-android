@@ -66,8 +66,10 @@ void main() {
         await tapScriptControl(tester, find.text('原安装'));
         await pumpUntilFound(tester, find.text('original-install-log'));
         expect(find.text('后续重试'), findsOneWidget);
+        await tester.pumpAndSettle();
         await tester.pageBack();
         await pumpUntilFound(tester, find.text('retry-install-log'));
+        await tester.pumpAndSettle();
         await tester.pageBack();
         await pumpUntilFound(tester, find.text('运行环境'));
         await tester.pumpAndSettle();
@@ -167,7 +169,9 @@ void main() {
         expectScriptTextUnclipped(tester, find.text('后续重试'));
         await captureScriptLayout(tester, key, '$prefix-history');
         await tapScriptControl(tester, find.text('后续重试'));
-        await pumpUntilFound(tester, find.text('retry-install-log'));
+        await pumpUntilFound(tester, find.text('原安装'));
+        await revealScriptControl(tester, find.text('retry-install-log'));
+        expect(find.text('retry-install-log'), findsOneWidget);
         await revealScriptControl(tester, find.text('原安装'));
         expectScriptTextUnclipped(tester, find.text('原安装'));
         await captureScriptLayout(tester, key, '$prefix-child');
@@ -259,8 +263,9 @@ Future<GlobalKey?> _mountHistory(
   } else {
     key = await mountScriptLayout(tester, size, brightness, home);
   }
-  await pumpUntilFound(tester, find.text('暂无已安装依赖'));
   await tapScriptControl(tester, find.text('历史'));
+  await pumpUntilFound(tester, find.byType(SliverList, skipOffstage: false));
+  await revealScriptControl(tester, find.textContaining('history-demo'));
   await pumpUntilFound(tester, find.textContaining('history-demo'));
   return key;
 }

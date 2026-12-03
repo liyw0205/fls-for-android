@@ -107,8 +107,21 @@ class PanelRuntimeDepsManager {
     _validateId(installId);
     if (lines < 1 || lines > 1200) throw ArgumentError.value(lines, 'lines');
     final path = '/api/deps/install-log/${_segment(installId)}?lines=$lines';
+    PanelInstallJob readJob(Object? payload) {
+      if (payload is! Map<String, dynamic>) {
+        throw const FormatException('安装作业响应格式无效');
+      }
+      for (final key in const ['install_id', 'id', 'request_id']) {
+        if (payload[key] != null && payload[key] != installId) {
+          throw const FormatException('当前安装作业标识不匹配');
+        }
+      }
+      // The log API identifies its job by the validated URL, not its payload.
+      return PanelInstallJob.fromJson({...payload, 'install_id': installId});
+    }
+
     try {
-      return PanelInstallJob.fromJson(
+      return readJob(
         await _api.getJson(
           path,
           expectedInstallation: expectedInstallation,
@@ -118,7 +131,11 @@ class PanelRuntimeDepsManager {
     } on PanelApiException catch (error) {
       final payload = error.data;
       if (error.statusCode == 503 && payload != null) {
-        return PanelInstallJob.fromJson(payload);
+        try {
+          return readJob(payload);
+        } on FormatException catch (error) {
+          throw PanelApiException(error.message, path: '/api/deps/install-log');
+        }
       }
       rethrow;
     } on FormatException catch (error) {

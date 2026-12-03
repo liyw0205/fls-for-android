@@ -160,7 +160,7 @@ jobs:
           FLS_UI_ARTIFACT_DIR: .ui-review
           FLS_UI_FONT: /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
       - name: Verify native installation history relation navigation
-        run: flutter test --dart-define=FLS_PAIR_CANDIDATE_SHA="$FLS_PAIR_CANDIDATE_SHA" test/panel_environment_history_model_test.dart test/panel_environment_history_view_test.dart test/panel_environment_history_pair_test.dart
+        run: flutter test --dart-define=FLS_PAIR_CANDIDATE_SHA="$FLS_PAIR_CANDIDATE_SHA" test/panel_runtime_deps_manager_test.dart test/panel_environment_history_model_test.dart test/panel_environment_history_view_test.dart test/panel_environment_history_pair_test.dart
         env:
           FLS_PAIR_HISTORY_ROOT: ${{ github.workspace }}/.fls-pair-candidate
           FLS_UI_ARTIFACT_DIR: .ui-review

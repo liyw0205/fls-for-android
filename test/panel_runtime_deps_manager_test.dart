@@ -198,6 +198,78 @@ void main() {
     expect(job.retryConfirmationRequired, isTrue);
   });
 
+  for (final statusCode in [200, 503]) {
+    test(
+      'binds queried install ID when log omits it HTTP $statusCode',
+      () async {
+        final api = PanelApiClient(
+          baseUrl: 'https://panel.example',
+          credentials: session,
+          client: panelMockClient((request) async {
+            expect(request.method, 'GET');
+            expect(request.url.path, '/api/deps/install-log/queried-job');
+            expect(request.url.queryParameters, {'lines': '600'});
+            return utf8Response(
+              jsonEncode({
+                'ok': statusCode == 200,
+                'kind': 'runtime',
+                'operation': 'install',
+                'package': 'node',
+                'status': statusCode == 200 ? 'failed' : 'unknown',
+                'running': false,
+                'receipt_pending': statusCode == 503,
+                'retry_available': false,
+                'error': 'original receipt remains unchanged',
+                'log': 'queried-install-log',
+              }),
+              statusCode,
+            );
+          }),
+        );
+        addTearDown(api.close);
+        final job = await PanelRuntimeDepsManager(
+          api,
+        ).fetchInstall('queried-job');
+        expect(job.id, 'queried-job');
+        expect(job.kind, 'runtime');
+        expect(job.receiptPending, statusCode == 503);
+        expect(job.canRetry, false);
+        if (statusCode == 200) expect(job.log, 'queried-install-log');
+      },
+    );
+
+    for (final field in [
+      'install_id',
+      if (statusCode == 200) 'id',
+      'request_id',
+    ]) {
+      test('rejects mismatched log $field HTTP $statusCode', () async {
+        final api = PanelApiClient(
+          baseUrl: 'https://panel.example',
+          credentials: session,
+          client: panelMockClient(
+            (_) async => utf8Response(
+              jsonEncode({
+                'ok': statusCode == 200,
+                'install_id': 'queried-job',
+                field: 'unrelated-job',
+                'status': 'unknown',
+                'running': false,
+                'receipt_pending': statusCode == 503,
+              }),
+              statusCode,
+            ),
+          ),
+        );
+        addTearDown(api.close);
+        await expectLater(
+          PanelRuntimeDepsManager(api).fetchInstall('queried-job'),
+          throwsA(isA<PanelApiException>()),
+        );
+      });
+    }
+  }
+
   test('rejects unsafe identifiers and package arguments before requests', () {
     final api = PanelApiClient(
       baseUrl: 'https://panel.example',
