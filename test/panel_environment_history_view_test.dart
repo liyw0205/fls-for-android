@@ -237,6 +237,29 @@ Future<void> _revealJobControl(
     try {
       await tester.scrollUntilVisible(target, 100, scrollable: scrollable);
     } on StateError {
+      final logElements = find
+          .text('retry-install-log', skipOffstage: false)
+          .evaluate()
+          .toList();
+      final logAncestry = <List<String>>[];
+      for (final logElement in logElements) {
+        final ancestors = <String>[];
+        void addWidget(Element element) {
+          final widget = element.widget;
+          ancestors.add(
+            widget is Offstage
+                ? 'Offstage(${widget.offstage})'
+                : widget.runtimeType.toString(),
+          );
+        }
+
+        addWidget(logElement);
+        logElement.visitAncestorElements((element) {
+          addWidget(element);
+          return true;
+        });
+        logAncestry.add(ancestors);
+      }
       final positions = tester
           .stateList<ScrollableState>(
             find.descendant(of: list, matching: find.byType(Scrollable)),
@@ -257,6 +280,8 @@ Future<void> _revealJobControl(
             .text('retry-install-log', skipOffstage: false)
             .evaluate()
             .length,
+        'visible_log_count': find.text('retry-install-log').evaluate().length,
+        'log_ancestry': logAncestry,
         'selectable_logs': tester
             .widgetList<SelectableText>(
               find.descendant(
