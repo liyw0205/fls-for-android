@@ -179,7 +179,7 @@ void main() {
         );
         await _revealJobControl(
           tester,
-          find.text('retry-install-log'),
+          find.text('retry-install-log', skipOffstage: false),
           captureKey: key,
           captureName: '$prefix-scroll-failure',
         );
