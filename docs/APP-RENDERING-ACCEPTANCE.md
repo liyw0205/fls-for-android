@@ -2,6 +2,39 @@
 
 当前候选和发布剩余事项见[合并发布状态](RELEASE-READINESS.md)。以下各批的工作流、签名和截图证据绑定各自提交。
 
+## 2026-12-03 普通文件原生下载
+
+APP `.176+190` / `9a73153` 配对FLS `e7b6a63` / `20261203.1`（252）。后端
+Native `46942839819` 已22/22作业成功，Linux/Windows下载六例均实际通过，
+Module、Desktop和Windows EXE三实际打包成功，正式发布跳过。
+[Android 46946486481](https://github.com/liyw0205/fls-for-android/actions/runs/46946486481)
+第1次运行通过24项下载专项、4511项完整测试、29组223项统一HTTP零跳过；
+仅APK因Maven Central 429限流失败，第2次运行已全部成功，再次4511项和223项HTTP
+通过，APK/版本日志上传成功，正式发布跳过。完整日志无RenderFlex/hit-test警告。
+
+APK [15679051495](https://github.com/liyw0205/fls-for-android/actions/runs/46946486481/artifacts/15679051495)
+及版本日志 `15678886641` 已下载并核对GitHub digest及ZIP CRC。
+APK ZIP 11984343 bytes，SHA-256
+`5c5748225fee38ce71cb9e9fb10ce01e56b5d8cd230e4e0c62a927df4169d868`，
+到期 `2026-12-17T02:37:53Z`；实际APK 12334097 bytes，SHA-256
+`6705726a0a2043494eeac3f220168379f5adb9a17bb7c9cc74e23fc42ac61f2f`。
+aapt核对包名 `top.fls.fls_for_android`、版本`0.1.176`/190、min24/target35。
+apksigner通过，公开证书仍Android Debug，SHA-256
+`92156ce252bff3c5dd4250b392e774f52ff31fa6b721fc7b16843f23e9de6997`，
+不兼容旧正式版；未安装或访问私钥。版本日志ZIP digest
+`5173fc04a16cb56d3da562536691e17160882070caabc717377fa5e89f00cca3`，
+到期 `2026-12-17T02:37:54Z`，包含 `v0.1.30+35` 至 `9a73153` 提交。
+
+UI [15645505324](https://github.com/liyw0205/fls-for-android/actions/runs/46946486481/artifacts/15645505324)
+已下载，160893204 bytes，ZIP SHA-256
+`69e3d51d8735f1000d9234288d339419706e62110942dba218f52d4977c91832`，
+到期 `2026-12-16T19:31:41Z`。digest/CRC/准确32帧/尺寸/解码/非空通过；
+8张联系图全部实际查看，另查看900浅色完成态和1280深色菜单原图。
+菜单→50%→完成→系统保存mock→返回的八布局点击有效，搜索保持；无自动保存。
+所查文字/按钮无明显重叠，320宽100%换行、列表长名省略，下载页完整换行。
+900滚动取景、1280联系图缩放；不证明真实系统保存器、设备或全量M6验收。
+前两轮失败链、取消边界及确切文件见[下载规格](PANEL-SCRIPT-DOWNLOAD-PLAN.md)。
+
 ## 2026-12-03 HTML 文档原生渲染
 
 `.175+189` / `0c71197` 将在线脚本详情中的 HTML 源码显示改为 Flutter 原生
