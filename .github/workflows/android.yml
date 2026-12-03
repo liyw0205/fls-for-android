@@ -289,19 +289,20 @@ jobs:
         env:
           FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
           FLS_PAIR_FOLLOWUP_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-followup-legacy
-      - run: flutter test
+      - run: flutter test --dart-define=FLS_PAIR_CANDIDATE_SHA="$FLS_PAIR_CANDIDATE_SHA"
         env:
           FLS_PAIR_HISTORY_ROOT: ${{ github.workspace }}/.fls-pair-candidate
           FLS_PAIR_DOWNLOAD_ROOT: ${{ github.workspace }}/.fls-pair-candidate
-          FLS_PAIR_ONLINE_INSTALL_ROOT: ${{ github.workspace }}/.fls-pair-online-install
+          FLS_PAIR_ONLINE_INSTALL_ROOT: ${{ github.workspace }}/.fls-pair-candidate
           FLS_PAIR_ONLINE_INSTALL_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-online-task
-          FLS_PAIR_ONLINE_TASK_ROOT: ${{ github.workspace }}/.fls-pair-online-task
+          FLS_PAIR_ONLINE_TASK_ROOT: ${{ github.workspace }}/.fls-pair-candidate
           FLS_PAIR_ONLINE_TASK_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-online-source
-          FLS_PAIR_ONLINE_SOURCE_ROOT: ${{ github.workspace }}/.fls-pair-online-source
-          FLS_PAIR_DEBUG_ROOT: ${{ github.workspace }}/.fls-pair-debug
-          FLS_PAIR_SOURCE_ROOT: ${{ github.workspace }}/.fls-pair-source
-          FLS_PAIR_DATA_ROOT: ${{ github.workspace }}/.fls-pair-data
-          FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
+          FLS_PAIR_ONLINE_SOURCE_ROOT: ${{ github.workspace }}/.fls-pair-candidate
+          FLS_PAIR_DEBUG_ROOT: ${{ github.workspace }}/.fls-pair-candidate
+          FLS_PAIR_SOURCE_ROOT: ${{ github.workspace }}/.fls-pair-candidate
+          FLS_PAIR_DATA_ROOT: ${{ github.workspace }}/.fls-pair-candidate
+          FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair-candidate
+          FLS_PAIR_BASE_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair
           FLS_PAIR_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-legacy
           FLS_PAIR_RESTORE_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-restore-legacy
           FLS_UI_ARTIFACT_DIR: .ui-review
