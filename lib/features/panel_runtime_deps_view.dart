@@ -861,16 +861,28 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView>
             final job = _history!.items[index];
             return ListTile(
               title: Text(_jobTitle(job)),
-              subtitle: Text(
-                [
-                  job.statusLabel,
-                  if (job.cancelStatusLabel.isNotEmpty) job.cancelStatusLabel,
-                  if (job.updatedAt.isNotEmpty) job.updatedAt,
-                  if (job.error.isNotEmpty) job.error,
-                  if (job.retryConfirmationRequired) '需确认原进程已停止',
-                ].join(' · '),
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    [
+                      job.statusLabel,
+                      if (job.cancelStatusLabel.isNotEmpty)
+                        job.cancelStatusLabel,
+                      if (job.updatedAt.isNotEmpty) job.updatedAt,
+                      if (job.error.isNotEmpty) job.error,
+                      if (job.retryConfirmationRequired) '需确认原进程已停止',
+                    ].join(' · '),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  _InstallRelations(
+                    job: job,
+                    onOpen: _busy || !_active
+                        ? null
+                        : (relation) => _openJob(relation.id),
+                  ),
+                ],
               ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _openHistoryJob(job),
@@ -899,6 +911,49 @@ class _PendingEnvironmentAction {
   final String operation;
   final String name;
   final String requestId;
+}
+
+class _InstallRelations extends StatelessWidget {
+  const _InstallRelations({required this.job, required this.onOpen});
+
+  final PanelInstallJob job;
+  final ValueChanged<PanelInstallRelation>? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    if (job.retryRelationDiagnostic.isNotEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Text(
+          job.retryRelationDiagnostic,
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final relation in job.retryRelations)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextButton.icon(
+                  onPressed: onOpen == null ? null : () => onOpen!(relation),
+                  icon: const Icon(Icons.open_in_new),
+                  label: Text(relation.label),
+                ),
+                Text('${relation.id} · ${relation.statusLabel}'),
+                if (relation.returnCode != null)
+                  Text('退出码 ${relation.returnCode}'),
+                if (relation.error.isNotEmpty) Text(relation.error),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 class _DependencyPageControls extends StatelessWidget {
@@ -1074,6 +1129,29 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView>
   void _stopPolling() {
     _pollTimer?.cancel();
     _pollTimer = null;
+  }
+
+  Future<void> _openRelation(PanelInstallRelation relation) async {
+    if (!_active ||
+        _busy ||
+        _loading ||
+        _job?.retryRelations.contains(relation) != true ||
+        _job!.retryRelationDiagnostic.isNotEmpty) {
+      return;
+    }
+    final manager = widget.manager, generation = _generation;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => PanelInstallJobView(
+          manager: manager,
+          installId: relation.id,
+          expectedInstallation: _installation,
+          onUnauthorized: widget.onUnauthorized,
+          routesToClose: widget.routesToClose + 1,
+        ),
+      ),
+    );
+    if (_current(manager, generation)) await _refresh();
   }
 
   Future<void> _refresh({bool quiet = false}) async {
@@ -1488,6 +1566,10 @@ class _PanelInstallJobViewState extends State<PanelInstallJobView>
                       ),
                     ),
                   ),
+                _InstallRelations(
+                  job: job,
+                  onOpen: _busy || _loading ? null : _openRelation,
+                ),
                 const SizedBox(height: 16),
                 Wrap(
                   spacing: 8,

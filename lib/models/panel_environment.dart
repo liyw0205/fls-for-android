@@ -123,6 +123,58 @@ class PanelDependencyChecks {
   }
 }
 
+class PanelInstallRelation {
+  const PanelInstallRelation({
+    required this.relation,
+    required this.id,
+    required this.statusLabel,
+    required this.returnCode,
+    required this.error,
+  });
+
+  final String relation;
+  final String id;
+  final String statusLabel;
+  final int? returnCode;
+  final String error;
+
+  String get label => relation == 'retry_of' ? '原安装' : '后续重试';
+
+  factory PanelInstallRelation.fromJson(
+    Object? value, {
+    required String ownerId,
+    required String retryOf,
+    required String retriedBy,
+  }) {
+    if (value is! Map<String, dynamic>) {
+      throw const FormatException('安装关联响应格式无效');
+    }
+    final relation = value['relation'];
+    final id = value['id'];
+    final label = value['status_label'];
+    final error = value['error'];
+    if (!const {'retry_of', 'retried_by'}.contains(relation) ||
+        id is! String ||
+        !RegExp(r'^[A-Za-z0-9_-]{1,80}$').hasMatch(id) ||
+        id == ownerId ||
+        id != (relation == 'retry_of' ? retryOf : retriedBy) ||
+        label is! String ||
+        label.isEmpty ||
+        label.length > 200 ||
+        (error != null && (error is! String || error.length > 4000)) ||
+        (value['returncode'] != null && value['returncode'] is! int)) {
+      throw const FormatException('安装关联字段无效');
+    }
+    return PanelInstallRelation(
+      relation: relation as String,
+      id: id,
+      statusLabel: label,
+      returnCode: value['returncode'] as int?,
+      error: error as String? ?? '',
+    );
+  }
+}
+
 class PanelInstallJob {
   const PanelInstallJob({
     required this.id,
@@ -146,6 +198,8 @@ class PanelInstallJob {
     required this.retryOf,
     required this.retriedBy,
     required this.receiptPending,
+    this.retryRelations = const [],
+    this.retryRelationDiagnostic = '',
   });
 
   final String id;
@@ -169,6 +223,8 @@ class PanelInstallJob {
   final String retryOf;
   final String retriedBy;
   final bool receiptPending;
+  final List<PanelInstallRelation> retryRelations;
+  final String retryRelationDiagnostic;
 
   bool get canRetry =>
       !running &&
@@ -176,6 +232,7 @@ class PanelInstallJob {
       !retryConfirmationRequired &&
       recoveryAvailable &&
       retryAvailable &&
+      retryRelationDiagnostic.isEmpty &&
       retriedBy.isEmpty &&
       const {'failed', 'unknown', 'cancelled', 'start_failed'}.contains(status);
 
@@ -225,6 +282,32 @@ class PanelInstallJob {
       throw const FormatException('安装日志超过大小限制');
     }
     final label = value['status_label']?.toString().trim() ?? '';
+    final retryOf = value['retry_of']?.toString() ?? '';
+    final retriedBy = value['retried_by']?.toString() ?? '';
+    final rawRelations = value['retry_relations'];
+    final relationDiagnostic = value['retry_relation_diagnostic'];
+    if (rawRelations != null &&
+            (rawRelations is! List || rawRelations.length > 2) ||
+        relationDiagnostic != null &&
+            (relationDiagnostic is! String ||
+                relationDiagnostic.length > 8000)) {
+      throw const FormatException('安装关联响应超过限制或格式无效');
+    }
+    final relations = (rawRelations as List? ?? const [])
+        .map(
+          (row) => PanelInstallRelation.fromJson(
+            row,
+            ownerId: id,
+            retryOf: retryOf,
+            retriedBy: retriedBy,
+          ),
+        )
+        .toList(growable: false);
+    if (relations.map((row) => row.relation).toSet().length !=
+            relations.length ||
+        relations.map((row) => row.id).toSet().length != relations.length) {
+      throw const FormatException('安装关联方向或标识重复');
+    }
     return PanelInstallJob(
       id: id,
       kind: kind,
@@ -256,9 +339,11 @@ class PanelInstallJob {
       cancelStatusLabel: value['cancel_status_label']?.toString() ?? '',
       cancelError: value['cancel_error']?.toString() ?? '',
       cancelRequestId: value['cancel_request_id']?.toString() ?? '',
-      retryOf: value['retry_of']?.toString() ?? '',
-      retriedBy: value['retried_by']?.toString() ?? '',
+      retryOf: retryOf,
+      retriedBy: retriedBy,
       receiptPending: value['receipt_pending'] == true,
+      retryRelations: List.unmodifiable(relations),
+      retryRelationDiagnostic: relationDiagnostic as String? ?? '',
     );
   }
 }

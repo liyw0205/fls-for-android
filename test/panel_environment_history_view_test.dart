@@ -11,10 +11,13 @@ import 'package:http/http.dart' as http;
 import 'panel_test_http.dart';
 import 'script_layout_support.dart';
 
-const _parent = 'history-retry-parent';
-const _child = 'history-retry-child';
+const _parent =
+    'history-retry-parent-with-preserved-worker-id-and-install-evidence';
+const _child =
+    'history-retry-child-with-preserved-worker-id-and-install-evidence';
 
 void main() {
+  setUpAll(loadScriptLayoutFonts);
   for (final mode in [
     (kind: 'dependency', operation: 'install'),
     (kind: 'dependency', operation: 'uninstall'),
@@ -71,7 +74,11 @@ void main() {
         expect(filters, ['', mode.kind, mode.kind]);
         expect(
           calls.where((path) => path.startsWith('/api/deps/install-log/')),
-          ['/api/deps/install-log/$_child', '/api/deps/install-log/$_parent'],
+          [
+            '/api/deps/install-log/$_child',
+            '/api/deps/install-log/$_parent',
+            '/api/deps/install-log/$_child',
+          ],
         );
         expect(tester.takeException(), isNull);
       },
@@ -115,6 +122,65 @@ void main() {
       if (!legacy) expect(find.text(diagnostic), findsWidgets);
       expect(tester.takeException(), isNull);
     });
+  }
+
+  for (final brightness in Brightness.values) {
+    for (final size in [
+      const Size(320, 640),
+      const Size(360, 640),
+      const Size(900, 360),
+      const Size(1280, 720),
+    ]) {
+      final prefix =
+          'environment-history-${brightness.name}-${size.width.toInt()}';
+      testWidgets('$prefix relation navigation and long diagnostics', (
+        tester,
+      ) async {
+        const diagnostic =
+            '关联记录缺失或不匹配，不能安全恢复此重试链。请保留原日志并核对面板上的安装历史，不能把后续重试的当前状态当作原作业结果。';
+        var broken = false;
+        final api = _api((request) {
+          expect(request.method, 'GET');
+          if (request.url.path == '/api/deps/packages') return _packages;
+          if (request.url.path == '/api/deps/install-history') {
+            final row = _job();
+            if (broken) {
+              row['retry_relations'] = <Object>[];
+              row['retry_relation_diagnostic'] = diagnostic;
+            }
+            return {
+              'ok': true,
+              'items': [row],
+            };
+          }
+          expect(request.url.path, '/api/deps/install-log/$_child');
+          return _job(id: _child);
+        });
+        addTearDown(api.close);
+        final key = (await _mountHistory(
+          tester,
+          api,
+          size: size,
+          brightness: brightness,
+        ))!;
+        await revealScriptControl(tester, find.text('后续重试'));
+        expectScriptTextUnclipped(tester, find.text('后续重试'));
+        await captureScriptLayout(tester, key, '$prefix-history');
+        await tapScriptControl(tester, find.text('后续重试'));
+        await pumpUntilFound(tester, find.text('retry-install-log'));
+        await revealScriptControl(tester, find.text('原安装'));
+        expectScriptTextUnclipped(tester, find.text('原安装'));
+        await captureScriptLayout(tester, key, '$prefix-child');
+        broken = true;
+        await tester.pageBack();
+        await pumpUntilFound(tester, find.text(diagnostic));
+        await revealScriptControl(tester, find.text(diagnostic));
+        expectScriptTextUnclipped(tester, find.text(diagnostic));
+        expect(find.text('后续重试'), findsNothing);
+        await captureScriptLayout(tester, key, '$prefix-diagnostic');
+        expect(tester.takeException(), isNull);
+      });
+    }
   }
 }
 
@@ -177,16 +243,24 @@ PanelApiClient _api(
   ),
 );
 
-Future<void> _mountHistory(WidgetTester tester, PanelApiClient api) async {
-  await tester.pumpWidget(
-    MaterialApp(
-      home: PanelRuntimeDepsView(
-        manager: PanelRuntimeDepsManager(api),
-        onUnauthorized: (_) async => fail('unexpected unauthorized callback'),
-      ),
-    ),
+Future<GlobalKey?> _mountHistory(
+  WidgetTester tester,
+  PanelApiClient api, {
+  Size? size,
+  Brightness brightness = Brightness.light,
+}) async {
+  final home = PanelRuntimeDepsView(
+    manager: PanelRuntimeDepsManager(api),
+    onUnauthorized: (_) async => fail('unexpected unauthorized callback'),
   );
+  GlobalKey? key;
+  if (size == null) {
+    await tester.pumpWidget(MaterialApp(home: home));
+  } else {
+    key = await mountScriptLayout(tester, size, brightness, home);
+  }
   await pumpUntilFound(tester, find.text('暂无已安装依赖'));
   await tapScriptControl(tester, find.text('历史'));
   await pumpUntilFound(tester, find.textContaining('history-demo'));
+  return key;
 }
