@@ -177,9 +177,21 @@ void main() {
               .installId,
           _child,
         );
+        final detailList = find.descendant(
+          of: find.byType(PanelInstallJobView),
+          matching: find.byType(ListView),
+        );
+        final detailScroll = find
+            .descendant(of: detailList, matching: find.byType(Scrollable))
+            .first;
+        expect(
+          tester.state<ScrollableState>(detailScroll).position.pixels,
+          0,
+          reason: 'Opening a history relation must start at the top of detail',
+        );
         await _revealJobControl(
           tester,
-          find.text('retry-install-log', skipOffstage: false),
+          find.text('retry-install-log'),
           captureKey: key,
           captureName: '$prefix-scroll-failure',
         );
