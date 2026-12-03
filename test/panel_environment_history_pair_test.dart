@@ -167,10 +167,31 @@ void main() {
                 tester,
                 find.textContaining('retry-install-log'),
               );
+              await tester.pumpAndSettle();
+              expect(find.byType(PanelInstallJobView), findsOneWidget);
+              expect(
+                tester
+                    .widget<PanelInstallJobView>(
+                      find.byType(PanelInstallJobView),
+                    )
+                    .installId,
+                'history-child',
+              );
+              expect(find.text('原安装'), findsOneWidget);
               await tapScriptControl(tester, find.text('原安装'));
               await pumpUntilFound(
                 tester,
                 find.textContaining('original-install-log'),
+              );
+              await tester.pumpAndSettle();
+              expect(find.byType(PanelInstallJobView), findsOneWidget);
+              expect(
+                tester
+                    .widget<PanelInstallJobView>(
+                      find.byType(PanelInstallJobView),
+                    )
+                    .installId,
+                'history-parent',
               );
               expect(find.text('后续重试'), findsOneWidget);
             }

@@ -170,13 +170,21 @@ void main() {
         await captureScriptLayout(tester, key, '$prefix-history');
         await tapScriptControl(tester, find.text('后续重试'));
         await pumpUntilFound(tester, find.text('原安装'));
-        await revealScriptControl(tester, find.text('retry-install-log'));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<PanelInstallJobView>(find.byType(PanelInstallJobView))
+              .installId,
+          _child,
+        );
+        await _revealJobControl(tester, find.text('retry-install-log'));
         expect(find.text('retry-install-log'), findsOneWidget);
-        await revealScriptControl(tester, find.text('原安装'));
+        await _revealJobControl(tester, find.text('原安装'));
         expectScriptTextUnclipped(tester, find.text('原安装'));
         await captureScriptLayout(tester, key, '$prefix-child');
         broken = true;
         await tester.pageBack();
+        await tester.pumpAndSettle();
         await pumpUntilFound(tester, find.text(diagnostic));
         await revealScriptControl(tester, find.text(diagnostic));
         expectScriptTextUnclipped(tester, find.text(diagnostic));
@@ -186,6 +194,27 @@ void main() {
       });
     }
   }
+}
+
+Future<void> _revealJobControl(WidgetTester tester, Finder target) async {
+  final job = find.byType(PanelInstallJobView);
+  expect(job, findsOneWidget);
+  final list = find.descendant(of: job, matching: find.byType(ListView));
+  expect(list, findsOneWidget);
+  // The outer list builds the log; the nested log scroll cannot reveal it.
+  final scrollable = find
+      .descendant(of: list, matching: find.byType(Scrollable))
+      .first;
+  expect(
+    tester.widget<Scrollable>(scrollable).axisDirection,
+    AxisDirection.down,
+  );
+  if (target.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(target, 100, scrollable: scrollable);
+  }
+  expect(target, findsOneWidget);
+  await tester.ensureVisible(target);
+  await tester.pump(const Duration(milliseconds: 350));
 }
 
 const _packages = <String, Object?>{
