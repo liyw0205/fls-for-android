@@ -154,7 +154,14 @@ void main() {
             ),
           );
           if (task) {
-            await pumpUntilFound(tester, find.text('每日历史任务'));
+            await pumpUntilFound(
+              tester,
+              find.descendant(
+                of: find.byType(PanelTaskDetailView),
+                matching: find.byType(ListView),
+              ),
+            );
+            await tester.pump(const Duration(milliseconds: 350));
             final oldLog = find.descendant(
               of: find.byKey(const ValueKey('task-history-old')),
               matching: find.byTooltip('查看本次日志'),
@@ -207,7 +214,7 @@ void main() {
               calls
                   .where((call) => call['method'] != 'GET')
                   .map((call) => call['path']),
-              ['/api/auth/login'],
+              ['/api/auth/session'],
             );
             expect(
               calls
@@ -221,12 +228,19 @@ void main() {
             );
           });
           await tester.pageBack();
+          await pumpUntil(
+            tester,
+            () =>
+                find.byType(PanelLogFileView).evaluate().isEmpty &&
+                find.byType(LinearProgressIndicator).evaluate().isEmpty,
+          );
           await tester.pumpAndSettle();
           expect(find.byType(PanelLogFileView), findsNothing);
           expect(tester.takeException(), isNull);
         } finally {
           await tester.pumpWidget(const SizedBox());
           api.close();
+          transport.close();
           control.close();
           await tester.runAsync(pair.close);
         }

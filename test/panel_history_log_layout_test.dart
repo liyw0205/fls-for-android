@@ -73,6 +73,12 @@ void main() {
           await tapScriptControl(tester, find.text('保存日志文件'));
           await pumpUntilFound(tester, find.text('日志文件已保存'));
           await tester.pageBack();
+          await pumpUntil(
+            tester,
+            () =>
+                find.byType(PanelLogFileView).evaluate().isEmpty &&
+                find.byType(LinearProgressIndicator).evaluate().isEmpty,
+          );
           await tester.pumpAndSettle();
           expect(find.text('每日历史任务'), findsOneWidget);
           final navigator = tester.state<NavigatorState>(
@@ -88,6 +94,13 @@ void main() {
                 onUnauthorized: (_) async => fail('Unexpected expiration'),
                 saveLogFile: save,
               ),
+            ),
+          );
+          await pumpUntilFound(
+            tester,
+            find.descendant(
+              of: find.byType(PanelTaskDetailView),
+              matching: find.byType(ListView),
             ),
           );
           await tester.pumpAndSettle();

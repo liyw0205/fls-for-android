@@ -30,7 +30,7 @@ void main() {
           PanelTaskDetail.fromJson({
             'ok': true,
             'task': {'id': 'daily'},
-            'runtime': {},
+            'runtime': <String, dynamic>{},
             'history': [row],
           }).history.single['log_filename'],
           withLog ? historyLogName : null,
@@ -63,7 +63,7 @@ void main() {
           () => PanelTaskDetail.fromJson({
             'ok': true,
             'task': {'id': 'daily'},
-            'runtime': {},
+            'runtime': <String, dynamic>{},
             'history': [row],
           }),
           throwsFormatException,
@@ -151,6 +151,12 @@ void main() {
           hasLength(2),
         );
         await tester.pageBack();
+        await pumpUntil(
+          tester,
+          () =>
+              find.byType(PanelLogFileView).evaluate().isEmpty &&
+              find.byType(LinearProgressIndicator).evaluate().isEmpty,
+        );
         await tester.pumpAndSettle();
         if (!task) {
           expect(
@@ -349,9 +355,13 @@ void main() {
       final button = tester.widget<FilledButton>(
         find.widgetWithText(FilledButton, '查看本次日志'),
       );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       await tester.pumpAndSettle();
       button.onPressed!();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
       expect(find.text('查看本次日志'), findsNothing);
