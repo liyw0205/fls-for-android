@@ -196,7 +196,21 @@ void main() {
           captureName: '$prefix-scroll-failure',
         );
         expect(find.text('retry-install-log'), findsOneWidget);
-        expectScriptTextUnclipped(tester, find.text('retry-install-log'));
+        final log = tester
+            .state<EditableTextState>(find.text('retry-install-log'))
+            .renderEditable;
+        final boxes = log.getBoxesForSelection(
+          TextSelection(
+            baseOffset: 0,
+            extentOffset: 'retry-install-log'.length,
+          ),
+        );
+        expect(boxes, isNotEmpty);
+        final logBounds = (Offset.zero & log.size).inflate(1);
+        for (final box in boxes) {
+          expect(logBounds.contains(box.toRect().topLeft), isTrue);
+          expect(logBounds.contains(box.toRect().bottomRight), isTrue);
+        }
         await captureScriptLayout(tester, key, '$prefix-child-log');
         await _revealJobControl(
           tester,
