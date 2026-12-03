@@ -14,7 +14,7 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     env:
-      FLS_PAIR_CANDIDATE_SHA: e7b6a63c44fafeda5e937fab62534f1efd5333ee
+      FLS_PAIR_CANDIDATE_SHA: ad2d13803e2f5f8f9547ceb0be826214744cd5ba
     steps:
       - uses: actions/checkout@v4
         with:
@@ -140,6 +140,13 @@ jobs:
         env:
           FLS_UI_ARTIFACT_DIR: .ui-review
           FLS_UI_FONT: /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
+      - name: Verify recorded history logs, lifecycle and responsive layouts
+        run: flutter test test/panel_history_log_test.dart test/panel_history_log_layout_test.dart test/panel_history_log_pair_test.dart
+        env:
+          FLS_PAIR_HISTORY_ROOT: ${{ github.workspace }}/.fls-pair-candidate
+          FLS_UI_ARTIFACT_DIR: .ui-review
+          FLS_UI_FONT: /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
+          FLS_UI_MONO_FONT: /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf
       - name: Verify all native HTTP suites against the same FLS candidate
         run: python tool/verify_candidate_pair.py
         env:
@@ -266,6 +273,7 @@ jobs:
           FLS_PAIR_FOLLOWUP_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-followup-legacy
       - run: flutter test
         env:
+          FLS_PAIR_HISTORY_ROOT: ${{ github.workspace }}/.fls-pair-candidate
           FLS_PAIR_DOWNLOAD_ROOT: ${{ github.workspace }}/.fls-pair-candidate
           FLS_PAIR_ONLINE_INSTALL_ROOT: ${{ github.workspace }}/.fls-pair-online-install
           FLS_PAIR_ONLINE_INSTALL_LEGACY_ROOT: ${{ github.workspace }}/.fls-pair-online-task

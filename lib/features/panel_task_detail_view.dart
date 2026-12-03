@@ -4,8 +4,11 @@ import 'package:flutter/material.dart';
 
 import '../models/panel_task_detail.dart';
 import '../models/panel_task_draft.dart';
+import '../models/panel_records.dart';
 import '../services/panel_api_client.dart';
+import '../services/panel_records_manager.dart';
 import '../services/panel_tasks_manager.dart';
+import 'panel_records_view.dart';
 import 'panel_task_editor_view.dart';
 import 'panel_task_config_view.dart';
 
@@ -16,12 +19,18 @@ class PanelTaskDetailView extends StatefulWidget {
     required this.taskId,
     required this.taskName,
     required this.onUnauthorized,
+    this.recordsManager,
+    this.saveLogFile,
+    this.isCurrent,
   });
 
   final PanelTasksManager manager;
   final String taskId;
   final String taskName;
   final Future<void> Function(Object error) onUnauthorized;
+  final PanelRecordsManager? recordsManager;
+  final PanelFileSaver? saveLogFile;
+  final bool Function()? isCurrent;
 
   @override
   State<PanelTaskDetailView> createState() => _PanelTaskDetailViewState();
@@ -52,6 +61,7 @@ class _PanelTaskDetailViewState extends State<PanelTaskDetailView>
   void didUpdateWidget(covariant PanelTaskDetailView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.manager != widget.manager ||
+        oldWidget.recordsManager != widget.recordsManager ||
         oldWidget.taskId != widget.taskId) {
       _generation++;
       _poll?.cancel();
@@ -91,7 +101,11 @@ class _PanelTaskDetailViewState extends State<PanelTaskDetailView>
   }
 
   bool _current(int generation) =>
-      mounted && generation == _generation && _foreground && !_unauthorized;
+      mounted &&
+      generation == _generation &&
+      _foreground &&
+      !_unauthorized &&
+      (widget.isCurrent?.call() ?? true);
 
   Future<void> _authExpired(Object error) async {
     _unauthorized = true;
@@ -122,7 +136,9 @@ class _PanelTaskDetailViewState extends State<PanelTaskDetailView>
   }
 
   Future<void> _load({bool quiet = false}) async {
-    if (_unauthorized || !_foreground) return;
+    if (_unauthorized || !_foreground || !(widget.isCurrent?.call() ?? true)) {
+      return;
+    }
     final generation = ++_generation;
     _poll?.cancel();
     setState(() {
@@ -533,7 +549,12 @@ class _PanelTaskDetailViewState extends State<PanelTaskDetailView>
 
   Widget _historyTile(BuildContext context, Map<String, dynamic> row) {
     final status = _text(row['status']);
+    final filename = parseHistoryLogFilename(row['log_filename']);
+    final canOpen = filename != null && widget.recordsManager != null;
     return ListTile(
+      key: row['id'] is String && (row['id'] as String).isNotEmpty
+          ? ValueKey('task-history-${row['id']}')
+          : null,
       contentPadding: EdgeInsets.zero,
       leading: Icon(
         status == 'success' ? Icons.check_circle_outline : Icons.history,
@@ -552,7 +573,56 @@ class _PanelTaskDetailViewState extends State<PanelTaskDetailView>
         maxLines: 4,
         overflow: TextOverflow.ellipsis,
       ),
+      trailing: canOpen
+          ? const Tooltip(
+              message: '查看本次日志',
+              child: Icon(Icons.description_outlined),
+            )
+          : null,
+      onTap: canOpen ? () => _openHistoryLog(filename) : null,
     );
+  }
+
+  Future<void> _openHistoryLog(String filename) async {
+    final records = widget.recordsManager;
+    if (records == null ||
+        !_current(_generation) ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    final manager = widget.manager;
+    final taskId = widget.taskId;
+    final parent = ModalRoute.of(context);
+    final navigator = Navigator.of(context);
+    bool current() =>
+        mounted &&
+        _foreground &&
+        !_unauthorized &&
+        identical(widget.manager, manager) &&
+        identical(widget.recordsManager, records) &&
+        widget.taskId == taskId &&
+        parent?.isActive == true &&
+        (widget.isCurrent?.call() ?? true);
+    late final MaterialPageRoute<void> route;
+    route = MaterialPageRoute<void>(
+      builder: (_) => PanelLogFileView(
+        manager: records,
+        file: PanelLogFile(
+          filename: filename,
+          group: '',
+          sizeBytes: 0,
+          modifiedAt: '',
+        ),
+        saveFile: widget.saveLogFile,
+        isCurrent: current,
+        onUnauthorized: (error) async {
+          if (!current()) return;
+          await _authExpired(error);
+          if (navigator.mounted && route.isActive) navigator.removeRoute(route);
+        },
+      ),
+    );
+    await navigator.push<void>(route);
   }
 
   String _historyStatus(String status) => switch (status) {

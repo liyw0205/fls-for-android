@@ -1,3 +1,5 @@
+import 'panel_records.dart';
+
 class PanelTaskDetail {
   const PanelTaskDetail({
     required this.task,
@@ -48,6 +50,7 @@ class PanelTaskDetail {
       if (row is! Map<String, dynamic>) {
         throw const FormatException('任务运行历史格式无效');
       }
+      parseHistoryLogFilename(row['log_filename']);
       rows.add(Map.unmodifiable(row));
     }
     return PanelTaskDetail(

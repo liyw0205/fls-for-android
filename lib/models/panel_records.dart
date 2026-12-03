@@ -13,6 +13,7 @@ class PanelHistoryItem {
     required this.retryAttempt,
     required this.maxRetries,
     required this.message,
+    this.logFilename,
   });
 
   final String id;
@@ -28,6 +29,7 @@ class PanelHistoryItem {
   final int retryAttempt;
   final int maxRetries;
   final String message;
+  final String? logFilename;
 
   factory PanelHistoryItem.fromJson(Object? value) {
     if (value is! Map<String, dynamic>) {
@@ -51,8 +53,24 @@ class PanelHistoryItem {
       retryAttempt: _integer(value['retry_attempt']),
       maxRetries: _integer(value['max_retries']),
       message: value['message']?.toString() ?? '',
+      logFilename: parseHistoryLogFilename(value['log_filename']),
     );
   }
+}
+
+String? parseHistoryLogFilename(Object? value) {
+  if (value == null) return null;
+  if (value is! String ||
+      value.isEmpty ||
+      value.length > 255 ||
+      value != value.trim() ||
+      !value.endsWith('.log') ||
+      RegExp(
+        r'[/\\:\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]',
+      ).hasMatch(value)) {
+    throw const FormatException('运行历史日志文件名无效');
+  }
+  return value;
 }
 
 class PanelHistoryPage {

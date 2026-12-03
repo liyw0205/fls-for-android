@@ -55,6 +55,8 @@ class PanelRecordsViewState extends State<PanelRecordsView>
   final Map<String, PanelLogFile> _selectedFiles = {};
   final Set<String> _selectedGroups = {};
   BuildContext? _cleanupHistoryContext;
+  BuildContext? _historyDetailContext;
+  int _historyEpoch = 0;
 
   @override
   void initState() {
@@ -69,7 +71,9 @@ class PanelRecordsViewState extends State<PanelRecordsView>
     if (oldWidget.manager != widget.manager ||
         oldWidget.cleanupManager != widget.cleanupManager) {
       _request++;
+      _historyEpoch++;
       _closeCleanupHistory();
+      _closeHistoryDetail();
       _history = null;
       _logs = null;
       _selecting = false;
@@ -85,7 +89,22 @@ class PanelRecordsViewState extends State<PanelRecordsView>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!mounted) return;
     setState(() => _background = state != AppLifecycleState.resumed);
-    if (_background) _closeCleanupHistory();
+    if (_background) {
+      _historyEpoch++;
+      _closeCleanupHistory();
+      _closeHistoryDetail();
+    }
+  }
+
+  void _closeHistoryDetail() {
+    final sheet = _historyDetailContext;
+    _historyDetailContext = null;
+    if (sheet == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (sheet.mounted && ModalRoute.of(sheet)?.isCurrent == true) {
+        Navigator.of(sheet).pop();
+      }
+    });
   }
 
   void _closeCleanupHistory() {
@@ -102,7 +121,9 @@ class PanelRecordsViewState extends State<PanelRecordsView>
   @override
   void dispose() {
     _request++;
+    _historyEpoch++;
     _closeCleanupHistory();
+    _closeHistoryDetail();
     WidgetsBinding.instance.removeObserver(this);
     _searchController.dispose();
     super.dispose();
@@ -213,22 +234,41 @@ class PanelRecordsViewState extends State<PanelRecordsView>
   }
 
   Future<void> _openLog(PanelLogFile file) async {
+    if (_background ||
+        !_authorized ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
     final manager = widget.manager;
     final cleanupManager = widget.cleanupManager;
     final onUnauthorized = widget.onUnauthorized;
     final saveFile = widget.saveFile;
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => PanelLogFileView(
-          manager: manager,
-          file: file,
-          onUnauthorized: onUnauthorized,
-          saveFile: saveFile,
-          cleanupManager: cleanupManager,
-        ),
+    final navigator = Navigator.of(context);
+    final parent = ModalRoute.of(context);
+    bool current() =>
+        mounted &&
+        !_background &&
+        _authorized &&
+        identical(widget.manager, manager) &&
+        parent?.isActive == true;
+    late final MaterialPageRoute<void> route;
+    route = MaterialPageRoute<void>(
+      builder: (_) => PanelLogFileView(
+        manager: manager,
+        file: file,
+        isCurrent: current,
+        onUnauthorized: (error) async {
+          if (!current()) return;
+          setState(() => _authorized = false);
+          await onUnauthorized(error);
+          if (navigator.mounted && route.isActive) navigator.removeRoute(route);
+        },
+        saveFile: saveFile,
+        cleanupManager: cleanupManager,
       ),
     );
-    if (mounted && identical(widget.manager, manager)) await refresh();
+    await navigator.push<void>(route);
+    if (current() && parent?.isCurrent == true) await refresh();
   }
 
   Future<void> _startSelection() async {
@@ -674,38 +714,80 @@ class PanelRecordsViewState extends State<PanelRecordsView>
     );
   }
 
-  void _showHistoryDetail(PanelHistoryItem item) {
-    showModalBottomSheet<void>(
+  Future<void> _showHistoryDetail(PanelHistoryItem item) async {
+    if (_background ||
+        !_authorized ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    final manager = widget.manager;
+    final filename = item.logFilename;
+    final epoch = _historyEpoch;
+    final openLog = await showModalBottomSheet<bool>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  item.taskName.isEmpty ? item.taskId : item.taskName,
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 12),
-                _detailRow('状态', _historyStatus(item.status)),
-                _detailRow('任务 ID', item.taskId),
-                _detailRow('命令', item.command),
-                _detailRow('开始时间', item.startAt),
-                _detailRow('结束时间', item.endAt),
-                _detailRow('耗时', '${item.durationSeconds} 秒'),
-                _detailRow('退出码', item.returnCode?.toString() ?? '-'),
-                _detailRow('来源', item.source),
-                _detailRow('重试', '${item.retryAttempt} / ${item.maxRetries}'),
-                _detailRow('说明', item.message),
-              ],
+      builder: (context) {
+        _historyDetailContext = context;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.taskName.isEmpty ? item.taskId : item.taskName,
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 12),
+                  _detailRow('状态', _historyStatus(item.status)),
+                  _detailRow('任务 ID', item.taskId),
+                  _detailRow('命令', item.command),
+                  _detailRow('开始时间', item.startAt),
+                  _detailRow('结束时间', item.endAt),
+                  _detailRow('耗时', '${item.durationSeconds} 秒'),
+                  _detailRow('退出码', item.returnCode?.toString() ?? '-'),
+                  _detailRow('来源', item.source),
+                  _detailRow('重试', '${item.retryAttempt} / ${item.maxRetries}'),
+                  _detailRow('说明', item.message),
+                  if (filename != null) ...[
+                    const SizedBox(height: 16),
+                    FilledButton.tonalIcon(
+                      onPressed: () {
+                        if (!mounted ||
+                            _background ||
+                            !_authorized ||
+                            epoch != _historyEpoch ||
+                            !identical(widget.manager, manager) ||
+                            !identical(_historyDetailContext, context)) {
+                          return;
+                        }
+                        Navigator.of(context).pop(true);
+                      },
+                      icon: const Icon(Icons.description_outlined),
+                      label: const Text('查看本次日志'),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
+    );
+    if (epoch == _historyEpoch) _historyDetailContext = null;
+    if (openLog != true ||
+        filename == null ||
+        !mounted ||
+        epoch != _historyEpoch ||
+        _background ||
+        !_authorized ||
+        !identical(widget.manager, manager)) {
+      return;
+    }
+    await _openLog(
+      PanelLogFile(filename: filename, group: '', sizeBytes: 0, modifiedAt: ''),
     );
   }
 
@@ -804,6 +886,7 @@ class PanelLogFileView extends StatefulWidget {
     required this.onUnauthorized,
     this.saveFile,
     this.cleanupManager,
+    this.isCurrent,
   });
 
   final PanelRecordsManager manager;
@@ -811,6 +894,7 @@ class PanelLogFileView extends StatefulWidget {
   final Future<void> Function(Object error) onUnauthorized;
   final PanelFileSaver? saveFile;
   final PanelLogCleanupManager? cleanupManager;
+  final bool Function()? isCurrent;
 
   @override
   State<PanelLogFileView> createState() => _PanelLogFileViewState();
@@ -850,6 +934,11 @@ class _PanelLogFileViewState extends State<PanelLogFileView>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (mounted) {
       setState(() => _background = state != AppLifecycleState.resumed);
+      if (_background) {
+        _request++;
+      } else if (_authorized && (widget.isCurrent?.call() ?? true)) {
+        unawaited(_load());
+      }
     }
   }
 
@@ -862,6 +951,9 @@ class _PanelLogFileViewState extends State<PanelLogFileView>
   }
 
   Future<void> _load() async {
+    if (_background || !_authorized || !(widget.isCurrent?.call() ?? true)) {
+      return;
+    }
     final request = ++_request;
     setState(() {
       _loading = true;
@@ -869,13 +961,13 @@ class _PanelLogFileViewState extends State<PanelLogFileView>
     });
     try {
       final content = await widget.manager.fetchLogFile(widget.file.filename);
-      if (!mounted || request != _request) return;
+      if (!_current(request)) return;
       setState(() {
         _content = content;
         _loading = false;
       });
     } catch (error) {
-      if (!mounted || request != _request) return;
+      if (!_current(request)) return;
       if (error is PanelApiException && error.statusCode == 401) {
         setState(() {
           _authorized = false;
@@ -891,25 +983,41 @@ class _PanelLogFileViewState extends State<PanelLogFileView>
     }
   }
 
+  bool _current(int request) =>
+      mounted &&
+      request == _request &&
+      !_background &&
+      _authorized &&
+      (widget.isCurrent?.call() ?? true);
+
   Future<void> _download() async {
-    if (_saving || _background) return;
+    if (_saving || !_current(_request)) return;
+    final request = _request;
     final manager = widget.manager;
     setState(() => _saving = true);
     try {
       final bytes = await widget.manager.downloadLogFile(widget.file.filename);
-      if (!mounted || _background || !identical(widget.manager, manager)) {
+      if (!_current(request) || !identical(widget.manager, manager)) {
         return;
       }
       final saved = await (widget.saveFile ?? _savePanelFile)(
         bytes: bytes,
         filename: widget.file.filename,
       );
-      if (!mounted || !identical(widget.manager, manager)) return;
+      if (!mounted ||
+          !_current(request) ||
+          !identical(widget.manager, manager)) {
+        return;
+      }
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(saved ? '日志文件已保存' : '已取消保存')));
     } catch (error) {
-      if (!mounted || !identical(widget.manager, manager)) return;
+      if (!mounted ||
+          !_current(request) ||
+          !identical(widget.manager, manager)) {
+        return;
+      }
       if (error is PanelApiException && error.statusCode == 401) {
         setState(() {
           _authorized = false;

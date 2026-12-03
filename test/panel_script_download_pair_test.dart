@@ -15,7 +15,7 @@ import 'script_layout_support.dart';
 
 const _revision = String.fromEnvironment(
   'FLS_PAIR_CANDIDATE_SHA',
-  defaultValue: 'e7b6a63c44fafeda5e937fab62534f1efd5333ee',
+  defaultValue: 'ad2d13803e2f5f8f9547ceb0be826214744cd5ba',
 );
 const _legacyRevision = 'ec318d8659fad6c9fd75b97e18fe6978c735e8a1';
 

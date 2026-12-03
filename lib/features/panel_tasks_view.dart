@@ -977,12 +977,15 @@ class _PanelTasksViewState extends State<PanelTasksView>
   Future<void> _openTaskById(String id, String name) async {
     final manager = _manager;
     final api = _api;
+    final recordsManager = _recordsManager;
     if (manager == null || api == null || !_foreground) return;
     final navigator = Navigator.of(context);
     late final MaterialPageRoute<void> route;
     route = MaterialPageRoute<void>(
       builder: (_) => PanelTaskDetailView(
         manager: manager,
+        recordsManager: recordsManager,
+        isCurrent: () => mounted && _foreground && identical(_api, api),
         taskId: id,
         taskName: name,
         onUnauthorized: (error) async {
