@@ -2,17 +2,18 @@
 
 当前候选、手测入口与发布剩余工作见[合并发布状态](RELEASE-READINESS.md)。
 
-2026-12-03接续：已验证产品为APP `.176+190` / `9a73153`，普通文件原生下载已配对。
-历史日志接续为APP `15fc8ce` / `.177+191` 配FLS `ad2d138` /253；后端Native22/22
-及三实际打包全部成功，两个历史入口已实现；APP首轮 `47025270548` 历史专项
-8通过/13失败，测试夹具跟进待CI，不记录为完整组件/布局/HTTP或APK通过。
-全量M6/M7及用户手测保持开放。
+2026-12-03接续：已验证产品为APP `.177+191` / `1eba4ee` 配FLS `ad2d138` /253。
+后端Native22/22及三实际打包全部成功；APP `47029498088` 历史21项、完整4532项、
+30组225项统一HTTP零跳过及APK/日志全部成功。历史入口32帧/八联系图有限实际审阅，
+实际APK版本及公开debug证书已核对，仍不兼容旧正式版。首轮13项夹具失败已关闭。
+配置/运行环境各96帧已有限实际复核，配置末尾实际滚动检查继续接入CI。
+全量M6/M7及用户手测保持开放；下方各批为历史证据。
 此前 `.175+189` 补HTML文档原生排版，24帧有限实际审阅。
 本批 `.176+190` 补实码核对发现的普通文件下载缺口：FLS `e7b6a63` /252的三实际
 打包成功，Native22/22作业成功；APP `9a73153` 已通过24项下载专项、4511项完整
 测试、29组223项统一HTTP零跳过，32帧有限实际审阅。APK首轮因Maven429失败，
 同一工作流第2次运行完整成功，APK/日志已下载校验，公开debug证书不兼容旧正式版。
-下一批[历史日志入口](PANEL-HISTORY-LOG-PLAN.md)仍未完成。下方各批为历史证据。
+[历史日志入口](PANEL-HISTORY-LOG-PLAN.md)已由`.177`完成自动化配对。下方各批为历史证据。
 
 当前产品候选 APP `.174` / `fb0a6d6` 配对 FLS `88ae33b` / `20261202.4`。
 上一成功包 `.173` 已通过 4422 项完整测试、28 组 221 项统一后端 HTTP（零跳过）和 APK。
@@ -231,7 +232,7 @@ Native `46345825383`全19 jobs及三打包成功；Android `46349542212`目录26
 | 任务配置文件内容 | 任务详情原生编辑、缺文件创建、冲突草稿对照/合并、保存失联原ID查询；管理页可跨APP重启查询保存结果，手机不存路径/正文 | `GET/POST /api/tasks/<id>/config-file`、原逐任务requests及统一只读 `/api/task/config-requests/<request_id>`；1MiB有界UTF-8、签名回执及Web兼容 | FLS `fd8d636` / APP `f79a6f6` 已完整配对通过462项/APK、Native17 jobs和三打包；任务删除后也只查原回执，准确历史及契约见[任务配置规格](PANEL-TASK-CONFIG-PLAN.md)，用户手测待完成 |
 | 普通任务跨 worker 执行与清理 | 列表/详情显示启动、延迟、重试等待、正在停止和终态；详情每 2 秒只读刷新至 active 清理结束；后台隐藏正文/变量/日志，切面板与当前/旧 401 隔离 | 任务详情 runtime 增 history_id/active/stop_requested，列表增 execution_status；首次历史/日志前真实身份、独立命令监管、定时/手动/延迟/重试共享受理、持久停止及历史事务，日志按运行回执读取 | FLS 实现 `f84388a`、Windows 测试修正 `4f47e9e`；APP `269c16c` 的 CI 268 项测试和 APK 成功，后端实际终态见 [任务执行规格](PANEL-TASK-EXECUTION-PLAN.md)。该身份不替代全日志写删协调，日志清理、B3/B4 及用户验收未完成 |
 | 任务合集、任务分组、批量任务操作 | APP `develop` 原生合集搜索/分页/创建/编辑/删除、查看成员与候选任务、加入/移出；任务页选择任务后可批量加入指定合集/批量移出 | `GET /api/collections`、`GET /api/collection/<id>?view=members|available`；`/api/collection/save`、`/api/collection/add-task/<id>`、`/api/collection/delete/<id>`；bulk clear 接受 `expected_collections` 避免清掉过期选择，assign/clear 复用 request_id 逐项恢复 | FLS 本批定向测试含批量移出 expected membership 与恢复；APP 集合 manager 加入/移出与原生列表多选动作已接入。此前 FLS 37 项合集/恢复和 APP 88 项 CI 通过；任务管理扩展批次已由 `45509036217` 通过 94 项 CI 测试/分析/构建；真实面板验收待完成 |
-| 任务运行日志、执行历史、历史导出 | APP 原生记录页支持历史筛选/分页、状态详情、CSV 导出；系统日志文件筛选/分页、尾部读取、内容搜索和受限下载；任务详情仍展示最近 10 条历史与任务日志。`.105`共用头部/列表滚动区，历史详情按宽度及字号排列 | `GET /api/history`、`/api/history/export` 提供有界白名单分页/导出；`GET /api/logs`、`/api/logfile/<filename>?format=json`、`/api/logfile/<filename>/download` 提供有界日志摘要/尾部/脱敏下载；所有接口复用 session/权限 | 8 MB 下载上限、5000 行尾部、路径限制和脱敏保持；Android `46211985059` 完整562项/APK通过，包括分页/搜索、原行号、完整bytes/filename及失败重试。四尺寸/双倍文字/浅深色截图范围见记录规格；真实面板验收待完成 |
+| 任务运行日志、执行历史、历史导出 | 原生记录筛选/分页/详情/CSV，日志列表/尾部/搜索/受限保存；`.177`记录详情及任务最近10条历史可打开准确旧次日志，旧端缺字段继续显示历史 | `/api/history`、`/api/task/<id>`可选返回受限`log_filename`，不扫描文件；复用`/api/logfile/<filename>`读取/下载，Cookie/session/脱敏保持 | 历史21项、完整4532项、30组225项统一HTTP零跳过及APK成功，32帧有限实际审阅；8MB/5000行上限及路径限制不变。精确证据见[历史日志规格](PANEL-HISTORY-LOG-PLAN.md)，真实面板验收待完成 |
 | FLS 面板脚本文件、拉取、导入、改名、删除、调试 | APP `develop` 原生面板文件目录、搜索/分页、UTF-8 读取、编辑/新建与冲突草稿；改名确认/恢复、普通文件删除确认、单文件/Git 拉取、代理选择、作业进度/取消/恢复、文件及归档上传已接入。`0.1.45+58` 再新增文件编辑页调试启动、运行/日志页和历史恢复；停止需用户确认，离开页面不会停止脚本。APP 本机容器脚本安装不是远程面板脚本管理 | `/api/scripts/tree`、`/file`、`/rename/*`、`/delete/preview`、`/pull*`、`/repo-pull*`、`/import*` 提供相应文件/作业契约。调试使用 `GET/POST /api/scripts/debug-runs`、`GET /api/scripts/debug-runs/<id>`、`POST /api/scripts/debug-runs/<id>/stop`；写入依赖原生 session/CSRF，启动以 `request_id` 幂等且先持久化，有限历史和状态/日志仅返回白名单字段。日志有行数/字节上限并清理服务器路径和敏感文本；面板重启后无法确认的作业标为 `unknown`，APP 不调用有副作用 Web GET `/scripts/debug/<path>` | FLS 调试 API 本地定向及相关脚本恢复/改名回归共 34 项通过，Module/Desktop/EXE workflow `45682749082`、`45682748710`、`45682748871` 全绿；Release job 按 develop 分支策略跳过。APP manager/widget 与文件入口的调试测试由 Android CI `45683315548` 验证，全 suite 142 项通过，arm64 artifact `15055777025`；Termux Flutter tester 不支持 Android 宿主。真实隔离面板验收仍待用户；脚本域和全量原生迁移均未验收完成 |
 | FLS 面板在线脚本市场与安装/更新 | APP `develop` 已有目录/详情/文档/安装进度/历史、源同步及历史、源 JSON 编辑、独立任务导入、外部任务源同步与失败项恢复、任务操作历史/确认/调度器恢复/归档；区别于不启动面板的本机容器脚本市场 | `/catalog`、`/detail/<id>`、`/install-options/<id>`、`/doc/<id>`、安装日志/历史、`/refresh*`、`/import-tasks*`、`/task-link*`、`/source`、`/refresh-options` | FLS `5d54e68` 加入源缓存大小限制、`cache_revision` 冲突保护、代理白名单及 `has_task_source` DTO；409 项用例/305 个 subtests及三项打包 workflow 通过。APP `6afa14c` 的 Android CI #45568326814 已通过 116 项测试、静态分析和 arm64 APK 构建；真实隔离面板验收待用户完成。它不是全量原生迁移完成证明 |
 | 依赖管理、Python/Node 运行时 | 原生运行环境页：依赖搜索/分页、核心依赖刷新、依赖安装/卸载确认、运行器检测/安装、作业日志/取消/重试/历史；本机 Python/Full 容器镜像管理仍为独立能力 | `GET /api/deps/packages`、`POST /api/deps/refresh`、`POST /api/deps/uninstall`、`GET /api/runtime/status`；安装/取消/重试/日志/历史复用既有作业 API，operation 兼容旧记录 | 初始API及历史147项CI见域规格；`.115`/`32d5b85` 的 `46235256767` 完整794项/APK通过，含本域40项多尺寸流程、共同滚动/确认及诊断全文与选项断言。最新96图基础检查与有限实际审阅见[运行环境布局规格](PANEL-ENVIRONMENT-LAYOUT-PLAN.md)。跨进程恢复、平台能力和真实面板手动验收仍待完成，此域不代表全量原生完成 |

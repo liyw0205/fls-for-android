@@ -147,6 +147,11 @@ jobs:
           FLS_UI_ARTIFACT_DIR: .ui-review
           FLS_UI_FONT: /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
           FLS_UI_MONO_FONT: /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf
+      - name: Verify configuration impacts and conflict text remain reachable
+        run: flutter test test/panel_config_layout_test.dart
+        env:
+          FLS_UI_ARTIFACT_DIR: .ui-review
+          FLS_UI_FONT: /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
       - name: Verify all native HTTP suites against the same FLS candidate
         run: python tool/verify_candidate_pair.py
         env:

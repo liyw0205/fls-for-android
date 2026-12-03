@@ -108,6 +108,9 @@ void main() {
           expect(find.textContaining('端口变更保存后需重启'), findsOneWidget);
           await captureScriptLayout(tester, key, '$prefix-save-confirm');
           _expectDialogTextUnclipped(tester);
+          await _revealDialogTextEnd(tester, '当前连接不会自动切换');
+          _expectDialogActionsReachable(tester, ['取消', '确认保存']);
+          await captureScriptLayout(tester, key, '$prefix-save-confirm-end');
           await tapScriptControl(tester, find.text('取消'));
           await tester.pumpAndSettle();
           await revealScriptControl(tester, _field('面板端口'), delta: -100);
@@ -167,6 +170,13 @@ void main() {
           await tester.pumpAndSettle();
           await captureScriptLayout(tester, key, '$prefix-conflict');
           _expectDialogTextUnclipped(tester);
+          await _revealDialogTextEnd(tester, '其余字段采用服务端值。');
+          _expectDialogActionsReachable(tester, [
+            '继续保留草稿',
+            '保留修改并合并',
+            '读取服务器版本',
+          ]);
+          await captureScriptLayout(tester, key, '$prefix-conflict-end');
           await tapScriptControl(tester, find.text('继续保留草稿'));
           await tester.pumpAndSettle();
           expect(saves, 1);
@@ -311,10 +321,10 @@ void main() {
         addTearDown(api.close);
         final key = await _mount(tester, size, brightness, api);
         await _loaded(tester);
-        await captureScriptLayout(tester, key, '$prefix-source-hidden');
         await pumpUntilFound(tester, _field('面板端口'));
         await revealScriptControl(tester, _field('在线脚本源'));
         expect(tester.widget<TextField>(_field('在线脚本源')).readOnly, isTrue);
+        await captureScriptLayout(tester, key, '$prefix-source-hidden');
         expect(reveals, 0);
         await tapScriptControl(tester, find.byTooltip('显式查看脚本源'));
         await _writesAvailable(tester);
@@ -494,6 +504,61 @@ void _expectDialogTextUnclipped(WidgetTester tester) {
       reason: 'Dialog text must fit its render bounds ${paragraph.size}: $text',
     );
     natural.dispose();
+  }
+}
+
+Future<void> _revealDialogTextEnd(WidgetTester tester, String suffix) async {
+  final dialog = find.byType(AlertDialog);
+  final view = find.descendant(
+    of: dialog,
+    matching: find.byType(SingleChildScrollView),
+  );
+  expect(view, findsOneWidget);
+  final scrollable = find.descendant(
+    of: view,
+    matching: find.byType(Scrollable),
+  );
+  final position = tester.state<ScrollableState>(scrollable).position;
+  for (var attempt = 0; position.extentAfter > 1 && attempt < 40; attempt++) {
+    await tester.drag(view, const Offset(0, -160));
+    await tester.pumpAndSettle();
+  }
+  expect(position.extentAfter, lessThanOrEqualTo(1));
+  final content = find.descendant(
+    of: view,
+    matching: find.textContaining(suffix),
+  );
+  expect(content, findsOneWidget);
+  final paragraph = tester.renderObject<RenderParagraph>(
+    find.descendant(of: content, matching: find.byType(RichText)),
+  );
+  final text = paragraph.text.toPlainText();
+  expect(text.endsWith(suffix), isTrue);
+  final boxes = paragraph.getBoxesForSelection(
+    TextSelection(
+      baseOffset: text.length - suffix.length,
+      extentOffset: text.length,
+    ),
+  );
+  expect(boxes, isNotEmpty);
+  final viewport = tester.getRect(view).inflate(1);
+  for (final box in boxes) {
+    final visibleText = box
+        .toRect()
+        .intersect(Offset.zero & paragraph.size)
+        .shift(paragraph.localToGlobal(Offset.zero));
+    expect(viewport.contains(visibleText.topLeft), isTrue);
+    expect(viewport.contains(visibleText.bottomRight), isTrue);
+  }
+}
+
+void _expectDialogActionsReachable(WidgetTester tester, List<String> labels) {
+  for (final label in labels) {
+    final action = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.text(label),
+    );
+    expect(action.hitTestable(), findsOneWidget);
   }
 }
 
