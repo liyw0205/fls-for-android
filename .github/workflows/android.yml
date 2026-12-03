@@ -159,6 +159,8 @@ jobs:
         env:
           FLS_UI_ARTIFACT_DIR: .ui-review
           FLS_UI_FONT: /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
+      - name: Verify native installation history relation navigation
+        run: flutter test test/panel_environment_history_view_test.dart
       - name: Verify all native HTTP suites against the same FLS candidate
         run: python tool/verify_candidate_pair.py
         env:
