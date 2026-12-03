@@ -139,7 +139,15 @@ Future<void> revealScriptDialogTextEnd(
   final position = tester.state<ScrollableState>(scrollable).position;
   for (var attempt = 0; position.extentAfter > 1 && attempt < 40; attempt++) {
     await tester.drag(view, const Offset(0, -160));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 50));
+    for (
+      var frame = 0;
+      position.isScrollingNotifier.value && frame < 40;
+      frame++
+    ) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(position.isScrollingNotifier.value, isFalse);
   }
   expect(position.extentAfter, lessThanOrEqualTo(1));
   final content = find.descendant(
