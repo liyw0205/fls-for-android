@@ -98,8 +98,9 @@ class _Fixture {
       return pending.future;
     }
     if (operation == 'load') {
-      if (failLoad)
+      if (failLoad) {
         return _json({'ok': false, 'msg': 'fixture read failed'}, 503);
+      }
       return _json(
         config(
           revealSource: request.url.queryParameters['reveal_source'] == '1',
