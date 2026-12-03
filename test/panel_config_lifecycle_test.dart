@@ -13,7 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'panel_action_recovery_test.dart' show installationResponse;
 import 'panel_test_http.dart';
-import 'script_layout_support.dart' show tapScriptControl;
+import 'script_layout_support.dart' show revealScriptControl, tapScriptControl;
 
 Finder _port() => find.byKey(const ValueKey('config-field-面板端口'));
 
@@ -323,22 +323,11 @@ void main() {
             );
           }
           if (interruption != 'dispose') {
-            final lists = find.byType(ListView);
-            if (lists.evaluate().isNotEmpty) {
-              tester
-                  .state<ScrollableState>(
-                    find
-                        .descendant(
-                          of: lists.first,
-                          matching: find.byType(Scrollable),
-                        )
-                        .first,
-                  )
-                  .position
-                  .jumpTo(0);
-              await tester.pump();
-            }
-            await pumpUntilFound(tester, _port());
+            await pumpUntil(
+              tester,
+              () => find.byType(LinearProgressIndicator).evaluate().isEmpty,
+            );
+            await revealScriptControl(tester, _port(), delta: -200);
             expect(
               tester.widget<TextField>(_port()).controller!.text,
               interruption == 'replace'
