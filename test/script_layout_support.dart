@@ -122,6 +122,67 @@ Future<void> tapScriptControl(WidgetTester tester, Finder target) async {
   await tester.pump();
 }
 
+Future<void> revealScriptDialogTextEnd(
+  WidgetTester tester,
+  String suffix,
+) async {
+  final dialog = find.byType(AlertDialog);
+  final view = find.descendant(
+    of: dialog,
+    matching: find.byType(SingleChildScrollView),
+  );
+  expect(view, findsOneWidget);
+  final scrollable = find.descendant(
+    of: view,
+    matching: find.byType(Scrollable),
+  );
+  final position = tester.state<ScrollableState>(scrollable).position;
+  for (var attempt = 0; position.extentAfter > 1 && attempt < 40; attempt++) {
+    await tester.drag(view, const Offset(0, -160));
+    await tester.pumpAndSettle();
+  }
+  expect(position.extentAfter, lessThanOrEqualTo(1));
+  final content = find.descendant(
+    of: view,
+    matching: find.textContaining(suffix),
+  );
+  expect(content, findsOneWidget);
+  final paragraph = tester.renderObject<RenderParagraph>(
+    find.descendant(of: content, matching: find.byType(RichText)),
+  );
+  final text = paragraph.text.toPlainText();
+  expect(text.endsWith(suffix), isTrue);
+  final boxes = paragraph.getBoxesForSelection(
+    TextSelection(
+      baseOffset: text.length - suffix.length,
+      extentOffset: text.length,
+    ),
+  );
+  expect(boxes, isNotEmpty);
+  final viewport = tester.getRect(view).inflate(1);
+  for (final box in boxes) {
+    final visibleText = box
+        .toRect()
+        .intersect(Offset.zero & paragraph.size)
+        .shift(paragraph.localToGlobal(Offset.zero));
+    expect(viewport.contains(visibleText.topLeft), isTrue);
+    expect(viewport.contains(visibleText.bottomRight), isTrue);
+  }
+}
+
+void expectScriptDialogActionsReachable(
+  WidgetTester tester,
+  List<String> labels,
+) {
+  for (final label in labels) {
+    final action = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.text(label),
+    );
+    expect(action.hitTestable(), findsOneWidget);
+  }
+}
+
 Future<void> focusScriptField(WidgetTester tester, Finder field) async {
   final editable = find.descendant(
     of: field,

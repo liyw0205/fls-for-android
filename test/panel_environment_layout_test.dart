@@ -97,6 +97,9 @@ void main() {
         await tester.pumpAndSettle();
         await captureScriptLayout(tester, key, '$prefix-uninstall-confirm');
         _expectDialogTextUnclipped(tester);
+        await revealScriptDialogTextEnd(tester, '依赖关系中的其他包或脚本可能受影响。');
+        expectScriptDialogActionsReachable(tester, ['取消', '卸载']);
+        await captureScriptLayout(tester, key, '$prefix-uninstall-confirm-end');
         await tapScriptControl(tester, find.text('取消'));
         await tester.pumpAndSettle();
         expect(checks, 1);
@@ -247,6 +250,9 @@ void main() {
         await tester.pump(const Duration(milliseconds: 350));
         await captureScriptLayout(tester, key, '$prefix-cancel-confirm');
         _expectDialogTextUnclipped(tester);
+        await revealScriptDialogTextEnd(tester, '取消后请刷新环境状态。');
+        expectScriptDialogActionsReachable(tester, ['继续运行', '请求取消']);
+        await captureScriptLayout(tester, key, '$prefix-cancel-confirm-end');
         await tapScriptControl(tester, find.text('继续运行'));
         await tester.pump(const Duration(milliseconds: 350));
         expect(cancels, 0);
@@ -313,6 +319,9 @@ void main() {
         await tester.pumpAndSettle();
         await captureScriptLayout(tester, key, '$prefix-safety-confirm');
         _expectDialogTextUnclipped(tester);
+        await revealScriptDialogTextEnd(tester, '否则可能同时修改同一 Python 环境。');
+        expectScriptDialogActionsReachable(tester, ['取消', '我已确认进程停止']);
+        await captureScriptLayout(tester, key, '$prefix-safety-confirm-end');
         await tapScriptControl(tester, find.text('取消'));
         await tester.pumpAndSettle();
         expect(confirmations, 0);
@@ -324,6 +333,9 @@ void main() {
         await tester.pumpAndSettle();
         await captureScriptLayout(tester, key, '$prefix-retry-confirm');
         _expectDialogTextUnclipped(tester);
+        await revealScriptDialogTextEnd(tester, '避免覆盖仍在进行的包管理操作。');
+        expectScriptDialogActionsReachable(tester, ['取消', '确认重试']);
+        await captureScriptLayout(tester, key, '$prefix-retry-confirm-end');
         await tapScriptControl(tester, find.text('取消'));
         await tester.pumpAndSettle();
         expect(retries, 0);

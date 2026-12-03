@@ -249,6 +249,28 @@ Future<String> _openConfirmation(
   };
 }
 
+Future<void> _idle(WidgetTester tester) => pumpUntil(
+  tester,
+  () =>
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '保存配置'))
+          .onPressed !=
+      null,
+);
+
+Future<void> _top(WidgetTester tester) async {
+  final list = find.descendant(
+    of: find.byType(PanelConfigView),
+    matching: find.byType(ListView),
+  );
+  final scrollable = find
+      .descendant(of: list, matching: find.byType(Scrollable))
+      .first;
+  final position = tester.state<ScrollableState>(scrollable).position;
+  position.jumpTo(position.minScrollExtent);
+  await tester.pump(const Duration(milliseconds: 350));
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -271,11 +293,9 @@ void main() {
       fixture.failLoad = reload == 'failure';
       fixture.conflict = reload == 'conflict';
       await harness.interrupt(tester, 'background');
-      await pumpUntil(
-        tester,
-        () => find.byType(LinearProgressIndicator).evaluate().isEmpty,
-      );
+      await _idle(tester);
       if (reload == 'conflict') {
+        await _top(tester);
         await tapScriptControl(tester, find.text('查看冲突项'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('保留修改并合并'));
@@ -324,19 +344,15 @@ void main() {
         );
         fixture.failLoad = true;
         await harness.interrupt(tester, 'background');
-        await pumpUntil(
-          tester,
-          () => find.byType(LinearProgressIndicator).evaluate().isEmpty,
-        );
+        await _idle(tester);
         await revealScriptControl(tester, _source(), delta: -200);
         expect(tester.widget<TextField>(_source()).controller!.text, isEmpty);
         expect(tester.widget<TextField>(_source()).readOnly, isTrue);
         fixture.failLoad = false;
         await tapScriptControl(tester, find.byTooltip('显式查看脚本源'));
-        await pumpUntil(
-          tester,
-          () => !tester.widget<TextField>(_source()).readOnly,
-        );
+        await _idle(tester);
+        await revealScriptControl(tester, _source(), delta: -200);
+        expect(tester.widget<TextField>(_source()).readOnly, isFalse);
         await tester.enterText(_source(), nextSource);
         await tester.tap(find.text('保存配置'));
         await tester.pumpAndSettle();

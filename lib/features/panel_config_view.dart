@@ -295,7 +295,7 @@ class _PanelConfigViewState extends State<PanelConfigView>
     if (_source.text.length > 4096) {
       throw const FormatException('在线脚本源长度不能超过 4096 字符');
     }
-    if (_source.text != oldSource && (_sourceRevealed || oldSource != '')) {
+    if (_sourceRevealed && _source.text != oldSource) {
       changes['online_script_source'] = _source.text;
     }
     final oldTypes = values['task_types'];
