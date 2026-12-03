@@ -177,7 +177,12 @@ void main() {
               .installId,
           _child,
         );
-        await _revealJobControl(tester, find.text('retry-install-log'));
+        await _revealJobControl(
+          tester,
+          find.text('retry-install-log'),
+          captureKey: key,
+          captureName: '$prefix-scroll-failure',
+        );
         expect(find.text('retry-install-log'), findsOneWidget);
         await _revealJobControl(tester, find.text('原安装'));
         expectScriptTextUnclipped(tester, find.text('原安装'));
@@ -196,7 +201,12 @@ void main() {
   }
 }
 
-Future<void> _revealJobControl(WidgetTester tester, Finder target) async {
+Future<void> _revealJobControl(
+  WidgetTester tester,
+  Finder target, {
+  GlobalKey? captureKey,
+  String? captureName,
+}) async {
   final job = find.byType(PanelInstallJobView);
   expect(job, findsOneWidget);
   final list = find.descendant(of: job, matching: find.byType(ListView));
@@ -210,7 +220,47 @@ Future<void> _revealJobControl(WidgetTester tester, Finder target) async {
     AxisDirection.down,
   );
   if (target.evaluate().isEmpty) {
-    await tester.scrollUntilVisible(target, 100, scrollable: scrollable);
+    final position = tester.state<ScrollableState>(scrollable).position;
+    final initialOffset = position.pixels;
+    try {
+      await tester.scrollUntilVisible(target, 100, scrollable: scrollable);
+    } on StateError {
+      final positions = tester
+          .stateList<ScrollableState>(
+            find.descendant(of: list, matching: find.byType(Scrollable)),
+          )
+          .map(
+            (state) => {
+              'axis': state.widget.axisDirection.name,
+              'offset': state.position.pixels,
+              'max': state.position.maxScrollExtent,
+              'viewport': state.position.viewportDimension,
+            },
+          )
+          .toList();
+      final evidence = {
+        'initial_offset': initialOffset,
+        'positions': positions,
+        'offstage_log_count': find
+            .text('retry-install-log', skipOffstage: false)
+            .evaluate()
+            .length,
+        'selectable_logs': tester
+            .widgetList<SelectableText>(
+              find.descendant(
+                of: job,
+                matching: find.byType(SelectableText, skipOffstage: false),
+              ),
+            )
+            .map((text) => text.data)
+            .toList(),
+      };
+      debugPrint('history-scroll-evidence ${jsonEncode(evidence)}');
+      if (captureKey != null && captureName != null) {
+        await captureScriptLayout(tester, captureKey, captureName);
+      }
+      rethrow;
+    }
   }
   expect(target, findsOneWidget);
   await tester.ensureVisible(target);
