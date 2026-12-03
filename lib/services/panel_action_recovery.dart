@@ -548,6 +548,8 @@ class PanelActionRecoveryManager {
   }) async {
     final guard =
         const {
+          'config_save',
+          'config_apply',
           'backup_restore',
           'backup_maintenance',
           'source_job',
@@ -619,6 +621,8 @@ class PanelActionRecoveryManager {
       installation = await api.fetchInstallationIdentity(
         beforeAcceptResponse:
             const {
+              'config_save',
+              'config_apply',
               'script_debug',
               'online_script_source',
               'online_script_task',

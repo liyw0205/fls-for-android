@@ -323,6 +323,21 @@ void main() {
             );
           }
           if (interruption != 'dispose') {
+            final lists = find.byType(ListView);
+            if (lists.evaluate().isNotEmpty) {
+              tester
+                  .state<ScrollableState>(
+                    find
+                        .descendant(
+                          of: lists.first,
+                          matching: find.byType(Scrollable),
+                        )
+                        .first,
+                  )
+                  .position
+                  .jumpTo(0);
+              await tester.pump();
+            }
             await pumpUntilFound(tester, _port());
             expect(
               tester.widget<TextField>(_port()).controller!.text,

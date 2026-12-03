@@ -481,6 +481,8 @@ class PanelApiClient {
             'online_script_source',
             'online_script_task',
             'online_script_install',
+            'config_save',
+            'config_apply',
           }.contains(kind)
           ? beforePersist
           : null,
@@ -933,6 +935,7 @@ class PanelApiClient {
           r'^/api/(?:deps/|runtime/status$|install/runtime/)',
         ).hasMatch(Uri.parse(path).path) ||
         RegExp(r'^/api/logs/cleanup(?:/|$)').hasMatch(Uri.parse(path).path) ||
+        Uri.parse(path).path.startsWith('/api/config/') ||
         RegExp(
           r'^/api/backup/native/(?:action-|preflight-action-|restore-action-|followup-action-|maintenance-action-|directory-maintenance(?:/|$)|dependency-maintenance(?:/|$)|restore-maintenance(?:/|$)|preflights(?:/|$)|restores(?:/|$)|jobs(?:/|$)|files/delete$)',
         ).hasMatch(Uri.parse(path).path);
@@ -980,6 +983,8 @@ class PanelApiClient {
         recoveryRestoreId: recoveryRestoreId,
         beforePersist:
             const {
+              'config_save',
+              'config_apply',
               'script_transfer',
               'environment',
               'log_cleanup',

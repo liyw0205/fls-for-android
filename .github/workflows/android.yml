@@ -122,7 +122,7 @@ jobs:
           FLS_PAIR_ROOT: ${{ github.workspace }}/.fls-pair
       - run: flutter analyze
       - name: Verify configuration consent and late response lifecycle
-        run: flutter test test/panel_config_lifecycle_test.dart
+        run: flutter test test/panel_config_lifecycle_test.dart test/panel_config_view_test.dart test/panel_config_manager_test.dart test/panel_config_recovery_test.dart test/panel_config_recovery_view_test.dart
       - name: Install CJK font for native UI review
         run: sudo apt-get install -y fonts-noto-cjk fonts-dejavu-core
       - name: Verify native data sync states and responsive layouts

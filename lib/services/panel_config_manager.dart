@@ -13,12 +13,17 @@ class PanelConfigManager {
     (_) => Random.secure().nextInt(256),
   ).map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
 
-  Future<PanelConfigSettings> fetch({bool revealSource = false}) async {
+  Future<PanelConfigSettings> fetch({
+    bool revealSource = false,
+    void Function()? beforeAcceptResponse,
+  }) async {
     final path = revealSource
         ? '/api/config/settings?reveal_source=1'
         : '/api/config/settings';
     try {
-      return PanelConfigSettings.fromJson(await _api.getJson(path));
+      return PanelConfigSettings.fromJson(
+        await _api.getJson(path, beforeAcceptResponse: beforeAcceptResponse),
+      );
     } on FormatException catch (error) {
       throw PanelApiException(error.message, path: path);
     }
@@ -29,26 +34,46 @@ class PanelConfigManager {
     required String revision,
     required Map<String, Object?> settings,
     required Map<String, Object?> credentials,
-  }) => _write('/api/config/settings', {
-    'request_id': requestId,
-    'expected_revision': revision,
-    'settings': settings,
-    'credentials': credentials,
-  }, requestId);
+    void Function()? beforeSend,
+    void Function()? beforeAcceptResponse,
+    void Function()? onDispatch,
+  }) => _write(
+    '/api/config/settings',
+    {
+      'request_id': requestId,
+      'expected_revision': revision,
+      'settings': settings,
+      'credentials': credentials,
+    },
+    requestId,
+    beforeSend: beforeSend,
+    beforeAcceptResponse: beforeAcceptResponse,
+    onDispatch: onDispatch,
+  );
 
   Future<PanelConfigResult> apply({
     required String requestId,
     required String revision,
-  }) => _write('/api/config/apply', {
-    'request_id': requestId,
-    'expected_revision': revision,
-  }, requestId);
+    void Function()? beforeSend,
+    void Function()? beforeAcceptResponse,
+    void Function()? onDispatch,
+  }) => _write(
+    '/api/config/apply',
+    {'request_id': requestId, 'expected_revision': revision},
+    requestId,
+    beforeSend: beforeSend,
+    beforeAcceptResponse: beforeAcceptResponse,
+    onDispatch: onDispatch,
+  );
 
   Future<PanelConfigResult> _write(
     String path,
     Map<String, Object?> body,
-    String requestId,
-  ) async {
+    String requestId, {
+    void Function()? beforeSend,
+    void Function()? beforeAcceptResponse,
+    void Function()? onDispatch,
+  }) async {
     _validateId(requestId);
     if (!RegExp(
       r'^[a-f0-9]{64}$',
@@ -57,7 +82,13 @@ class PanelConfigManager {
     }
     try {
       return PanelConfigResult.fromJson(
-        await _api.postJson(path, body),
+        await _api.postJson(
+          path,
+          body,
+          beforeSend: beforeSend,
+          beforeAcceptResponse: beforeAcceptResponse,
+          onDispatch: onDispatch,
+        ),
         expectedId: requestId,
       );
     } on FormatException catch (error) {
@@ -65,7 +96,11 @@ class PanelConfigManager {
     }
   }
 
-  Future<PanelConfigResult> status(String requestId) async {
+  Future<PanelConfigResult> status(
+    String requestId, {
+    void Function()? beforeAcceptResponse,
+  }) async {
+    beforeAcceptResponse?.call();
     _validateId(requestId);
     final store = _api.actionStore;
     if (store != null) {
@@ -76,6 +111,7 @@ class PanelConfigManager {
           throw const PanelApiException('手机操作记录无法读取，未推断配置结果');
         }
       })();
+      beforeAcceptResponse?.call();
       final matches = records
           .where(
             (record) =>
@@ -90,7 +126,7 @@ class PanelConfigManager {
         final receipt = await PanelActionRecoveryManager(
           _api,
           store,
-        ).query(matches.single);
+        ).query(matches.single, beforeAcceptResponse: beforeAcceptResponse);
         return PanelConfigResult(
           requestId: requestId,
           saved: receipt.saved,
@@ -104,7 +140,7 @@ class PanelConfigManager {
     final path = '/api/config/requests/$requestId';
     try {
       return PanelConfigResult.fromJson(
-        await _api.getJson(path),
+        await _api.getJson(path, beforeAcceptResponse: beforeAcceptResponse),
         expectedId: requestId,
       );
     } on FormatException catch (error) {
@@ -112,9 +148,21 @@ class PanelConfigManager {
     }
   }
 
-  Future<String> enrollTotp() async {
+  Future<String> enrollTotp({
+    void Function()? beforeSend,
+    void Function()? beforeAcceptResponse,
+  }) async {
     const path = '/api/config/totp/enrollment';
-    final payload = await _api.postJson(path, const {});
+    final guard = _api.captureMutationDispatch();
+    final payload = await _api.postJson(
+      path,
+      const {},
+      beforeSend: () {
+        guard();
+        beforeSend?.call();
+      },
+      beforeAcceptResponse: beforeAcceptResponse,
+    );
     if (payload is! Map<String, dynamic> ||
         payload['ok'] != true ||
         payload['secret'] is! String ||

@@ -1,8 +1,43 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../models/panel_config.dart';
 import '../services/panel_api_client.dart';
 import '../services/panel_config_manager.dart';
+
+class _ConfigConfirmation {
+  DialogRoute<bool>? _route;
+
+  Future<bool?> show({
+    required BuildContext context,
+    required WidgetBuilder builder,
+  }) async {
+    if (_route != null) return null;
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final route = DialogRoute<bool>(
+      context: context,
+      themes: InheritedTheme.capture(from: context, to: navigator.context),
+      builder: builder,
+    );
+    _route = route;
+    final result = await navigator.push<bool>(route);
+    if (!identical(_route, route)) return null;
+    _route = null;
+    return result;
+  }
+
+  void close() {
+    final route = _route;
+    _route = null;
+    final navigator = route?.navigator;
+    if (route == null || navigator == null) return;
+    // Invalidate consent even when the paused app cannot render another frame.
+    scheduleMicrotask(() {
+      if (navigator.mounted && route.isActive) navigator.removeRoute(route);
+    });
+  }
+}
 
 class PanelConfigView extends StatefulWidget {
   const PanelConfigView({
@@ -20,7 +55,8 @@ class PanelConfigView extends StatefulWidget {
   State<PanelConfigView> createState() => _PanelConfigViewState();
 }
 
-class _PanelConfigViewState extends State<PanelConfigView> {
+class _PanelConfigViewState extends State<PanelConfigView>
+    with WidgetsBindingObserver {
   static const _taskNames = <String, String>{
     'py': 'Python',
     'sh': 'Shell',
@@ -56,18 +92,28 @@ class _PanelConfigViewState extends State<PanelConfigView> {
   bool _sourceRevealed = false;
   String? _error;
   String? _totpSecret;
-  late final PanelConfigRecovery _recovery;
-  bool get _writeBlocked => _busy || _loading || _recovery.requestId != null;
+  late PanelConfigRecovery _recovery;
+  final _confirmation = _ConfigConfirmation();
+  bool _active = true;
+  int _generation = 0;
+  int _loadRequest = 0;
+  String? _dispatchingId;
+  bool _dispatchAttempted = false;
+  bool get _writeBlocked =>
+      !_active || _busy || _loading || _recovery.requestId != null;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _recovery = widget.recovery ?? PanelConfigRecovery();
     _load();
   }
 
   @override
   void dispose() {
+    _invalidate();
+    WidgetsBinding.instance.removeObserver(this);
     for (final controller in [
       _source,
       _port,
@@ -82,6 +128,62 @@ class _PanelConfigViewState extends State<PanelConfigView> {
       controller.dispose();
     }
     super.dispose();
+  }
+
+  bool _current(PanelConfigManager manager, int generation) =>
+      mounted &&
+      _active &&
+      identical(manager, widget.manager) &&
+      generation == _generation;
+
+  void Function() _guard(PanelConfigManager manager, int generation) => () {
+    if (!_current(manager, generation)) {
+      throw const PanelApiException('配置页面状态已变化，已忽略旧操作');
+    }
+  };
+
+  void _invalidate() {
+    _generation++;
+    _loadRequest++;
+    _confirmation.close();
+    if (_dispatchingId != null &&
+        !_dispatchAttempted &&
+        _recovery.requestId == _dispatchingId) {
+      _recovery.requestId = null;
+    }
+    _dispatchingId = null;
+    _busy = false;
+    _loading = false;
+    _token.clear();
+    _totpCode.clear();
+    _totpSecret = null;
+    if (_config?.settings['online_script_source_requires_reveal'] == true) {
+      _source.clear();
+      _sourceRevealed = false;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant PanelConfigView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.manager, widget.manager) ||
+        !identical(oldWidget.recovery, widget.recovery)) {
+      _invalidate();
+      _recovery = widget.recovery ?? PanelConfigRecovery();
+      _config = null;
+      _conflictConfig = null;
+      _error = null;
+      _taskTypes = const {};
+      _clearToken = false;
+      if (_active) unawaited(_load());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _invalidate();
+    setState(() => _active = state == AppLifecycleState.resumed);
+    if (_active) unawaited(_load(replaceDraft: _config == null));
   }
 
   void _setDraft(PanelConfigSettings config) {
@@ -112,13 +214,23 @@ class _PanelConfigViewState extends State<PanelConfigView> {
     bool replaceDraft = true,
     bool revealSource = false,
   }) async {
+    if (!_active) return;
+    final manager = widget.manager, generation = _generation;
+    final request = ++_loadRequest;
+    bool current() => _current(manager, generation) && request == _loadRequest;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final config = await widget.manager.fetch(revealSource: revealSource);
-      if (!mounted) return;
+      final config = await manager.fetch(
+        revealSource: revealSource,
+        beforeAcceptResponse: () {
+          _guard(manager, generation)();
+          if (!current()) throw const PanelApiException('已忽略旧配置读取');
+        },
+      );
+      if (!current()) return;
       setState(() {
         final previous = _config;
         if (replaceDraft ||
@@ -139,16 +251,16 @@ class _PanelConfigViewState extends State<PanelConfigView> {
         }
       });
     } on PanelApiException catch (error) {
-      if (!mounted) return;
+      if (!current()) return;
       if (error.statusCode == 401) {
         await _unauthorized(error);
         return;
       }
       setState(() => _error = error.message);
     } catch (_) {
-      if (mounted) setState(() => _error = '配置读取失败');
+      if (current()) setState(() => _error = '配置读取失败');
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (current()) setState(() => _loading = false);
     }
   }
 
@@ -256,7 +368,7 @@ class _PanelConfigViewState extends State<PanelConfigView> {
       '保存后立即执行一次日志清理并重载任务调度器',
       if (settings.containsKey('port')) '端口变更保存后需重启 FLS 才生效，当前连接不会自动切换',
     ];
-    return await showDialog<bool>(
+    return await _confirmation.show(
           context: context,
           builder: (context) => AlertDialog(
             title: const Text('确认保存配置'),
@@ -280,6 +392,8 @@ class _PanelConfigViewState extends State<PanelConfigView> {
   Future<void> _save() async {
     final current = _config;
     if (current == null || _writeBlocked) return;
+    final manager = widget.manager, generation = _generation;
+    final check = _guard(manager, generation);
     late final Map<String, Object?> settings;
     late final Map<String, Object?> credentials;
     try {
@@ -294,20 +408,28 @@ class _PanelConfigViewState extends State<PanelConfigView> {
       return;
     }
     if (!await _confirmSave(settings, credentials)) return;
-    if (!mounted || _writeBlocked) return;
+    if (!_current(manager, generation) || _writeBlocked) return;
     final requestId = PanelConfigManager.newRequestId();
     _recovery.requestId = requestId;
     _recovery.isApply = false;
+    _dispatchingId = requestId;
+    _dispatchAttempted = false;
     setState(() => _busy = true);
     try {
-      final result = await widget.manager.save(
+      final result = await manager.save(
         requestId: requestId,
         revision: current.revision,
         settings: settings,
         credentials: credentials,
+        beforeSend: check,
+        beforeAcceptResponse: check,
+        onDispatch: () => _dispatchAttempted = true,
       );
+      if (!_current(manager, generation)) return;
       await _handleSaveResult(result);
     } on PanelApiException catch (error) {
+      if (!_current(manager, generation)) return;
+      if (!_dispatchAttempted) _recovery.requestId = null;
       if (error.statusCode == 401) {
         await _unauthorized(error);
       } else if (error.statusCode == 409) {
@@ -321,16 +443,30 @@ class _PanelConfigViewState extends State<PanelConfigView> {
         _recovery.requestId = null;
         _message(error.message);
       } else {
-        await _recover(requestId, isApply: false);
+        if (_dispatchAttempted) {
+          await _recover(requestId, isApply: false);
+        } else {
+          _message(error.message);
+        }
       }
     } catch (_) {
-      await _recover(requestId, isApply: false);
+      if (!_current(manager, generation)) return;
+      if (_dispatchAttempted) {
+        await _recover(requestId, isApply: false);
+      } else {
+        _recovery.requestId = null;
+        _message('配置未提交，请重新确认后再试');
+      }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (_current(manager, generation)) {
+        _dispatchingId = null;
+        setState(() => _busy = false);
+      }
     }
   }
 
   Future<void> _handleSaveResult(PanelConfigResult result) async {
+    final manager = widget.manager, generation = _generation;
     if (result.reauthRequired && result.saved != false) {
       await _unauthorized(
         const PanelApiException('认证设置已变更，请重新登录', statusCode: 401),
@@ -343,6 +479,7 @@ class _PanelConfigViewState extends State<PanelConfigView> {
     }
     setState(() => _recovery.requestId = null);
     await _load();
+    if (!_current(manager, generation)) return;
     if (result.applyStatus == 'failed' || result.applyStatus == 'unknown') {
       _message('配置已保存，但应用结果未成功确认；可单独重新应用');
     } else {
@@ -351,14 +488,19 @@ class _PanelConfigViewState extends State<PanelConfigView> {
   }
 
   Future<void> _recover(String requestId, {required bool isApply}) async {
-    if (!mounted) return;
+    if (!mounted || !_active) return;
+    final manager = widget.manager, generation = _generation;
     setState(() => _busy = true);
     try {
-      final result = await widget.manager.status(requestId);
-      if (!mounted) return;
+      final result = await manager.status(
+        requestId,
+        beforeAcceptResponse: _guard(manager, generation),
+      );
+      if (!_current(manager, generation)) return;
       if (result.saved == true) {
         setState(() => _recovery.requestId = null);
         await _load(replaceDraft: !isApply);
+        if (!_current(manager, generation)) return;
         _message(
           result.applied
               ? '原提交已完成并应用'
@@ -375,50 +517,62 @@ class _PanelConfigViewState extends State<PanelConfigView> {
         _message('原保存结果未知；未自动重放，请查询原操作并核对当前配置');
       }
     } on PanelApiException catch (error) {
+      if (!_current(manager, generation)) return;
       if (error.statusCode == 401) {
         await _unauthorized(error);
-      } else if (mounted) {
+      } else {
         _message('无法查询原提交状态；请稍后手动检查');
       }
     } catch (_) {
-      if (mounted) {
+      if (_current(manager, generation)) {
         _message('无法查询原提交状态；请稍后手动检查');
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (_current(manager, generation)) setState(() => _busy = false);
     }
   }
 
   Future<void> _unauthorized(PanelApiException error) async {
-    if (!mounted) return;
+    if (!mounted || !_active) return;
+    final manager = widget.manager, generation = _generation;
     _token.clear();
     _totpCode.clear();
     _totpSecret = null;
     await widget.onUnauthorized(error);
-    if (mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
+    if (!mounted || !_current(manager, generation)) return;
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
   }
 
   Future<void> _loadConflict() async {
+    final manager = widget.manager, generation = _generation;
     try {
-      final latest = await widget.manager.fetch();
-      if (!mounted) return;
+      final latest = await manager.fetch(
+        beforeAcceptResponse: _guard(manager, generation),
+      );
+      if (!_current(manager, generation)) return;
       setState(() => _conflictConfig = latest);
       _message('配置已被其他操作修改；草稿仍保留，请核对冲突项后处理');
     } on PanelApiException catch (error) {
+      if (!_current(manager, generation)) return;
       if (error.statusCode == 401) {
         await _unauthorized(error);
-      } else if (mounted) {
+      } else {
         _message('配置冲突；草稿仍保留，但无法读取当前版本');
       }
     } catch (_) {
-      if (mounted) _message('配置冲突；草稿仍保留，但无法读取当前版本');
+      if (_current(manager, generation)) {
+        _message('配置冲突；草稿仍保留，但无法读取当前版本');
+      }
     }
   }
 
   Future<void> _showConflict() async {
     final baseline = _config;
     final latest = _conflictConfig;
-    if (baseline == null || latest == null) return;
+    if (baseline == null || latest == null || !_active) return;
+    final manager = widget.manager, generation = _generation;
     const labels = <String, String>{
       'theme': '面板主题',
       'port': '面板端口',
@@ -471,40 +625,42 @@ class _PanelConfigViewState extends State<PanelConfigView> {
         '登录安全验证',
       if (_token.text.isNotEmpty || _clearToken) '登录 Token',
     ];
-    await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('配置冲突'),
-        scrollable: true,
-        content: Text(
-          '服务端版本：${latest.revision.substring(0, 12)}\n'
-          '服务端已变化：${serverChanged.isEmpty ? '未发现可展示的字段变化' : serverChanged.join('、')}\n'
-          '本地草稿修改：${draftChanged.isEmpty ? '无' : draftChanged.join('、')}\n\n'
-          '保留修改并合并时，重复修改的字段以本地草稿为准，其余字段采用服务端值。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('继续保留草稿'),
+    await _confirmation
+        .show(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('配置冲突'),
+            scrollable: true,
+            content: Text(
+              '服务端版本：${latest.revision.substring(0, 12)}\n'
+              '服务端已变化：${serverChanged.isEmpty ? '未发现可展示的字段变化' : serverChanged.join('、')}\n'
+              '本地草稿修改：${draftChanged.isEmpty ? '无' : draftChanged.join('、')}\n\n'
+              '保留修改并合并时，重复修改的字段以本地草稿为准，其余字段采用服务端值。',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('继续保留草稿'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('保留修改并合并'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('读取服务器版本'),
+              ),
+            ],
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('保留修改并合并'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('读取服务器版本'),
-          ),
-        ],
-      ),
-    ).then((discard) {
-      if (!mounted) return;
-      if (discard == true) {
-        _load();
-      } else if (discard == false) {
-        _mergeDraft(latest);
-      }
-    });
+        )
+        .then((discard) {
+          if (!_current(manager, generation)) return;
+          if (discard == true) {
+            _load();
+          } else if (discard == false) {
+            _mergeDraft(latest);
+          }
+        });
   }
 
   void _mergeDraft(PanelConfigSettings latest) {
@@ -556,8 +712,10 @@ class _PanelConfigViewState extends State<PanelConfigView> {
   Future<void> _retryApply() async {
     final current = _config;
     if (current == null || _writeBlocked) return;
+    final manager = widget.manager, generation = _generation;
+    final check = _guard(manager, generation);
     final confirmed =
-        await showDialog<bool>(
+        await _confirmation.show(
           context: context,
           builder: (context) => AlertDialog(
             title: const Text('重新应用已保存配置？'),
@@ -576,22 +734,31 @@ class _PanelConfigViewState extends State<PanelConfigView> {
           ),
         ) ??
         false;
-    if (!confirmed || !mounted || _writeBlocked) return;
+    if (!confirmed || !_current(manager, generation) || _writeBlocked) return;
     final id = PanelConfigManager.newRequestId();
     _recovery.requestId = id;
     _recovery.isApply = true;
+    _dispatchingId = id;
+    _dispatchAttempted = false;
     setState(() => _busy = true);
     try {
-      final result = await widget.manager.apply(
+      final result = await manager.apply(
         requestId: id,
         revision: current.revision,
+        beforeSend: check,
+        beforeAcceptResponse: check,
+        onDispatch: () => _dispatchAttempted = true,
       );
+      if (!_current(manager, generation)) return;
       _recovery.requestId = null;
       await _load(replaceDraft: false);
+      if (!_current(manager, generation)) return;
       _message(
         result.applyStatus == 'succeeded' ? '配置已重新应用' : '配置仍未应用成功，可稍后再试',
       );
     } on PanelApiException catch (error) {
+      if (!_current(manager, generation)) return;
+      if (!_dispatchAttempted) _recovery.requestId = null;
       if (error.statusCode == 401) {
         await _unauthorized(error);
       } else if (error.statusCode == 409) {
@@ -601,33 +768,53 @@ class _PanelConfigViewState extends State<PanelConfigView> {
         _recovery.requestId = null;
         _message(error.message);
       } else {
-        await _recover(id, isApply: true);
+        if (_dispatchAttempted) {
+          await _recover(id, isApply: true);
+        } else {
+          _message(error.message);
+        }
       }
     } catch (_) {
-      await _recover(id, isApply: true);
+      if (!_current(manager, generation)) return;
+      if (_dispatchAttempted) {
+        await _recover(id, isApply: true);
+      } else {
+        _recovery.requestId = null;
+        _message('配置未重新应用，请重新确认后再试');
+      }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (_current(manager, generation)) {
+        _dispatchingId = null;
+        setState(() => _busy = false);
+      }
     }
   }
 
   Future<void> _enrollTotp() async {
+    if (_writeBlocked) return;
+    final manager = widget.manager, generation = _generation;
+    final check = _guard(manager, generation);
     setState(() => _busy = true);
     try {
-      final secret = await widget.manager.enrollTotp();
-      if (mounted) setState(() => _totpSecret = secret);
+      final secret = await manager.enrollTotp(
+        beforeSend: check,
+        beforeAcceptResponse: check,
+      );
+      if (_current(manager, generation)) setState(() => _totpSecret = secret);
     } on PanelApiException catch (error) {
+      if (!_current(manager, generation)) return;
       if (error.statusCode == 401) {
         await _unauthorized(error);
-      } else if (mounted) {
+      } else {
         _message(error.message);
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (_current(manager, generation)) setState(() => _busy = false);
     }
   }
 
   void _message(String message) {
-    if (!mounted) return;
+    if (!mounted || !_active) return;
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
@@ -675,7 +862,8 @@ class _PanelConfigViewState extends State<PanelConfigView> {
 
   Future<void> _refreshDraft() async {
     if (_writeBlocked) return;
-    final discard = await showDialog<bool>(
+    final manager = widget.manager, generation = _generation;
+    final discard = await _confirmation.show(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('重新读取配置？'),
@@ -693,7 +881,7 @@ class _PanelConfigViewState extends State<PanelConfigView> {
         ],
       ),
     );
-    if (discard == true && mounted) await _load();
+    if (discard == true && _current(manager, generation)) await _load();
   }
 
   @override
@@ -733,7 +921,7 @@ class _PanelConfigViewState extends State<PanelConfigView> {
                     content: const Text('存在尚未确认的配置提交'),
                     actions: [
                       TextButton(
-                        onPressed: _busy
+                        onPressed: _busy || !_active
                             ? null
                             : () => _recover(
                                 _recovery.requestId!,
@@ -748,7 +936,7 @@ class _PanelConfigViewState extends State<PanelConfigView> {
                     content: const Text('服务端配置已更新，本地草稿仍保留'),
                     actions: [
                       TextButton(
-                        onPressed: _showConflict,
+                        onPressed: _busy || !_active ? null : _showConflict,
                         child: const Text('查看冲突项'),
                       ),
                     ],
@@ -758,7 +946,9 @@ class _PanelConfigViewState extends State<PanelConfigView> {
                     content: Text(_error!),
                     actions: [
                       TextButton(
-                        onPressed: () => _load(replaceDraft: false),
+                        onPressed: !_active || _loading
+                            ? null
+                            : () => _load(replaceDraft: false),
                         child: const Text('重试读取'),
                       ),
                     ],

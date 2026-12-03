@@ -1166,7 +1166,7 @@ class _PanelTasksViewState extends State<PanelTasksView>
           manager: PanelConfigManager(api),
           recovery: _configRecovery,
           onUnauthorized: (error) async {
-            await _expireSession(error);
+            await _expireSession(error, expectedActive: api);
           },
         ),
       ),
