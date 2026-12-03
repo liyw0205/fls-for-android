@@ -40,7 +40,7 @@ A1–A10 和 B3/B5/B6/B9/B11 由上述范围、实码 trace、验证和恢复覆
 后端原成功/损坏历史两回归扩展日志API断言，先取得2测试3失败，均为日志响应
 关系字段缺失；透传原校验结果后转Green。四文件相关回归83项完成、82通过/1跳过，
 保留既有fixture资源警告和预期故障日志，不宣称零警告。后端 `39dbe4b` /
-`20261203.3`（254）已推 develop，Native及三实际打包仍待精确工作流证明。
+`20261203.3`（254）已推 develop；Native及三实际打包的准确终态见下方记录。
 
 APP先新增五项真实页面/manager/API的受控GET测试：三类作业历史→后续重试→原安装
 及返回保留筛选；缺失关系诊断和旧后端无元数据两类降级。链接中的任意 `log_url`
@@ -57,3 +57,21 @@ APP `9c92598` / Android `47074632435` 已终态failure：两降级场景通过�
 APP候选新增关系解析/拒绝、八布局24帧和六个真实HTTP点击场景。独立临时FLS
 fixture的正常及损坏两自测通过，保留安装记录/日志原字节且只读；这不替代Flutter点击。
 本机format/analyze/diff-check已通过，Green、统一候选HTTP、全套/APK和新图尚待精确CI。
+
+## 候选参数回归接续
+
+`ffc04b6` / Android `47078070048`已终态failure：独立下载23通过/1失败，
+fixture在启动前明确报 `Download fixture backend revision mismatch`。
+checkout是 `39dbe4b`，未传 `--dart-define` 使下载/历史日志仍使用旧默认 `ad2d138`；
+新关系测试、统一HTTP、全套和APK均跳过，不是关系导航的Green证据。
+
+`5155e32` 为三个独立候选命令传编译参数；核对全套发现它也未传参数且现代
+目录仍混用历史批次，`08c40df` 将九个现代目录统一为候选并保留六个独立旧端
+目录，与 `tool/verify_candidate_pair.py` 的映射一致。没有更改产品、默认兼容pin
+或fixture的SHA强校验。原下载pair失败用例留仓；本机旧revision稳定Red、新revision
+隔离下载Green、旧revision再次Red，原脚本字节不变，但不替代Flutter生产点击。
+
+[Android 47080248495](https://github.com/liyw0205/fls-for-android/actions/runs/47080248495)
+已确认in_progress，版本仍 `.180+194`，以该准确run继续追踪Green、HTTP、全套、
+APK和24关联帧。中间 `5155e32` 的 `47080032599` 保持原运行，不取消或重启，
+它尚未补齐全套调用点，不能作为最终候选。
