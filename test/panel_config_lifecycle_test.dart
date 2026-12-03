@@ -16,12 +16,15 @@ import 'panel_test_http.dart';
 import 'script_layout_support.dart' show revealScriptControl, tapScriptControl;
 
 Finder _port() => find.byKey(const ValueKey('config-field-面板端口'));
+Finder _source() => find.byKey(const ValueKey('config-field-在线脚本源'));
+
+const _privateSource = 'https://source.example/index.json?token=fixture-secret';
 
 http.Response _json(Map<String, Object?> data, [int status = 200]) =>
     utf8Response(jsonEncode(data), status);
 
 class _Fixture {
-  _Fixture({this.port = 5700}) {
+  _Fixture({this.port = 5700, this.sensitiveSource = false}) {
     api = PanelApiClient(
       baseUrl: 'https://config.example',
       actionStore: const SharedPanelActionStore(),
@@ -32,6 +35,7 @@ class _Fixture {
   }
 
   final int port;
+  final bool sensitiveSource;
   late final PanelApiClient api;
   late final PanelConfigManager manager;
   final recovery = PanelConfigRecovery();
@@ -40,39 +44,43 @@ class _Fixture {
   http.Request? delayed;
   String? gate;
   bool conflict = false;
+  bool failLoad = false;
   int unauthorized = 0;
 
   int get writes =>
       requests.where((request) => request.method == 'POST').length;
 
-  Map<String, Object?> config({int? responsePort}) => {
-    'ok': true,
-    'settings': <String, Object?>{
-      'theme': 'deepseek',
-      'port': responsePort ?? port,
-      'online_script_source': 'https://source.example/index.json',
-      'online_script_source_requires_reveal': false,
-      'log_cleanup_minutes': 30,
-      'log_max_size_mb': 10,
-      'log_keep_per_task': 10,
-      'task_timeout_seconds': 1800,
-      'random_delay_seconds': 0,
-      'task_types': <String, Object?>{'py': true},
-    },
-    'revision': (conflict ? 'b' : 'a') * 64,
-    'schema': <String, Object?>{},
-    'credentials': <String, Object?>{
-      'token_configured': true,
-      'token_managed_by_environment': false,
-      'totp_configured': true,
-      'security_verify_enabled': true,
-      'security_verify_type': 'totp',
-    },
-    'apply': <String, Object?>{
-      'status': 'failed',
-      'message': 'fixture apply failed',
-    },
-  };
+  Map<String, Object?> config({int? responsePort, bool revealSource = false}) =>
+      {
+        'ok': true,
+        'settings': <String, Object?>{
+          'theme': 'deepseek',
+          'port': responsePort ?? port,
+          'online_script_source': sensitiveSource
+              ? (revealSource ? _privateSource : '')
+              : 'https://source.example/index.json',
+          'online_script_source_requires_reveal': sensitiveSource,
+          'log_cleanup_minutes': 30,
+          'log_max_size_mb': 10,
+          'log_keep_per_task': 10,
+          'task_timeout_seconds': 1800,
+          'random_delay_seconds': 0,
+          'task_types': <String, Object?>{'py': true},
+        },
+        'revision': (conflict ? 'b' : 'a') * 64,
+        'schema': <String, Object?>{},
+        'credentials': <String, Object?>{
+          'token_configured': true,
+          'token_managed_by_environment': false,
+          'totp_configured': true,
+          'security_verify_enabled': true,
+          'security_verify_type': 'totp',
+        },
+        'apply': <String, Object?>{
+          'status': 'failed',
+          'message': 'fixture apply failed',
+        },
+      };
 
   Future<http.Response> _handle(http.Request request) async {
     requests.add(request);
@@ -89,7 +97,15 @@ class _Fixture {
       delayed = request;
       return pending.future;
     }
-    if (operation == 'load') return _json(config());
+    if (operation == 'load') {
+      if (failLoad)
+        return _json({'ok': false, 'msg': 'fixture read failed'}, 503);
+      return _json(
+        config(
+          revealSource: request.url.queryParameters['reveal_source'] == '1',
+        ),
+      );
+    }
     if (operation == 'totp') {
       return _json({'ok': true, 'secret': 'CURRENTSECRET'});
     }
@@ -234,6 +250,144 @@ Future<String> _openConfirmation(
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  for (final reload in ['success', 'failure', 'conflict']) {
+    testWidgets('hidden source is not saved after background reload $reload', (
+      tester,
+    ) async {
+      final fixture = _Fixture(sensitiveSource: true);
+      final harness = _Harness(fixture);
+      await harness.mount(tester);
+      await tapScriptControl(tester, find.byTooltip('显式查看脚本源'));
+      await pumpUntil(
+        tester,
+        () =>
+            tester.widget<TextField>(_source()).controller!.text ==
+            _privateSource,
+      );
+      await revealScriptControl(tester, _port(), delta: -200);
+      await tester.enterText(_port(), '5701');
+      fixture.failLoad = reload == 'failure';
+      fixture.conflict = reload == 'conflict';
+      await harness.interrupt(tester, 'background');
+      await pumpUntil(
+        tester,
+        () => find.byType(LinearProgressIndicator).evaluate().isEmpty,
+      );
+      if (reload == 'conflict') {
+        await tapScriptControl(tester, find.text('查看冲突项'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('保留修改并合并'));
+        await tester.pumpAndSettle();
+      }
+      fixture.failLoad = false;
+      fixture.conflict = false;
+      await tester.tap(find.text('保存配置'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('确认保存'));
+      await pumpUntil(tester, () => fixture.writes == 1);
+      final body =
+          jsonDecode(
+                fixture.requests
+                    .singleWhere((request) => request.method == 'POST')
+                    .body,
+              )
+              as Map<String, dynamic>;
+      expect(body['settings'], {'port': 5701});
+      expect(body['credentials'], isEmpty);
+      expect(
+        body['expected_revision'],
+        (reload == 'conflict' ? 'b' : 'a') * 64,
+      );
+      await pumpUntilFound(tester, find.text('配置已保存并应用'));
+      await harness.close(tester);
+    });
+  }
+
+  for (final nextSource in [
+    '',
+    'https://next.example/index.json?token=new-fixture',
+  ]) {
+    testWidgets(
+      'explicit reveal after interruption can save source "$nextSource"',
+      (tester) async {
+        final fixture = _Fixture(sensitiveSource: true);
+        final harness = _Harness(fixture);
+        await harness.mount(tester);
+        await tapScriptControl(tester, find.byTooltip('显式查看脚本源'));
+        await pumpUntil(
+          tester,
+          () =>
+              tester.widget<TextField>(_source()).controller!.text ==
+              _privateSource,
+        );
+        fixture.failLoad = true;
+        await harness.interrupt(tester, 'background');
+        await pumpUntil(
+          tester,
+          () => find.byType(LinearProgressIndicator).evaluate().isEmpty,
+        );
+        await revealScriptControl(tester, _source(), delta: -200);
+        expect(tester.widget<TextField>(_source()).controller!.text, isEmpty);
+        expect(tester.widget<TextField>(_source()).readOnly, isTrue);
+        fixture.failLoad = false;
+        await tapScriptControl(tester, find.byTooltip('显式查看脚本源'));
+        await pumpUntil(
+          tester,
+          () => !tester.widget<TextField>(_source()).readOnly,
+        );
+        await tester.enterText(_source(), nextSource);
+        await tester.tap(find.text('保存配置'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('确认保存'));
+        await pumpUntil(tester, () => fixture.writes == 1);
+        final body =
+            jsonDecode(
+                  fixture.requests
+                      .singleWhere((request) => request.method == 'POST')
+                      .body,
+                )
+                as Map<String, dynamic>;
+        expect(body['settings'], {'online_script_source': nextSource});
+        expect(body['credentials'], isEmpty);
+        await pumpUntilFound(tester, find.text('配置已保存并应用'));
+        await harness.close(tester);
+      },
+    );
+  }
+
+  for (final status in [200, 401]) {
+    testWidgets('late source reveal $status stays hidden after background', (
+      tester,
+    ) async {
+      final fixture = _Fixture(sensitiveSource: true);
+      final harness = _Harness(fixture);
+      await harness.mount(tester);
+      fixture.gate = 'load';
+      await tapScriptControl(tester, find.byTooltip('显式查看脚本源'));
+      await pumpUntil(tester, () => fixture.delayed != null);
+      await harness.interrupt(tester, 'background');
+      fixture.pending.complete(
+        status == 401
+            ? _json({'ok': false, 'msg': 'old session expired'}, 401)
+            : _json(fixture.config(revealSource: true)),
+      );
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      await revealScriptControl(tester, _source(), delta: -200);
+      expect(tester.widget<TextField>(_source()).controller!.text, isEmpty);
+      expect(tester.widget<TextField>(_source()).readOnly, isTrue);
+      expect(fixture.unauthorized, 0);
+      expect(fixture.writes, 0);
+      expect(
+        fixture.requests.where(
+          (request) => request.url.queryParameters['reveal_source'] == '1',
+        ),
+        hasLength(1),
+      );
+      await harness.close(tester);
+    });
+  }
 
   for (final action in ['save', 'apply', 'refresh', 'conflict']) {
     for (final interruption in [
