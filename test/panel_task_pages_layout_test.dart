@@ -552,6 +552,15 @@ void main() {
         await pumpUntil(tester, () => queries.isNotEmpty);
         await tester.pumpAndSettle();
         await _capture(tester, key, '$prefix-list');
+        for (final label in const ['全部', '运行', '启用', '停用']) {
+          expect(
+            tester
+                .renderObject<RenderParagraph>(find.text(label))
+                .didExceedMaxLines,
+            isFalse,
+            reason: '$label must remain on one line at $prefix',
+          );
+        }
         final scrollable = find
             .descendant(
               of: find.byKey(const ValueKey('task-sections')),
@@ -562,8 +571,8 @@ void main() {
               ),
             )
             .first;
-        await _reveal(tester, find.text('已启用'), scrollable, delta: -120);
-        await tester.tap(find.text('已启用'));
+        await _reveal(tester, find.text('启用'), scrollable, delta: -120);
+        await tester.tap(find.text('启用'));
         await pumpUntil(tester, () => queries.last['status'] == 'enabled');
         await tester.pumpAndSettle();
         await _reveal(tester, find.byTooltip('任务排序'), scrollable);

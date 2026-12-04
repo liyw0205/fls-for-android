@@ -296,7 +296,7 @@ void main() {
     await pumpUntilFound(tester, find.text('每日签到'));
     expect(find.text('每日签到'), findsOneWidget);
     expect(find.text('运行中的监控'), findsOneWidget);
-    await tester.tap(find.text('运行中'));
+    await tester.tap(find.text('运行'));
     await pumpUntil(tester, () => find.text('每日签到').evaluate().isEmpty);
     expect(find.text('运行中的监控'), findsOneWidget);
     expect(find.text('每日签到'), findsNothing);

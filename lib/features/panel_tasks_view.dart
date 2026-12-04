@@ -1689,15 +1689,15 @@ class _PanelTasksViewState extends State<PanelTasksView>
                             ),
                             ButtonSegment(
                               value: _TaskFilter.running,
-                              label: Text('运行中'),
+                              label: Text('运行', maxLines: 1, softWrap: false),
                             ),
                             ButtonSegment(
                               value: _TaskFilter.enabled,
-                              label: Text('已启用'),
+                              label: Text('启用', maxLines: 1, softWrap: false),
                             ),
                             ButtonSegment(
                               value: _TaskFilter.disabled,
-                              label: Text('已停用'),
+                              label: Text('停用', maxLines: 1, softWrap: false),
                             ),
                           ],
                           selected: {_filter},
