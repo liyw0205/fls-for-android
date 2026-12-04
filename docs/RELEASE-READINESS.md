@@ -1,5 +1,12 @@
 # 合并发布状态
 
+2026-12-04接续：APP `develop` 已推送至 `2933f3a`，仅新增工作区默认字号布局覆盖，
+版本仍为 `0.1.181+195`；对应[Android工作流47258296364](https://github.com/liyw0205/fls-for-android/actions/runs/47258296364)
+当前仍在运行，最近停在CJK字体安装步骤，不能提前记为成功或据此产出新APK/UI artifact。
+最新完整成功候选仍为下方 `ed14764`；FLS `develop` 已 fetch 核对为 `39dbe4b`，两仓均与
+`origin/develop` 一致。另对 `.181` 同一UI artifact 完成概览40帧逐帧复核，并补看APP更新
+5帧，未发现新重叠或主题缺陷；边界见[截图验收记录](APP-RENDERING-ACCEPTANCE.md)。
+
 2026-12-04最新：APP `ed14764` / `.181+195` 的
 [Android 47245661706](https://github.com/liyw0205/fls-for-android/actions/runs/47245661706)
 已终态success：关联专项47项、完整4626项测试、31套统一候选HTTP共231项零跳过，
