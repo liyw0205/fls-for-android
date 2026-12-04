@@ -1,11 +1,13 @@
 # 合并发布状态
 
-2026-12-04接续：APP `develop` 已推送至 `2933f3a`，仅新增工作区默认字号布局覆盖，
-版本仍为 `0.1.181+195`；对应[Android工作流47258296364](https://github.com/liyw0205/fls-for-android/actions/runs/47258296364)
-当前仍在运行，最近停在CJK字体安装步骤，不能提前记为成功或据此产出新APK/UI artifact。
-最新完整成功候选仍为下方 `ed14764`；FLS `develop` 已 fetch 核对为 `39dbe4b`，两仓均与
-`origin/develop` 一致。另对 `.181` 同一UI artifact 完成概览40帧逐帧复核，并补看APP更新
-5帧，未发现新重叠或主题缺陷；边界见[截图验收记录](APP-RENDERING-ACCEPTANCE.md)。
+2026-12-04接续：APP `2933f3a` / `.181+195` 的
+[Android工作流47258296364](https://github.com/liyw0205/fls-for-android/actions/runs/47258296364)
+现已终态success；`native-workspace` artifact `15807484582` 已下载。复核概览40帧并继续
+查看任务页图时，确认320dp双倍字级下任务筛选标签折行，挤占列表空间；900x360双倍字级
+筛选行亦明显压缩列表首屏。APP `d34bdac` / `.182+196` 已推develop：缩短筛选标签、固定
+单行并增加四视口测试断言；本机 `flutter analyze` 通过，Termux上的 `flutter test` 受
+Flutter tester仅支持Linux/Windows/macOS限制而不能运行。新候选完整Actions及APK/UI检查尚待
+取得。FLS `develop` fetch后为 `39dbe4b`。截图及实现边界见[任务页面记录](PANEL-TASK-PAGES-PLAN.md)。
 
 2026-12-04最新：APP `ed14764` / `.181+195` 的
 [Android 47245661706](https://github.com/liyw0205/fls-for-android/actions/runs/47245661706)
