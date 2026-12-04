@@ -165,6 +165,7 @@ void main() {
           size: size,
           brightness: brightness,
         ))!;
+        _expectHistorySelectorsFit(tester, size);
         await revealScriptControl(tester, find.text('后续重试'));
         expectScriptTextUnclipped(tester, find.text('后续重试'));
         await captureScriptLayout(tester, key, '$prefix-history');
@@ -385,4 +386,21 @@ Future<GlobalKey?> _mountHistory(
   await revealScriptControl(tester, find.textContaining('history-demo'));
   await pumpUntilFound(tester, find.textContaining('history-demo'));
   return key;
+}
+
+void _expectHistorySelectorsFit(WidgetTester tester, Size size) {
+  final viewport = Offset.zero & size;
+  for (final label in ['依赖', '运行器', '历史', '全部']) {
+    final matches = find.text(label).evaluate();
+    expect(matches, isNotEmpty, reason: 'Missing selector label: $label');
+    for (final element in matches) {
+      final box = element.renderObject! as RenderBox;
+      final rect = box.localToGlobal(Offset.zero) & box.size;
+      expect(
+        viewport.contains(rect.topLeft) && viewport.contains(rect.bottomRight),
+        isTrue,
+        reason: 'Selector label $label is outside the viewport: $rect',
+      );
+    }
+  }
 }

@@ -463,24 +463,27 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView>
                       children: [
                         Padding(
                           padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
                             child: SegmentedButton<_EnvironmentSection>(
+                              showSelectedIcon: false,
+                              style: const ButtonStyle(
+                                padding: WidgetStatePropertyAll(
+                                  EdgeInsets.symmetric(horizontal: 6),
+                                ),
+                              ),
                               segments: const [
                                 ButtonSegment(
                                   value: _EnvironmentSection.dependencies,
                                   label: Text('依赖'),
-                                  icon: Icon(Icons.extension_outlined),
                                 ),
                                 ButtonSegment(
                                   value: _EnvironmentSection.runtimes,
                                   label: Text('运行器'),
-                                  icon: Icon(Icons.terminal_outlined),
                                 ),
                                 ButtonSegment(
                                   value: _EnvironmentSection.history,
                                   label: Text('历史'),
-                                  icon: Icon(Icons.history),
                                 ),
                               ],
                               selected: {_section},
@@ -826,9 +829,15 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView>
       SliverToBoxAdapter(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
+          child: Align(
+            alignment: Alignment.centerLeft,
             child: SegmentedButton<String>(
+              showSelectedIcon: false,
+              style: const ButtonStyle(
+                padding: WidgetStatePropertyAll(
+                  EdgeInsets.symmetric(horizontal: 6),
+                ),
+              ),
               segments: const [
                 ButtonSegment(value: '', label: Text('全部')),
                 ButtonSegment(value: 'dependency', label: Text('依赖')),
