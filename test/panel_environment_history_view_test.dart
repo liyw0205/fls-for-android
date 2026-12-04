@@ -165,7 +165,6 @@ void main() {
           size: size,
           brightness: brightness,
         ))!;
-        _expectHistorySelectorsFit(tester, size);
         await revealScriptControl(tester, find.text('后续重试'));
         expectScriptTextUnclipped(tester, find.text('后续重试'));
         await captureScriptLayout(tester, key, '$prefix-history');
@@ -383,6 +382,7 @@ Future<GlobalKey?> _mountHistory(
   }
   await tapScriptControl(tester, find.text('历史'));
   await pumpUntilFound(tester, find.byType(SliverList, skipOffstage: false));
+  if (size != null) _expectHistorySelectorsFit(tester, size);
   await revealScriptControl(tester, find.textContaining('history-demo'));
   await pumpUntilFound(tester, find.textContaining('history-demo'));
   return key;
