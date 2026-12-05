@@ -8,9 +8,12 @@
 单行并增加四视口测试断言；本机 `flutter analyze` 通过，Termux上的 `flutter test` 受
 Flutter tester仅支持Linux/Windows/macOS限制而不能运行。Android
 [47280337804](https://github.com/liyw0205/fls-for-android/actions/runs/47280337804)
-对应专项、完整测试及UI artifact上传均成功；APK步骤因Maven Central对Kotlin依赖返回HTTP 429
-失败，并非测试失败。失败UI artifact `15816746198` 尚待下载核验，需对同一SHA重跑完整工作流
-以取得APK及最终候选证据。FLS `develop` fetch后为 `39dbe4b`。截图及实现边界见[任务页面记录](PANEL-TASK-PAGES-PLAN.md)。
+原始attempt的专项、完整测试及UI artifact上传均成功；APK步骤因Maven Central对Kotlin依赖
+返回HTTP 429失败，并非测试失败。同SHA attempt 2当前仍在运行。另复核发现320dp双倍字级
+任务总数“51个任务”断行；APP `1d01286` / `.183+197` 已推develop，压缩为“51 项”，增加
+四尺寸单行几何断言。[Android 47475198198](https://github.com/liyw0205/fls-for-android/actions/runs/47475198198)
+正在验证该follow-up；Termux `flutter analyze` 和格式通过，本机Flutter tester受Android宿主限制。
+需取得该候选完整CI、APK及UI artifact证据。FLS `develop` fetch后为 `39dbe4b`。边界见[任务页面记录](PANEL-TASK-PAGES-PLAN.md)。
 
 2026-12-04最新：APP `ed14764` / `.181+195` 的
 [Android 47245661706](https://github.com/liyw0205/fls-for-android/actions/runs/47245661706)
