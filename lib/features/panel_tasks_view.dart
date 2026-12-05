@@ -1713,7 +1713,7 @@ class _PanelTasksViewState extends State<PanelTasksView>
                             child: Align(
                               alignment: Alignment.centerLeft,
                               child: Text(
-                                taskPage == null ? '' : '${taskPage.total} 个任务',
+                                taskPage == null ? '' : '${taskPage.total} 项',
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                             ),

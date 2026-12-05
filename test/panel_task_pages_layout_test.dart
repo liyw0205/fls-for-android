@@ -552,13 +552,25 @@ void main() {
         await pumpUntil(tester, () => queries.isNotEmpty);
         await tester.pumpAndSettle();
         await _capture(tester, key, '$prefix-list');
+        final count = tester.renderObject<RenderParagraph>(find.text('51 项'));
+        final countBoxes = count.getBoxesForSelection(
+          const TextSelection(baseOffset: 0, extentOffset: 4),
+        );
+        expect(countBoxes, isNotEmpty);
+        expect(countBoxes.map((box) => box.top).toSet(), hasLength(1));
         for (final label in const ['全部', '运行', '启用', '停用']) {
+          final paragraph = tester.renderObject<RenderParagraph>(
+            find.text(label),
+          );
+          final boxes = paragraph.getBoxesForSelection(
+            TextSelection(baseOffset: 0, extentOffset: label.length),
+          );
+          expect(boxes, isNotEmpty);
+          expect(boxes.map((box) => box.top).toSet(), hasLength(1));
           expect(
-            tester
-                .renderObject<RenderParagraph>(find.text(label))
-                .didExceedMaxLines,
-            isFalse,
-            reason: '$label must remain on one line at $prefix',
+            boxes.every((box) => box.right <= paragraph.size.width + 1),
+            isTrue,
+            reason: '$label must fit on one line at $prefix',
           );
         }
         final scrollable = find
