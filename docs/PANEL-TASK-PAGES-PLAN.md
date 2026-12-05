@@ -6,13 +6,16 @@ APP `2933f3a` / `0.1.181+195` 的 Android
 [47258296364](https://github.com/liyw0205/fls-for-android/actions/runs/47258296364)
 终态success，`native-workspace` artifact `15807484582` 已由GitHub CLI下载至
 `.ai-memory/20261204/ui-2933f3a/`。任务列表320dp浅/深色截图显示双倍字号时“运行中/
-已启用/已停用”逐字折为两行，筛选区占用过多首屏高度；900x360画面同样挤压任务行可视空间。
+已启用/已停用”逐字折为两行，筛选区占用过多首屏高度。900x360双倍字号的筛选标签仍单行，
+任务项处于首屏下方主要因为视口高度有限，并非筛选标签折行。
 
 产品候选 `d34bdac` / `0.1.182+196` 将三个标签缩为“运行/启用/停用”，明确单行渲染，
 保留“全部”及既有筛选参数和网络行为。测试新增320/360/900/1280四尺寸的标签行约束，
 既有筛选点击断言更新到新文案。Termux本机 `flutter analyze` 和Dart格式通过；Flutter
-widget tester在Android宿主不支持，尚不能以本机执行代替新SHA的Actions完整测试、截图及APK。
-此处截图只证实该筛选行问题，不代表其余任务/合集全状态已经视觉验收。
+widget tester在Android宿主不支持。Android `47280337804` 的新布局专项、全量测试和UI artifact
+上传成功；APK构建因Maven Central对Kotlin依赖返回429失败。对应artifact
+`15816746198`需完成digest/ZIP检查及截图复核，并对同SHA重跑CI补齐APK。此处截图只证实该筛选行问题，
+不代表其余任务/合集全状态已经视觉验收。
 
 以下保留更早的任务页实现检查点。
 

@@ -3,11 +3,14 @@
 2026-12-04接续：APP `2933f3a` / `.181+195` 的
 [Android工作流47258296364](https://github.com/liyw0205/fls-for-android/actions/runs/47258296364)
 现已终态success；`native-workspace` artifact `15807484582` 已下载。复核概览40帧并继续
-查看任务页图时，确认320dp双倍字级下任务筛选标签折行，挤占列表空间；900x360双倍字级
-筛选行亦明显压缩列表首屏。APP `d34bdac` / `.182+196` 已推develop：缩短筛选标签、固定
+查看任务页图时，确认320dp双倍字级下任务筛选标签折行，挤占列表空间；900x360标签仍单行，
+任务首屏较短主要受视口高度限制。APP `d34bdac` / `.182+196` 已推develop：缩短筛选标签、固定
 单行并增加四视口测试断言；本机 `flutter analyze` 通过，Termux上的 `flutter test` 受
-Flutter tester仅支持Linux/Windows/macOS限制而不能运行。新候选完整Actions及APK/UI检查尚待
-取得。FLS `develop` fetch后为 `39dbe4b`。截图及实现边界见[任务页面记录](PANEL-TASK-PAGES-PLAN.md)。
+Flutter tester仅支持Linux/Windows/macOS限制而不能运行。Android
+[47280337804](https://github.com/liyw0205/fls-for-android/actions/runs/47280337804)
+对应专项、完整测试及UI artifact上传均成功；APK步骤因Maven Central对Kotlin依赖返回HTTP 429
+失败，并非测试失败。失败UI artifact `15816746198` 尚待下载核验，需对同一SHA重跑完整工作流
+以取得APK及最终候选证据。FLS `develop` fetch后为 `39dbe4b`。截图及实现边界见[任务页面记录](PANEL-TASK-PAGES-PLAN.md)。
 
 2026-12-04最新：APP `ed14764` / `.181+195` 的
 [Android 47245661706](https://github.com/liyw0205/fls-for-android/actions/runs/47245661706)
