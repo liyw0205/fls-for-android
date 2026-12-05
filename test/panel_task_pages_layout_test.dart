@@ -552,26 +552,31 @@ void main() {
         await pumpUntil(tester, () => queries.isNotEmpty);
         await tester.pumpAndSettle();
         await _capture(tester, key, '$prefix-list');
+        expect(find.byTooltip('新建任务').hitTestable(), findsOneWidget);
+        expect(find.byType(FloatingActionButton), findsNothing);
         final count = tester.renderObject<RenderParagraph>(find.text('51 项'));
         final countBoxes = count.getBoxesForSelection(
           const TextSelection(baseOffset: 0, extentOffset: 4),
         );
         expect(countBoxes, isNotEmpty);
         expect(countBoxes.map((box) => box.top).toSet(), hasLength(1));
-        for (final label in const ['全部', '运行', '启用', '停用']) {
+        for (final visualLabel in const ['全部', '运行', '启用', '停用']) {
           final paragraph = tester.renderObject<RenderParagraph>(
-            find.text(label),
+            find.text(visualLabel),
           );
           final boxes = paragraph.getBoxesForSelection(
-            TextSelection(baseOffset: 0, extentOffset: label.length),
+            TextSelection(baseOffset: 0, extentOffset: visualLabel.length),
           );
           expect(boxes, isNotEmpty);
           expect(boxes.map((box) => box.top).toSet(), hasLength(1));
           expect(
             boxes.every((box) => box.right <= paragraph.size.width + 1),
             isTrue,
-            reason: '$label must fit on one line at $prefix',
+            reason: '$visualLabel must fit on one line at $prefix',
           );
+        }
+        for (final label in const ['筛选运行中的任务', '筛选已启用的任务', '筛选已停用的任务']) {
+          expect(find.bySemanticsLabel(label), findsOneWidget);
         }
         final scrollable = find
             .descendant(

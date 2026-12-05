@@ -1515,6 +1515,15 @@ class _PanelTasksViewState extends State<PanelTasksView>
                 : _refreshSelectedTab,
             icon: const Icon(Icons.refresh),
           ),
+        if (_hasCredential &&
+            _manager != null &&
+            _destination == PanelDestination.tasks &&
+            _taskSection == 0)
+          IconButton(
+            tooltip: '新建任务',
+            onPressed: _loading ? null : _createTask,
+            icon: const Icon(Icons.add),
+          ),
         PopupMenuButton<String>(
           tooltip: '面板选项',
           onSelected: (value) async {
@@ -1531,17 +1540,6 @@ class _PanelTasksViewState extends State<PanelTasksView>
         ),
       ],
       body: _buildBody(context),
-      floatingActionButton:
-          _hasCredential &&
-              _manager != null &&
-              _destination == PanelDestination.tasks &&
-              _taskSection == 0
-          ? FloatingActionButton.small(
-              tooltip: '新建任务',
-              onPressed: _createTask,
-              child: const Icon(Icons.add),
-            )
-          : null,
     );
   }
 
@@ -1689,15 +1687,30 @@ class _PanelTasksViewState extends State<PanelTasksView>
                             ),
                             ButtonSegment(
                               value: _TaskFilter.running,
-                              label: Text('运行', maxLines: 1, softWrap: false),
+                              label: Text(
+                                '运行',
+                                maxLines: 1,
+                                softWrap: false,
+                                semanticsLabel: '筛选运行中的任务',
+                              ),
                             ),
                             ButtonSegment(
                               value: _TaskFilter.enabled,
-                              label: Text('启用', maxLines: 1, softWrap: false),
+                              label: Text(
+                                '启用',
+                                maxLines: 1,
+                                softWrap: false,
+                                semanticsLabel: '筛选已启用的任务',
+                              ),
                             ),
                             ButtonSegment(
                               value: _TaskFilter.disabled,
-                              label: Text('停用', maxLines: 1, softWrap: false),
+                              label: Text(
+                                '停用',
+                                maxLines: 1,
+                                softWrap: false,
+                                semanticsLabel: '筛选已停用的任务',
+                              ),
                             ),
                           ],
                           selected: {_filter},
