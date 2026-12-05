@@ -562,7 +562,10 @@ void main() {
         expect(countBoxes.map((box) => box.top).toSet(), hasLength(1));
         for (final visualLabel in const ['全部', '运行', '启用', '停用']) {
           final paragraph = tester.renderObject<RenderParagraph>(
-            find.text(visualLabel),
+            find.descendant(
+              of: find.text(visualLabel),
+              matching: find.byType(RichText),
+            ),
           );
           final boxes = paragraph.getBoxesForSelection(
             TextSelection(baseOffset: 0, extentOffset: visualLabel.length),

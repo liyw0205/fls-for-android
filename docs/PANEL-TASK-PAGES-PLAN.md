@@ -10,9 +10,13 @@ UI artifact `15915116780` 已下载到 `.ai-memory/20261205/ui-1d01286/`，GitHu
 确认底部“新建任务”悬浮按钮遮住任务卡片的运行次数和启用状态；筛选标签及“51 项”保持单行。
 这只是任务列表窄屏发现，不代表该artifact或全量页面已完成视觉验收。
 
-本地候选 `.184+198` 将新建操作移到任务列表顶部AppBar，移除悬浮按钮，并补充入口可点、无FAB、
+APP候选 `.184+198` 将新建操作移到任务列表顶部AppBar，移除悬浮按钮，并补充入口可点、无FAB、
 窄屏筛选/计数单行及筛选语义标签断言。涉及Dart文件格式检查和 `flutter analyze` 通过；
-Termux Android宿主不运行Flutter widget tests，等待Android工作流及对应320/360窄屏截图复核。
+Termux Android宿主不运行Flutter widget tests。工作流
+[47519529616](https://github.com/liyw0205/fls-for-android/actions/runs/47519529616)
+格式/分析和前置专项通过，但完整测试为4626通过/8失败；八个布局场景都在测试几何读取处将新增语义包装的
+`RenderSemanticsAnnotations` 强转为 `RenderParagraph`。这是测试定位错误，不是八种布局的产品失败。
+测试已改为定位标签内的 `RichText`，同版本跟进CI待跑；CI通过后仍需查看320/360浅深色截图。
 
 ## 2026-12-04 筛选行双倍字号
 

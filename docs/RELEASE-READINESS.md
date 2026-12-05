@@ -9,7 +9,10 @@ artifact `15915116780` digest/ZIP已核对，任务列表320dp浅/深色截图�
 该APK为Android Debug签名，不能作为旧正式版的覆盖升级包。
 
 APP `.184+198` 候选将入口移至AppBar并移除遮挡内容的悬浮按钮；目标Dart文件格式检查及 `flutter analyze` 已通过，
-其完整工作流和窄屏截图仍待验证。Termux上的widget test不能替代工作流测试。FLS当前 `develop` 为 `39dbe4b`，本批没有后端改动。
+工作流 [47519529616](https://github.com/liyw0205/fls-for-android/actions/runs/47519529616)
+因八个任务列表尺寸用例的测试finder强转错误而失败（4626通过/8失败），产品修复后的截图尚未验收。
+finder已改为读取 `RichText` 子节点，等待同版本CI复验。Termux上的widget test不能替代工作流测试。
+FLS当前 `develop` 为 `39dbe4b`，本批没有后端改动。
 
 全量APP原生页面/主题/业务矩阵仍未完成；发布兼容签名、最终APP/FLS配对、覆盖升级和用户手动验收仍开放。
 不合并 `main`、不打正式tag或发布。后续任务入口证据见[任务页面记录](PANEL-TASK-PAGES-PLAN.md)。
