@@ -125,6 +125,12 @@ jobs:
         run: flutter test test/panel_config_lifecycle_test.dart test/panel_config_view_test.dart test/panel_config_manager_test.dart test/panel_config_recovery_test.dart test/panel_config_recovery_view_test.dart
       - name: Install CJK font for native UI review
         run: sudo apt-get install -y fonts-noto-cjk fonts-dejavu-core
+      - name: Verify online catalog search readability and navigation
+        run: flutter test test/panel_online_script_layout_test.dart
+        env:
+          FLS_UI_ARTIFACT_DIR: .ui-review
+          FLS_UI_FONT: /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
+          FLS_UI_MONO_FONT: /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf
       - name: Verify task and script page layouts with native editing
         run: flutter test test/panel_task_pages_layout_test.dart test/panel_script_pages_layout_test.dart
         env:

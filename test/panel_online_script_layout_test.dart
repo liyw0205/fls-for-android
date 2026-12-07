@@ -110,6 +110,7 @@ void main() {
         tester,
       ) async {
         final reads = <Uri>[];
+        var panelFileOpens = 0;
         final api = _api((request) async {
           expect(request.method, 'GET');
           reads.add(request.url);
@@ -120,10 +121,18 @@ void main() {
           tester,
           size,
           brightness,
-          _catalog(api),
+          _catalog(api, onOpenPanelFiles: () => panelFileOpens++),
         );
         await _loaded(tester);
         await captureScriptLayout(tester, key, '$prefix-catalog');
+        expectScriptSingleLineLabel(tester, find.text('搜索在线脚本'));
+        for (final tooltip in ['面板文件', '安装历史', '脚本源管理']) {
+          expect(find.byTooltip(tooltip).hitTestable(), findsOneWidget);
+        }
+        final readsBeforeFiles = reads.length;
+        await tapScriptControl(tester, find.byTooltip('面板文件'));
+        expect(panelFileOpens, 1);
+        expect(reads.length, readsBeforeFiles);
         await tapScriptControl(tester, find.byTooltip('下一页'));
         await _loaded(tester);
         expect(reads.last.queryParameters['page'], '2');
@@ -137,6 +146,10 @@ void main() {
         expect(reads.last.queryParameters['q'], 'archive');
         expect(reads.last.queryParameters['page'], '1');
         await captureScriptLayout(tester, key, '$prefix-catalog-keyboard');
+        _expectCatalogQueryVisible(tester, 'archive');
+        for (final tooltip in ['面板文件', '安装历史', '脚本源管理', '清除搜索']) {
+          expect(find.byTooltip(tooltip).hitTestable(), findsOneWidget);
+        }
         await tapScriptControl(tester, find.text(_script));
         await _loaded(tester);
         _hideKeyboard(tester);
@@ -148,6 +161,7 @@ void main() {
         await captureScriptLayout(tester, key, '$prefix-document');
         await tester.pageBack();
         await tester.pumpAndSettle();
+        _expectCatalogQueryVisible(tester, 'archive');
         await tapScriptControl(tester, find.byTooltip('安装历史'));
         await _loaded(tester);
         await captureScriptLayout(tester, key, '$prefix-install-history');
@@ -158,6 +172,23 @@ void main() {
         );
         expect(history.queryParameters['offset'], '30');
         expect(history.queryParameters['snapshot'], 'layout-snapshot');
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        _expectCatalogQueryVisible(tester, 'archive');
+        final catalogReadsBeforeClear = reads
+            .where((uri) => uri.path == '/api/online-scripts/catalog')
+            .length;
+        await tapScriptControl(tester, find.byTooltip('清除搜索'));
+        await _loaded(tester);
+        final catalogReads = reads
+            .where((uri) => uri.path == '/api/online-scripts/catalog')
+            .toList();
+        expect(catalogReads, hasLength(catalogReadsBeforeClear + 1));
+        expect(catalogReads.last.queryParameters.containsKey('q'), isFalse);
+        expect(catalogReads.last.queryParameters['page'], '1');
+        expect(tester.widget<TextField>(search).controller!.text, isEmpty);
+        expect(find.byTooltip('清除搜索'), findsNothing);
+        expectScriptSingleLineLabel(tester, find.text('搜索在线脚本'));
         expect(tester.takeException(), isNull);
       });
 
@@ -774,14 +805,38 @@ void main() {
   }
 }
 
-Widget _catalog(PanelApiClient api) => Scaffold(
-  appBar: AppBar(title: const Text('在线脚本')),
-  body: PanelOnlineScriptsView(
-    manager: PanelOnlineScriptsManager(api),
-    onUnauthorized: (_) async => fail('Unexpected unauthorized response'),
-    onOpenPanelFiles: () => fail('Unexpected panel files navigation'),
-  ),
-);
+void _expectCatalogQueryVisible(WidgetTester tester, String query) {
+  final field = find.byType(TextField);
+  expectScriptFieldTextVisible(tester, field, query);
+  final editable = find.descendant(
+    of: field,
+    matching: find.byType(EditableText),
+  );
+  final render = tester.state<EditableTextState>(editable).renderEditable;
+  final bounds = (Offset.zero & render.size).inflate(1);
+  final boxes = render.getBoxesForSelection(
+    TextSelection(baseOffset: 0, extentOffset: query.length),
+  );
+  for (final box in boxes) {
+    expect(
+      bounds.contains(box.toRect().topLeft) &&
+          bounds.contains(box.toRect().bottomRight),
+      isTrue,
+      reason: 'Short search query must fit in full: $query, $bounds, $box',
+    );
+  }
+}
+
+Widget _catalog(PanelApiClient api, {VoidCallback? onOpenPanelFiles}) =>
+    Scaffold(
+      appBar: AppBar(title: const Text('在线脚本')),
+      body: PanelOnlineScriptsView(
+        manager: PanelOnlineScriptsManager(api),
+        onUnauthorized: (_) async => fail('Unexpected unauthorized response'),
+        onOpenPanelFiles:
+            onOpenPanelFiles ?? () => fail('Unexpected panel files navigation'),
+      ),
+    );
 
 PanelApiClient _api(
   Future<http.Response> Function(http.Request) handler, {

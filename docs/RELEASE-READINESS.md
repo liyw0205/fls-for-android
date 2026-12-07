@@ -2,6 +2,13 @@
 
 ## 2026-12-08 最新状态
 
+APP `3597815` / `.186+200` 的
+[Android47905288918](https://github.com/liyw0205/fls-for-android/actions/runs/47905288918)
+已通过任务与脚本布局专项，整套统一候选HTTP仍在运行，尚无完整Green或新APK结论。
+在线脚本224帧/56张联系图已有限实际审阅，发现窄屏目录搜索被工具按钮挤压；
+增强八项文字可见性/搜索/返回回归并提前接入CI，先取得有效Red，产品暂不改。
+准确范围见[在线页面规格](PANEL-ONLINE-SCRIPT-LAYOUT-PLAN.md)。
+
 APP `2be8678` / `0.1.184+198` 的
 [Android工作流47523560836](https://github.com/liyw0205/fls-for-android/actions/runs/47523560836)
 已终态success：4634项完整测试、统一候选HTTP、arm64 APK、UI和版本日志上传成功，正式Release跳过。
