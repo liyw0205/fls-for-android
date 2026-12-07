@@ -701,6 +701,11 @@ class _PanelTaskEditorViewState extends State<PanelTaskEditorView>
           _heading(context, '随机延迟'),
           SegmentedButton<String>(
             showSelectedIcon: false,
+            style: const ButtonStyle(
+              padding: WidgetStatePropertyAll(
+                EdgeInsets.symmetric(horizontal: 4),
+              ),
+            ),
             segments: const [
               ButtonSegment(value: 'none', label: Text('关闭')),
               ButtonSegment(value: 'default', label: Text('全局')),

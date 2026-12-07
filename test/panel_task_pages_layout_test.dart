@@ -314,7 +314,7 @@ void main() {
           await _reveal(tester, seconds, scrollable);
           expect(tester.widget<TextField>(seconds).controller!.text, '12');
           await tester.enterText(seconds, '19');
-          await _reveal(tester, delay, scrollable);
+          await _reveal(tester, delay, scrollable, delta: -120);
           final target = control.segments.singleWhere(
             (segment) => segment.value == mode,
           );
@@ -344,7 +344,7 @@ void main() {
           } else {
             expect(seconds, findsNothing);
           }
-          await _reveal(tester, delay, scrollable);
+          await _reveal(tester, delay, scrollable, delta: -120);
           await _capture(tester, key, '$prefix-delay-$mode');
           await tester.tap(find.text('保存任务'));
           await pumpUntilFound(tester, find.text('打开延迟表单'));
