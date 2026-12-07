@@ -26,8 +26,14 @@ Termux不运行Flutter widget tester；不以静态分析替代Actions实际测�
 `.185` / `86ed61b` 的[Android47900251983](https://github.com/liyw0205/fls-for-android/actions/runs/47900251983)
 首次startup_failure，没有jobs或测试输出；同run重跑后仍queued且无check runs，原因尚未确定。
 最新完整Green仍是`.184`。脚本页136帧/40张联系图已有限实际查看，确认改名引用弹窗中配置路径
-浮动标签压到命令框底边；新几何/聚焦/草稿回归接工作流前段，产品修复尚未进行。
+浮动标签压到命令框底边；新几何/聚焦/草稿回归接工作流前段。
 准确范围见[脚本页面记录](PANEL-SCRIPT-PAGES-PLAN.md)。
+
+`bd82673` / [Android47902317490](https://github.com/liyw0205/fls-for-android/actions/runs/47902317490)
+已实际运行并终态failure：前置布局81通过/16失败。八项脚本标签几何Red确认11.25px重叠；
+八项任务标签均已单行，失败来自延迟测试用了旧协议却要求新版request_id。候选`.186+200`
+补16px字段间距，并对齐延迟fixture的能力/安装身份/回执协议，原断言保留；尚待完整CI。
+记录页104帧/32张联系图全部有限实际审阅，另看三张原图，未见新明显重叠，见[记录页](PANEL-RECORDS-PAGES-PLAN.md)。
 
 全量APP页面/主题/业务矩阵、兼容正式签名、最终配对/回退、覆盖升级及用户手测仍未关闭。
 只推进两个 `develop`，不合并 `main`、不打正式tag或发布。以下保留历史批次当时状态，以文首为准。

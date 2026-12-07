@@ -10,6 +10,7 @@ import 'package:fls_for_android/main.dart';
 import 'package:fls_for_android/models/panel_server.dart';
 import 'package:fls_for_android/models/panel_task_draft.dart';
 import 'package:fls_for_android/services/panel_api_client.dart';
+import 'package:fls_for_android/services/panel_action_store.dart';
 import 'package:fls_for_android/services/panel_credential_store.dart';
 import 'package:fls_for_android/services/panel_tasks_manager.dart';
 import 'package:flutter/material.dart';
@@ -20,6 +21,9 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'panel_test_http.dart';
+import 'panel_action_recovery_test.dart'
+    show installationId, installationResponse;
+import 'panel_task_save_recovery_test.dart' show taskSaveReceipt;
 
 const _name = '每日数据同步与归档任务：跨区域备份和运行结果核对';
 const _groupName = '生产数据归档与每日签到的长名称合集';
@@ -211,8 +215,16 @@ void main() {
       ) async {
         final writes = <Map<String, dynamic>>[];
         var optionReads = 0;
+        var capabilityReads = 0;
         final api = _api((request) async {
           if (request.method == 'GET') {
+            if (request.url.path == '/api/task-save/capabilities') {
+              capabilityReads++;
+              return _json({'ok': true, 'task_save_receipts': 1});
+            }
+            if (request.url.path == '/api/about/native/installation') {
+              return installationResponse();
+            }
             expect(request.url.path, '/api/tasks/form-options');
             optionReads++;
             return _json(_options);
@@ -220,7 +232,9 @@ void main() {
           expect(request.method, 'PUT');
           expect(request.url.path, '/api/tasks/daily');
           expect(request.headers['x-csrf-token'], _session.csrfToken);
+          expect(request.headers['x-fls-installation'], installationId);
           final body = jsonDecode(request.body) as Map<String, dynamic>;
+          expect(body['record_result'], true);
           expect(body['request_id'], matches(RegExp(r'^[a-f0-9]{32}$')));
           expect(
             writes.map((write) => write['request_id']),
@@ -228,8 +242,15 @@ void main() {
           );
           expect(body['expected_updated_at'], _task['updated_at']);
           writes.add(body);
-          return _json({'ok': true, 'saved': true});
-        });
+          return _json({
+            'ok': true,
+            'saved': true,
+            'receipt': taskSaveReceipt(
+              action: 'edit',
+              id: body['request_id'] as String,
+            ),
+          });
+        }, actionStore: const SharedPanelActionStore());
         addTearDown(api.close);
         final key = await _mount(
           tester,
@@ -361,6 +382,7 @@ void main() {
           expect(tester.takeException(), isNull);
         }
         expect(optionReads, 3);
+        expect(capabilityReads, 3);
       });
 
       testWidgets('$prefix task detail keeps all sections reachable', (
@@ -872,12 +894,15 @@ void main() {
   );
 }
 
-PanelApiClient _api(Future<http.Response> Function(http.Request) handler) =>
-    PanelApiClient(
-      baseUrl: 'https://fls.example',
-      credentials: _session,
-      client: panelMockClient(handler),
-    );
+PanelApiClient _api(
+  Future<http.Response> Function(http.Request) handler, {
+  PanelActionStore? actionStore,
+}) => PanelApiClient(
+  baseUrl: 'https://fls.example',
+  credentials: _session,
+  actionStore: actionStore,
+  client: panelMockClient(handler),
+);
 
 http.Response _json(Map<String, dynamic> value) =>
     utf8Response(jsonEncode(value), 200);

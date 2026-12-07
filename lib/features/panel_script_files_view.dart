@@ -1094,6 +1094,7 @@ class _ScriptRenameReviewDialogState extends State<_ScriptRenameReviewDialog>
                               labelText: '改名后的命令',
                             ),
                           ),
+                          const SizedBox(height: 16),
                           TextField(
                             controller: _configs[index],
                             decoration: const InputDecoration(
