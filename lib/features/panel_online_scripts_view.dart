@@ -269,46 +269,72 @@ class PanelOnlineScriptsViewState extends State<PanelOnlineScriptsView> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 8, 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _searchController,
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: _submitSearch,
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.search),
-                    hintText: '搜索在线脚本',
-                    suffixIcon: _query.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: '清除搜索',
-                            onPressed: () {
-                              _searchController.clear();
-                              _submitSearch('');
-                            },
-                            icon: const Icon(Icons.close),
-                          ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final actions = [
+                if (widget.onOpenPanelFiles != null)
+                  IconButton(
+                    tooltip: '面板文件',
+                    onPressed: widget.onOpenPanelFiles,
+                    icon: const Icon(Icons.folder_open_outlined),
                   ),
-                ),
-              ),
-              if (widget.onOpenPanelFiles != null)
                 IconButton(
-                  tooltip: '面板文件',
-                  onPressed: widget.onOpenPanelFiles,
-                  icon: const Icon(Icons.folder_open_outlined),
+                  tooltip: '安装历史',
+                  onPressed: _openHistory,
+                  icon: const Icon(Icons.history),
                 ),
-              IconButton(
-                tooltip: '安装历史',
-                onPressed: _openHistory,
-                icon: const Icon(Icons.history),
-              ),
-              IconButton(
-                tooltip: '脚本源管理',
-                onPressed: _openAdmin,
-                icon: const Icon(Icons.settings_outlined),
-              ),
-            ],
+                IconButton(
+                  tooltip: '脚本源管理',
+                  onPressed: _openAdmin,
+                  icon: const Icon(Icons.settings_outlined),
+                ),
+              ];
+              final actionsWidth = actions.length * kMinInteractiveDimension;
+              final minimumSearchWidth =
+                  MediaQuery.textScalerOf(context).scale(160) +
+                  2 * kMinInteractiveDimension;
+              final inline =
+                  constraints.maxWidth >= minimumSearchWidth + actionsWidth;
+              return Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                runSpacing: 8,
+                children: [
+                  SizedBox(
+                    width: inline
+                        ? constraints.maxWidth - actionsWidth
+                        : constraints.maxWidth,
+                    child: TextField(
+                      controller: _searchController,
+                      textInputAction: TextInputAction.search,
+                      onSubmitted: _submitSearch,
+                      decoration: InputDecoration(
+                        prefixIcon: const Icon(Icons.search),
+                        hintText: '搜索在线脚本',
+                        suffixIcon: _query.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: '清除搜索',
+                                onPressed: () {
+                                  _searchController.clear();
+                                  _submitSearch('');
+                                },
+                                icon: const Icon(Icons.close),
+                              ),
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: actionsWidth,
+                    child: Row(
+                      children: [
+                        for (final action in actions) Expanded(child: action),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ),
         if (_error != null)
