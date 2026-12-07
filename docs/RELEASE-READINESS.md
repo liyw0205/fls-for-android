@@ -23,6 +23,12 @@ FLS `develop` 仍为 `39dbe4b`，Native及三打包工作流成功；本批没�
 未见已知延迟折行之外的新重叠；宽屏联系图经过缩放。
 Termux不运行Flutter widget tester；不以静态分析替代Actions实际测试。
 
+`.185` / `86ed61b` 的[Android47900251983](https://github.com/liyw0205/fls-for-android/actions/runs/47900251983)
+首次startup_failure，没有jobs或测试输出；同run重跑后仍queued且无check runs，原因尚未确定。
+最新完整Green仍是`.184`。脚本页136帧/40张联系图已有限实际查看，确认改名引用弹窗中配置路径
+浮动标签压到命令框底边；新几何/聚焦/草稿回归接工作流前段，产品修复尚未进行。
+准确范围见[脚本页面记录](PANEL-SCRIPT-PAGES-PLAN.md)。
+
 全量APP页面/主题/业务矩阵、兼容正式签名、最终配对/回退、覆盖升级及用户手测仍未关闭。
 只推进两个 `develop`，不合并 `main`、不打正式tag或发布。以下保留历史批次当时状态，以文首为准。
 

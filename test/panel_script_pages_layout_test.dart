@@ -318,6 +318,41 @@ void main() {
           'python scripts/renamed.py --region=regional',
         );
         await captureScriptLayout(tester, key, '$prefix-rename-review');
+        final config = find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is TextField &&
+                widget.decoration?.labelText == '改名后的配置路径',
+          ),
+        );
+        await revealScriptControl(tester, config);
+        await focusScriptField(tester, config);
+        await tester.pumpAndSettle();
+        await captureScriptLayout(tester, key, '$prefix-rename-config');
+        final configLabel = find.descendant(
+          of: config,
+          matching: find.text('改名后的配置路径'),
+        );
+        expect(
+          tester.getRect(configLabel).top,
+          greaterThanOrEqualTo(tester.getRect(command).bottom + 4),
+          reason: 'The config label must not cross the command field border',
+        );
+        expect(
+          tester.widget<TextField>(config).controller!.text,
+          'scripts/config/archive.json',
+        );
+        await tester.enterText(config, 'scripts/config/renamed.json');
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<TextField>(command).controller!.text,
+          'python scripts/renamed.py --region=regional',
+        );
+        expect(
+          tester.widget<TextField>(config).controller!.text,
+          'scripts/config/renamed.json',
+        );
         await tapScriptControl(tester, find.text('取消'));
         tester.view.resetViewInsets();
         FocusManager.instance.primaryFocus?.unfocus();
