@@ -153,6 +153,12 @@ void main() {
           await tapScriptControl(tester, find.text('核对当前内容'));
           await pumpUntilFound(tester, find.text('server-layout-value'));
           await captureScriptLayout(tester, key, '$prefix-current');
+          await _readCurrentValue(tester, 'server-layout-value');
+          await captureScriptLayout(tester, key, '$prefix-current-end');
+          expect(writes, hasLength(1));
+          expect(details, 2);
+          expect(controller.text, _draft);
+          expectScriptDialogActionsReachable(tester, ['返回草稿', '保留草稿并继续']);
           await tapScriptControl(tester, find.text('返回草稿'));
           await tester.pumpAndSettle();
           expect(controller.text, _draft);
@@ -351,6 +357,64 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+  }
+}
+
+Future<void> _readCurrentValue(WidgetTester tester, String value) async {
+  final dialog = find.byType(AlertDialog);
+  final view = find.descendant(
+    of: dialog,
+    matching: find.byType(SingleChildScrollView),
+  );
+  expect(view, findsOneWidget);
+  final editable = find.descendant(
+    of: find.byWidgetPredicate(
+      (widget) => widget is SelectableText && widget.data == value,
+    ),
+    matching: find.byType(EditableText),
+  );
+  final render = tester.state<EditableTextState>(editable).renderEditable;
+  expect(
+    tester.getSize(view).height + 1,
+    greaterThanOrEqualTo(render.preferredLineHeight),
+    reason: 'Current value needs at least one readable line above the keyboard',
+  );
+  final scrollable = find
+      .descendant(of: view, matching: find.byType(Scrollable))
+      .first;
+  final position = tester.state<ScrollableState>(scrollable).position;
+  for (var attempt = 0; position.extentAfter > 1 && attempt < 40; attempt++) {
+    expect(view.hitTestable(), findsOneWidget);
+    await tester.drag(view, const Offset(0, -120));
+    await tester.pump(const Duration(milliseconds: 50));
+    for (
+      var frame = 0;
+      position.isScrollingNotifier.value && frame < 40;
+      frame++
+    ) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(position.isScrollingNotifier.value, isFalse);
+  }
+  expect(position.extentAfter, lessThanOrEqualTo(1));
+  final lastGlyph = render.getBoxesForSelection(
+    TextSelection(baseOffset: value.length - 1, extentOffset: value.length),
+  );
+  expect(lastGlyph, isNotEmpty);
+  final viewport = tester
+      .getRect(view)
+      .intersect(
+        Rect.fromLTWH(
+          0,
+          0,
+          tester.view.physicalSize.width,
+          tester.view.physicalSize.height - tester.view.viewInsets.bottom,
+        ),
+      );
+  for (final box in lastGlyph) {
+    final glyph = box.toRect().shift(render.localToGlobal(Offset.zero));
+    expect(viewport.inflate(1).contains(glyph.topLeft), isTrue);
+    expect(viewport.inflate(1).contains(glyph.bottomRight), isTrue);
   }
 }
 
