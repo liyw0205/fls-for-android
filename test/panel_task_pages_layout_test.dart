@@ -271,7 +271,8 @@ void main() {
         for (final mode in const ['none', 'default', 'custom']) {
           final previousWrites = writes.length;
           await tester.tap(find.text('打开延迟表单'));
-          await pumpUntil(tester, () => optionReads == previousWrites + 1);
+          await pumpUntilFound(tester, _field('任务名称'));
+          expect(optionReads, previousWrites + 1);
           await tester.pumpAndSettle();
           final scrollable = _pageScroll(PanelTaskEditorView);
           await _reveal(tester, delay, scrollable);
@@ -790,7 +791,8 @@ void main() {
           final create = find.byTooltip('新建任务');
           expect(create.hitTestable(), findsOneWidget);
           await tester.tap(create);
-          await pumpUntil(tester, () => optionReads == attempt + 1);
+          await pumpUntilFound(tester, _field('任务名称'));
+          expect(optionReads, attempt + 1);
           await tester.pumpAndSettle();
           expect(find.byType(PanelTaskEditorView), findsOneWidget);
           final name = _field('任务名称');

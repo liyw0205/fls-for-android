@@ -24,7 +24,10 @@ APK包名 `top.fls.fls_for_android`、版本`.184`/198，v2签名有效，公开
 同时强化既有八列表用例：概览无新建入口；筛选/排序/翻页后点击AppBar新建、填草稿、取消和重开，
 断言草稿丢弃、编辑页退出、入口可点、列表无额外GET且query保持。fixture拒绝所有非GET，取消不得写入。
 CI在CJK字体安装后提前跑任务布局专项，完整测试及develop发布门禁不变。
-静态检查已通过，等待Red工作流；产品不变时不递增版本。
+静态检查已通过。首轮 `834c4fd` / Android `47892601433` 为33通过/16失败：新建与延迟用例
+都在等待options请求计数后`pumpAndSettle`超时，尚未执行标签几何或新建返回断言，不能记为产品Red。
+fixture计数先于响应流读取完成，跟进改为等待真实任务名称字段构建，保留精确请求次数与全部原断言。
+产品不变时不递增版本；等待原产品的有效Red复验。
 
 本批只涉及APP任务布局、测试、工作流和证据文档。依赖图对Dart/YAML未返回索引，改用实码引用核对：
 `PanelTaskEditorView`、`PanelTaskDraft.randomDelayMode/randomDelaySeconds`和`PanelTasksManager.updateTask`。
