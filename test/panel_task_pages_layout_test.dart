@@ -206,6 +206,162 @@ void main() {
         expect(tester.takeException(), isNull);
       });
 
+      testWidgets('$prefix random delay labels and mode submission', (
+        tester,
+      ) async {
+        final writes = <Map<String, dynamic>>[];
+        var optionReads = 0;
+        final api = _api((request) async {
+          if (request.method == 'GET') {
+            expect(request.url.path, '/api/tasks/form-options');
+            optionReads++;
+            return _json(_options);
+          }
+          expect(request.method, 'PUT');
+          expect(request.url.path, '/api/tasks/daily');
+          expect(request.headers['x-csrf-token'], _session.csrfToken);
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          expect(body['request_id'], matches(RegExp(r'^[a-f0-9]{32}$')));
+          expect(
+            writes.map((write) => write['request_id']),
+            isNot(contains(body['request_id'])),
+          );
+          expect(body['expected_updated_at'], _task['updated_at']);
+          writes.add(body);
+          return _json({'ok': true, 'saved': true});
+        });
+        addTearDown(api.close);
+        final key = await _mount(
+          tester,
+          size,
+          brightness,
+          Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: FilledButton(
+                  onPressed: () => Navigator.of(context).push<bool>(
+                    MaterialPageRoute<bool>(
+                      builder: (_) => PanelTaskEditorView(
+                        manager: PanelTasksManager(api),
+                        taskId: 'daily',
+                        initial: PanelTaskDraft.fromTask({
+                          ..._task,
+                          'notify': {'mode': 'none', 'ids': <String>[]},
+                        }),
+                        onUnauthorized: (_) async => fail('Unexpected 401'),
+                      ),
+                    ),
+                  ),
+                  child: const Text('打开延迟表单'),
+                ),
+              ),
+            ),
+          ),
+        );
+        final delay = find.byWidgetPredicate(
+          (widget) =>
+              widget is SegmentedButton<String> &&
+              widget.segments.any(
+                (segment) =>
+                    segment.value == 'default' &&
+                    segment.label is Text &&
+                    (segment.label! as Text).data == '全局',
+              ),
+        );
+        for (final mode in const ['none', 'default', 'custom']) {
+          final previousWrites = writes.length;
+          await tester.tap(find.text('打开延迟表单'));
+          await pumpUntil(tester, () => optionReads == previousWrites + 1);
+          await tester.pumpAndSettle();
+          final scrollable = _pageScroll(PanelTaskEditorView);
+          await _reveal(tester, delay, scrollable);
+          if (mode == 'none') {
+            await _capture(tester, key, '$prefix-delay-labels');
+          }
+          final control = tester.widget<SegmentedButton<String>>(delay);
+          expect(control.selected, {'custom'});
+          for (final segment in control.segments) {
+            final label = segment.label! as Text;
+            final labelFinder = find.descendant(
+              of: delay,
+              matching: find.byWidget(label),
+            );
+            expect(labelFinder.hitTestable(), findsOneWidget);
+            final paragraph = tester.renderObject<RenderParagraph>(
+              find.descendant(of: labelFinder, matching: find.byType(RichText)),
+            );
+            final boxes = paragraph.getBoxesForSelection(
+              TextSelection(baseOffset: 0, extentOffset: label.data!.length),
+            );
+            expect(boxes, isNotEmpty);
+            expect(
+              boxes.map((box) => box.top).toSet(),
+              hasLength(1),
+              reason: '${label.data} must stay on one line at $prefix',
+            );
+            expect(paragraph.didExceedMaxLines, isFalse);
+            expect(
+              boxes.every((box) => box.right <= paragraph.size.width + 1),
+              isTrue,
+              reason: '${label.data} must remain fully visible at $prefix',
+            );
+            if (segment.value == 'custom') {
+              expect(label.semanticsLabel ?? label.data, contains('自定义'));
+            }
+          }
+          final seconds = _field('随机延迟上限（秒）');
+          await _reveal(tester, seconds, scrollable);
+          expect(tester.widget<TextField>(seconds).controller!.text, '12');
+          await tester.enterText(seconds, '19');
+          await _reveal(tester, delay, scrollable);
+          final target = control.segments.singleWhere(
+            (segment) => segment.value == mode,
+          );
+          final choice = find.descendant(
+            of: delay,
+            matching: find.byWidget(target.label!),
+          );
+          expect(choice.hitTestable(), findsOneWidget);
+          await tester.tap(choice);
+          await tester.pumpAndSettle();
+          expect(tester.widget<SegmentedButton<String>>(delay).selected, {
+            mode,
+          });
+          expect(writes, hasLength(previousWrites));
+          if (mode == 'custom') {
+            await _reveal(tester, seconds, scrollable);
+            expect(tester.widget<TextField>(seconds).controller!.text, '19');
+            for (final invalid in const ['0', '121']) {
+              await tester.enterText(seconds, invalid);
+              await tester.tap(find.text('保存任务'));
+              await tester.pumpAndSettle();
+              expect(writes, hasLength(previousWrites));
+              await _reveal(tester, find.text('请输入 1 到 120 之间的整数'), scrollable);
+            }
+            await tester.enterText(seconds, '19');
+            await tester.pumpAndSettle();
+          } else {
+            expect(seconds, findsNothing);
+          }
+          await _reveal(tester, delay, scrollable);
+          await _capture(tester, key, '$prefix-delay-$mode');
+          await tester.tap(find.text('保存任务'));
+          await pumpUntilFound(tester, find.text('打开延迟表单'));
+          await tester.pumpAndSettle();
+          expect(writes, hasLength(previousWrites + 1));
+          final task = writes.last['task'] as Map<String, dynamic>;
+          expect(task['random_delay'], {
+            'mode': mode,
+            'seconds': mode == 'custom' ? 19 : 0,
+          });
+          expect(task['retry'], _task['retry']);
+          expect(task['collection_id'], _task['collection_id']);
+          expect(task['proxy_id'], _task['proxy_id']);
+          expect(tester.takeException(), isNull);
+        }
+        expect(optionReads, 3);
+      });
+
       testWidgets('$prefix task detail keeps all sections reachable', (
         tester,
       ) async {
@@ -514,6 +670,7 @@ void main() {
         tester,
       ) async {
         final queries = <Map<String, String>>[];
+        var optionReads = 0;
         final client = panelMockClient((request) async {
           expect(request.method, 'GET', reason: 'Cancel must never submit');
           switch (request.url.path) {
@@ -533,6 +690,9 @@ void main() {
               return _json({'ok': true});
             case '/api/scheduler/jobs':
               return _json({'ok': true, 'jobs': []});
+            case '/api/tasks/form-options':
+              optionReads++;
+              return _json(_options);
             default:
               fail('Unexpected read: ${request.url}');
           }
@@ -548,6 +708,7 @@ void main() {
           ),
         );
         await pumpUntilFound(tester, find.text('任务'));
+        expect(find.byTooltip('新建任务'), findsNothing);
         await tester.tap(find.text('任务'));
         await pumpUntil(tester, () => queries.isNotEmpty);
         await tester.pumpAndSettle();
@@ -622,6 +783,32 @@ void main() {
         await _reveal(tester, find.byTooltip('下一页'), scrollable);
         await tester.tap(find.byTooltip('下一页'));
         await pumpUntil(tester, () => queries.last['page'] == '2');
+        await tester.pumpAndSettle();
+        final queryCount = queries.length;
+        final currentQuery = Map<String, String>.of(queries.last);
+        for (var attempt = 0; attempt < 2; attempt++) {
+          final create = find.byTooltip('新建任务');
+          expect(create.hitTestable(), findsOneWidget);
+          await tester.tap(create);
+          await pumpUntil(tester, () => optionReads == attempt + 1);
+          await tester.pumpAndSettle();
+          expect(find.byType(PanelTaskEditorView), findsOneWidget);
+          final name = _field('任务名称');
+          await _reveal(tester, name, _pageScroll(PanelTaskEditorView));
+          expect(tester.widget<TextField>(name).controller!.text, isEmpty);
+          if (attempt == 0) {
+            await tester.enterText(name, '尚未保存的新任务');
+            await tester.pumpAndSettle();
+            await _capture(tester, key, '$prefix-create-draft');
+          }
+          await tester.pageBack();
+          await tester.pumpAndSettle();
+          expect(find.byType(PanelTaskEditorView), findsNothing);
+          expect(find.byTooltip('新建任务').hitTestable(), findsOneWidget);
+          expect(queries, hasLength(queryCount));
+          expect(queries.last, currentQuery);
+        }
+        await _capture(tester, key, '$prefix-create-return');
         expect(tester.takeException(), isNull);
       });
     }
