@@ -66,6 +66,9 @@ void main() {
         await pumpUntilFound(tester, find.text(_package));
         final search = _hint('搜索已安装依赖');
         await revealScriptControl(tester, search);
+        expect(search.hitTestable(), findsOneWidget);
+        await captureScriptLayout(tester, key, '$prefix-search-hint');
+        expectScriptTextUnclipped(tester, find.text('搜索已安装依赖'));
         await tester.enterText(search, 'regional');
         await tester.pump(const Duration(milliseconds: 350));
         await pumpUntil(tester, () => query == 'regional' && page == 1);
