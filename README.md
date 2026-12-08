@@ -6,12 +6,13 @@ FLS panel remains the source of truth for its web UI and backend behavior.
 
 ## Current scope
 
-- Save multiple remote panel addresses and open the existing panel in Android
-  WebView. Login and session cookies stay in the WebView data store.
-- Open remote and running local panels through the native overview and task
-  summary. The sign-in flow exchanges the administrator token for a panel
-  session; verified session cookies are stored per panel in Android secure
-  storage. WebView remains the fallback for domains that have not yet migrated.
+- Manage remote panel addresses and open remote or running local panels through
+  shared native Flutter pages. Native login uses panel sessions stored per panel
+  in Android secure storage; WebView is an explicit compatibility entry.
+- Native workflows cover tasks, collections, files, online scripts, logs,
+  environments, configuration, proxies, notifications, backups and maintenance.
+  These are implemented development features; final device and release
+  acceptance remains open.
 - Install either the ARM64 Python or Full PRoot runtime from the fixed
   [`proot-runtime` release](https://github.com/liyw0205/fls/releases/tag/proot-runtime),
   with optional GitHub mirror support.
@@ -22,7 +23,8 @@ FLS panel remains the source of truth for its web UI and backend behavior.
 - Keep task data, logs, and user scripts outside the replaceable panel source.
 
 Local PRoot execution has not yet been validated on a physical Android device.
-See [development notes](docs/DEVELOPMENT.md) before relying on local mode.
+See [architecture and local storage](docs/ARCHITECTURE.md) for local mode's
+runtime, data and process boundaries.
 
 ## Build
 
@@ -37,10 +39,14 @@ flutter build apk --release --target-platform android-arm64
 
 ## Project notes
 
+- [Project documentation](docs/README.md)
 - [Architecture and local storage](docs/ARCHITECTURE.md)
-- [Development and device validation](docs/DEVELOPMENT.md)
-- [Full native frontend development plan](docs/DEVELOPMENT-GOALS.md)
-- [Reference UI and behavior](docs/REFERENCE.md)
+- [Project reference and behavior](docs/REFERENCE.md)
+- [Third-party notices](docs/THIRD_PARTY_NOTICES.md)
+
+Shared project documentation lives in `docs/`. Local development plans,
+progress, acceptance evidence and release checklists live in `doc/`, which is
+excluded from version control.
 
 ## License
 

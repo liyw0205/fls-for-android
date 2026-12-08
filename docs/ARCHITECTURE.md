@@ -4,14 +4,17 @@
 
 The app has two explicit panel modes:
 
-- **Remote** stores a panel name and base URL, then loads the existing FLS web
-  frontend in Android WebView. It does not proxy credentials through an FLS for
-  Android server. WebView owns the panel's login and cookie session.
+- **Remote** stores a panel name and base URL, then opens the shared native
+  Flutter workspace using the panel's real APIs. Native login credentials
+  (session cookie and CSRF token) are stored per panel in Android secure
+  storage. The app does not proxy them through an FLS for Android server.
+  An explicit WebView compatibility entry has its own web session.
 - **Local** downloads a prebuilt PRoot + Ubuntu/Python base runtime, syncs FLS
   source at a resolved Git commit, and starts the existing Flask application in
   an Android foreground service. The running panel can install additional
   script runtimes inside the current container through its `/panel/status`
-  package-manager commands.
+  package-manager commands. Once the service is running, the local panel uses
+  the same native business pages as remote panels.
 
 The FLS project provides one runtime Release tag with `python` and `all`
 profiles. Local Android installs let the user choose either base image and
@@ -20,7 +23,7 @@ are starting points, not permanent environment limits: the FLS panel can add
 supported runtimes in the active container. Replacing the base image is an
 explicit maintenance action and can remove packages installed inside the old
 rootfs. A user-provided GitHub mirror can prefix or template every GitHub
-API/download URL; an empty value uses the official source. Remote WebView mode
+API/download URL; an empty value uses the official source. Remote panel mode
 remains available on other ABIs; local mode rejects unsupported ABIs before a
 download begins.
 
@@ -74,14 +77,15 @@ separate and are preserved.
 `LocalPanelService` owns the PRoot process and shows an ongoing Android
 notification while it runs. The FLS process binds only to `127.0.0.1`; remote
 devices cannot connect to the app's local instance. Flutter communicates with
-the service through a narrow MethodChannel and opens the local web panel in the
-same WebView used for remote panels. Optional abnormal-exit recovery is user
+the service through a narrow MethodChannel; the shared native pages communicate
+with the local panel over HTTP. Optional abnormal-exit recovery is user
 enabled, stores only the private directory paths needed to restart, and is
 limited to three backoff attempts; a user stop clears the desired-running flag.
 
 ## Remote security
 
 Remote panel URLs accept HTTP and HTTPS because FLS installations may be on a
-trusted LAN without TLS. Public or untrusted networks should use HTTPS. Remote
-panel pages execute in WebView with JavaScript enabled, as required by the FLS
-frontend. Only add panel addresses whose operators and content are trusted.
+trusted LAN without TLS. Public or untrusted networks should use HTTPS. The
+explicitly selected web compatibility entry executes panel pages in WebView
+with JavaScript enabled, as required by the FLS frontend. Only add panel
+addresses whose operators and content are trusted.

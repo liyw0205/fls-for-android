@@ -12,6 +12,9 @@
 .swiftpm/
 migrate_working_dir/
 
+# Local development plans, progress and acceptance evidence
+/doc/
+
 # IntelliJ related
 *.iml
 *.ipr
