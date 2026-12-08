@@ -321,18 +321,17 @@ class _EnvWriteViewState extends State<_EnvWriteView>
         final accepted = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
+            scrollable: true,
             title: const Text('核对面板当前内容'),
             content: SizedBox(
               width: 480,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text('继续会以保留的草稿替换以下当前内容。'),
-                    const SizedBox(height: 16),
-                    SelectableText(data.content),
-                  ],
-                ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('继续会以保留的草稿替换以下当前内容。'),
+                  const SizedBox(height: 16),
+                  SelectableText(data.content),
+                ],
               ),
             ),
             actions: [
