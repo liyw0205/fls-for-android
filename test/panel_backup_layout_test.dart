@@ -276,6 +276,9 @@ void main() {
             contains('范围：配置数据、脚本'),
           );
           await _reveal(tester, confirmation);
+          await revealScriptDialogTextEnd(tester, '结果未知时只查询原请求，不要重新导入。');
+          expectScriptDialogActionsReachable(tester, ['返回检查', '提交恢复']);
+          await captureScriptLayout(tester, key, '$prefix-restore-confirm-end');
           await _tap(tester, find.text('返回检查'));
           await _tap(tester, find.byTooltip('下一页'));
           await pumpUntilFound(
@@ -340,11 +343,25 @@ void main() {
           await _modal(tester);
           await captureScriptLayout(tester, key, '$prefix-directory-confirm');
           expectScriptTextUnclipped(tester, find.textContaining('将按原事务清单回滚'));
+          await revealScriptDialogTextEnd(tester, '维护完成前继续限制写入。');
+          expectScriptDialogActionsReachable(tester, ['返回', '确认恢复现场']);
+          await captureScriptLayout(
+            tester,
+            key,
+            '$prefix-directory-confirm-end',
+          );
           await _tap(tester, find.text('返回'));
           await _tap(tester, find.text('结束现场维护'));
           await _modal(tester);
           await captureScriptLayout(tester, key, '$prefix-finalize-confirm');
           expectScriptTextUnclipped(tester, find.textContaining('请先核对目录结果'));
+          await revealScriptDialogTextEnd(tester, '此次维护不会安装依赖或重新加载调度器。');
+          expectScriptDialogActionsReachable(tester, ['返回', '确认结束维护']);
+          await captureScriptLayout(
+            tester,
+            key,
+            '$prefix-finalize-confirm-end',
+          );
           await _tap(tester, find.text('返回'));
           await _tap(tester, find.text('依赖资源'));
           await _ready(tester);
@@ -365,6 +382,9 @@ void main() {
           await _modal(tester);
           await captureScriptLayout(tester, key, '$prefix-cleanup-confirm');
           expectScriptTextUnclipped(tester, find.textContaining('将清理原操作遗留'));
+          await revealScriptDialogTextEnd(tester, '原安装与恢复结果仍未知。');
+          expectScriptDialogActionsReachable(tester, ['返回', '确认清理资源']);
+          await captureScriptLayout(tester, key, '$prefix-cleanup-confirm-end');
           await _tap(tester, find.text('返回'));
           expect(fixture.posts, isEmpty);
           expect(tester.takeException(), isNull);
