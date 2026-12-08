@@ -54,6 +54,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Verify release signing configuration boundaries
+        run: python -m unittest discover -s tool -p 'test_release_signing.py' -v
       - name: Check out exact FLS for source checkpoint recovery
         uses: actions/checkout@v4
         with:
@@ -330,7 +332,33 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 14
+      - name: Prepare configured release signing
+        id: release_signing
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
+        shell: bash
+        run: bash tool/prepare_release_signing.sh
+        env:
+          FLS_RELEASE_SIGNING_REQUIRED: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
       - run: flutter build apk --release --target-platform android-arm64
+        env:
+          FLS_RELEASE_SIGNING_REQUIRED: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          FLS_RELEASE_STORE_FILE: ${{ steps.release_signing.outputs.store_file }}
+          FLS_RELEASE_STORE_PASSWORD: ${{ steps.release_signing.outputs.enabled == 'true' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          FLS_RELEASE_KEY_ALIAS: ${{ steps.release_signing.outputs.enabled == 'true' && secrets.ANDROID_KEY_ALIAS || '' }}
+          FLS_RELEASE_KEY_PASSWORD: ${{ steps.release_signing.outputs.enabled == 'true' && secrets.ANDROID_KEY_PASSWORD || '' }}
+      - name: Verify configured APK signing certificate
+        if: steps.release_signing.outputs.enabled == 'true'
+        run: APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner" bash tool/verify_release_signer.sh build/app/outputs/flutter-apk/app-release.apk
+      - name: Remove temporary signing material
+        if: always() && steps.release_signing.outputs.store_file != ''
+        shell: bash
+        env:
+          FLS_RELEASE_STORE_FILE: ${{ steps.release_signing.outputs.store_file }}
+        run: rm -f -- "$FLS_RELEASE_STORE_FILE"
       - name: Upload develop APK for manual testing
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/develop'
         uses: actions/upload-artifact@v4

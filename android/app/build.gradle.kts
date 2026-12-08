@@ -4,6 +4,26 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val releaseStorePath = providers.environmentVariable("FLS_RELEASE_STORE_FILE").orNull
+val releaseStorePassword = providers.environmentVariable("FLS_RELEASE_STORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("FLS_RELEASE_KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("FLS_RELEASE_KEY_PASSWORD").orNull
+val releaseSigningInputs = listOf(releaseStorePath, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
+val hasReleaseSigning = releaseSigningInputs.all { !it.isNullOrEmpty() }
+val signingRequired = providers.environmentVariable("FLS_RELEASE_SIGNING_REQUIRED").orElse("false").get()
+require(signingRequired == "true" || signingRequired == "false") {
+    "FLS_RELEASE_SIGNING_REQUIRED must be true or false."
+}
+require(releaseSigningInputs.all { it.isNullOrEmpty() } || hasReleaseSigning) {
+    "Release signing configuration is incomplete."
+}
+require(signingRequired != "true" || hasReleaseSigning) {
+    "Release signing configuration is required for this build."
+}
+if (hasReleaseSigning) {
+    require(file(releaseStorePath!!).isFile) { "Configured release signing store is missing." }
+}
+
 android {
     namespace = "top.fls.fls_for_android"
     compileSdk = flutter.compileSdkVersion
@@ -31,11 +51,20 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStorePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (hasReleaseSigning) "release" else "debug")
         }
     }
 }
