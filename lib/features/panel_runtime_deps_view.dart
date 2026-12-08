@@ -642,6 +642,7 @@ class _PanelRuntimeDepsViewState extends State<PanelRuntimeDepsView>
                 decoration: InputDecoration(
                   prefixIcon: const Icon(Icons.search),
                   hintText: '搜索已安装依赖',
+                  hintMaxLines: 2,
                   suffixIcon: _query.isEmpty
                       ? null
                       : IconButton(
